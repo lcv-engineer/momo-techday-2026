@@ -1,4 +1,4 @@
-# Problem Statement & Solution: Hệ miễn dịch đa agent chống lừa đảo thao túng tâm lý
+# Problem Statement & Solution: Fraud-Ops Copilot chống lừa đảo thao túng tâm lý
 
 > Bản sửa ngày 22/11/2026 dựa trên [evidence-problem-statement.md](evidence-problem-statement.md).
 > Ký hiệu: **[E§n]** là evidence ở mục n của file evidence. **[Giả thuyết]** là nhận định chưa có số liệu, sẽ kiểm chứng bằng phỏng vấn hoặc sandbox.
@@ -66,79 +66,90 @@ MoMo mô tả nền tảng tài chính **chỉ thấy "phút thứ 89"** của m
 ## 1.6 Thành công trông như thế nào (đo trong sandbox, không công bố như số liệu thật)
 - Thời gian từ bằng chứng đầu tiên đến khi có luật chặn được duyệt: **vài phút**.
 - Một vụ lừa zero-day (tài khoản mới, kịch bản mới) bị chặn ở **người dùng thứ hai** chứ không phải người thứ hai mươi.
-- Nạn nhân có **hồ sơ trình báo hoàn chỉnh trong dưới 5 phút**, để báo cáo không còn là rào cản.
+- Tài khoản mới cùng đường dây bị chặn **trước khi có người báo cáo**.
 - Mọi luật chặn đều có ước lượng chặn nhầm, và **con người duyệt cuối**.
 
 ---
 
-# PHẦN 2: SOLUTION: Hệ miễn dịch đa agent
+# PHẦN 2: SOLUTION: Fraud-Ops Copilot
 
-## 2.1 Ý tưởng cốt lõi
+> Đổi hướng ngày 23/11/2026: bỏ hệ 8 agent hướng người dùng, dồn vào **Khoảng trống C** (tốc độ học của Fraud-Ops). Bản đầy đủ theo định dạng nộp bài: [idea-fraudops-copilot.md](idea-fraudops-copilot.md).
 
-Không làm lại lớp chấm điểm giao dịch của MoMo. Thay vào đó, **mở rộng tầm nhìn của nó ra phút 1–88 và sau phút 90**, và cho Fraud-Ops một **đội agent** để biến từng bằng chứng thành kháng thể trong vài phút.
 
-Đội dùng ba nguồn tín hiệu mới mà MoMo hiện chưa có:
-1. **Bằng chứng ngoài nền tảng:** người dùng chuyển cuộc chat, ảnh hoặc ghi âm sang bằng một chạm.
-2. **Tình báo do mồi nhử AI moi được từ chính kẻ lừa.**
-3. **Hồ sơ của nạn nhân sau khi mất tiền.** Mỗi lượt hỗ trợ nạn nhân cũng là một báo cáo chất lượng cao.
+## 2.1 Cách tiếp cận mới
 
-Đầu ra là tài khoản trung gian, kịch bản lừa và luật chặn, được **đẩy vào lớp phòng thủ sẵn có** (Graph Network, cảnh báo Xanh/Vàng/Đỏ).
+**Trước (đã bỏ):** agent hành động *thay người dùng* ở ba thời điểm (mồi nhử giữ chân kẻ lừa, hộ vệ hỏi người đang chuyển, cứu hộ dẫn nạn nhân). Cần người dùng chuyển cuộc chat ra khỏi Zalo/Facebook, cần quyền can thiệp vào luồng chuyển tiền, và nhiều agent dàn trải ở ba nhóm người dùng.
 
-## 2.2 Agent, gắn với từng khoảng trống
+**Nay:** dồn toàn bộ vào một chỗ nghẽn duy nhất và biến nó thành **một đội Fraud-Ops thu gọn gồm các agent, chuyên viên là người chỉ huy**.
 
-| Khoảng trống | Agent | Làm gì | Mức trong MVP |
+Ba thay đổi cốt lõi:
+1. **Đầu vào là những gì MoMo đã có hoặc lấy được hợp pháp**: phản ánh giao dịch rủi ro của người dùng, ticket CSKH, ảnh/ghi âm đính kèm báo cáo, nguồn công khai (báo chí, trang cảnh báo lừa đảo). Không cần truy cập Zalo hay chặn chat của ai.
+2. **Chặn theo "chữ ký chiến dịch", không chỉ theo từng tài khoản.** Chặn một tài khoản thì kẻ lừa dùng tài khoản khác trong số 3.000. Hệ thống rút ra *chữ ký* của cả đường dây (kịch bản, nội dung chuyển khoản, nhịp tiền vào, tuổi tài khoản, cách rút tiền) để bắt cả tài khoản anh em chưa có ai báo cáo. Đây là cách duy nhất bảo vệ được nạn nhân đầu tiên của tài khoản mới.
+3. **Không luật nào lên mà chưa bị tấn công thử.** Trước khi trình chuyên viên, luật đã được ước lượng chặn nhầm trên lịch sử, bị phản biện, và bị red-team thử lách.
+
+## 2.2 Đội agent (cắm vào lớp sẵn có của MoMo, không thay thế)
+
+| # | Agent | Làm gì | Đầu ra |
 |---|---|---|---|
-| **A**: không biết hỏi ai, bằng chứng ở ngoài | **Đội quân nạn nhân ảo** (Decoy) | Người dùng chuyển cuộc chat với kẻ lừa sang, persona AI (bà cụ, sinh viên…) tiếp quản. Nó giữ chân kẻ lừa và moi ra STK trung gian, link, QR, tổ chức bị mạo danh. Đã có tiền lệ: O2 Daisy, Apate.ai + CommBank **[E§7]** | **Lõi** |
-| **A** + **C**: báo cáo phi cấu trúc | **Điều Tra Viên** (Investigator) | Đọc bằng chứng đa phương thức (ảnh chat, bill, QR, ghi âm), chuẩn hóa thành thực thể, gom vào đồ thị chiến dịch, viết hồ sơ vụ án | **Lõi** |
-| **C**: học chậm, sợ chặn nhầm | **Thợ Luật** + **Kiểm Thử** + **Phản Biện** | Thợ Luật viết luật chặn. Kiểm Thử chạy luật trên sổ cái giả lập để ước lượng chặn nhầm. Phản Biện tìm lý do bác luật. Chuyên viên duyệt | **Lõi** (Phản Biện là một bước gọi LLM thêm) |
-| **B**: bơ vơ, không trình báo, bị lừa lần hai | **Cứu Hộ** (Responder) | Trấn an nạn nhân; hướng dẫn gọi hotline ngân hàng ngay; dựng dòng thời gian; soạn sẵn đơn tố giác và yêu cầu tra soát theo mẫu; cảnh báo các dịch vụ "lấy lại tiền". Người dùng bấm gửi. Mỗi hồ sơ chảy ngược về Điều Tra Viên | **Lõi** (evidence mạnh nhất, MoMo chưa có) |
-| **A**: nhóm bị thao túng sâu | **Hộ Vệ** (Guardian) | Bổ sung cho cảnh báo sẵn có. Khi giao dịch có mức Vàng/Đỏ mà người dùng vẫn cố chuyển, Hộ Vệ hỏi 2–3 câu khớp đúng kịch bản lừa đã phát hiện và soi xem câu trả lời có mâu thuẫn không | **Gọn** |
-| **C**: luôn bị động | **Kẻ Lừa AI** (Red Team) | Sinh kịch bản lừa mới, tấn công thử chính hệ thống, đo tỷ lệ phát hiện để vá lỗ hổng | **Gọn** (chạy theo lô khoảng 20 kịch bản) |
-| **A**: cô lập | **Người Thân** (Kin) | Kéo người thân tin cậy vào cuộc khi rủi ro cao | Slide hoặc mô phỏng |
-| **A**: chưa từng được tập dượt | **Vaccine** | Biến kịch bản của Kẻ Lừa AI thành buổi diễn tập cá nhân hóa | Slide hoặc mô phỏng |
+| 1 | **Điều Tra** | Đọc bằng chứng đa phương thức (ảnh chat, bill giả, mã QR, ghi âm) và chuẩn hóa thành thực thể | Hồ sơ vụ việc: STK, link, QR, tổ chức bị mạo danh, kịch bản, mốc thời gian |
+| 2 | **Chiến Dịch** | Gom hồ sơ rời rạc vào đồ thị, nhận ra "vụ này cùng đường dây với vụ kia", rút chữ ký của cả đường dây | Hồ sơ chiến dịch + chữ ký + danh sách tài khoản nghi là anh em |
+| 3 | **Thợ Luật** | Soạn luật ở hai tầng: tầng tài khoản (chặn/theo dõi) và tầng chữ ký (bắt tài khoản mới). Ánh xạ sang các mức cảnh báo Xanh/Vàng/Đỏ sẵn có | Luật dạng có cấu trúc, đọc được bằng mắt người |
+| 4 | **Kiểm Thử** | Chạy luật trên lịch sử giao dịch (sandbox), ước lượng số giao dịch lừa bắt được và số giao dịch tốt bị chặn nhầm, thử ở chế độ "chạy bóng" | Báo cáo bắt/nhầm, danh sách giao dịch bị ảnh hưởng |
+| 5 | **Phản Biện** | Tìm lý do bác luật: nhóm người dùng hợp lệ nào sẽ bị chặn (chuyển tiền cho người thân, cửa hàng nhỏ), luật có dễ bị lách không | Danh sách phản đối kèm bằng chứng, luật bị đề nghị siết hoặc nới |
+| 6 | **Red-team** | Sinh biến thể kịch bản và hành vi tài khoản để thử lách luật trong sandbox; chạy trước khi trình duyệt và chạy nền liên tục | Tỷ lệ luật bị lách, lỗ hổng gửi ngược cho Thợ Luật |
+| 7 | **Lời Cảnh Báo** | Viết lời cảnh báo khớp đúng kịch bản cho người chuyển tiền kế tiếp, nêu lý do cụ thể thay vì "giao dịch rủi ro" | Nội dung cảnh báo gắn với luật, đi qua giao diện cảnh báo sẵn có |
 
-## 2.3 Vòng lặp miễn dịch
+## 2.3 Luồng làm việc
 
 ```
-[Phút 1–88]  Người dùng chuyển chat ──► Mồi nhử giữ chân kẻ lừa, moi STK trung gian / link / QR ─┐
-[Sau phút 90] Nạn nhân ──► Cứu Hộ dựng hồ sơ (và tăng tỷ lệ trình báo) ───────────────────────┤
-                                                                                             ▼
-                                   Điều Tra Viên: chuẩn hóa → đồ thị chiến dịch → hồ sơ vụ án
-                                                                                             ▼
-                              Thợ Luật → Kiểm Thử (ước lượng chặn nhầm) → Phản Biện → CHUYÊN VIÊN DUYỆT
-                                                                                             ▼
-                [Phút 89–90] Lớp phòng thủ sẵn có + Hộ Vệ chặn người dùng kế tiếp
-      (song song: Kẻ Lừa AI liên tục tấn công thử → lỗ hổng mới → Thợ Luật vá)
+Báo cáo / ticket / ảnh / ghi âm / nguồn công khai
+        │
+        ▼
+  Điều Tra ──► Chiến Dịch ──► Thợ Luật ──► Kiểm Thử ──► Phản Biện ──► Red-team
+                                 ▲                                       │
+                                 └───────── lỗ hổng, đề nghị sửa ────────┘
+                                                   │
+                                                   ▼
+                          THẺ QUYẾT ĐỊNH cho chuyên viên (một màn hình)
+                          Duyệt · Bác · Sửa · Chạy bóng trước
+                                                   │
+                                                   ▼
+        Lớp phòng thủ sẵn có chặn người dùng kế tiếp, kèm Lời Cảnh Báo rõ lý do
+                                                   │
+                       kết quả (người dùng dừng lại hay vẫn chuyển) ──► quay về Chiến Dịch
 ```
 
-**Future Workspace:** chuyên viên Fraud-Ops không còn tự ghép từng báo cáo. Họ là **chỉ huy một đội agent** trong War Room: xem chiến dịch hình thành theo thời gian thực, duyệt hoặc bác luật, và ra quyết định.
+**Thẻ quyết định** là điểm khác biệt về trải nghiệm: chuyên viên không đọc 5 báo cáo và 3 bảng tính. Họ thấy một thẻ gồm *chiến dịch này là gì, bằng chứng, luật đề xuất, chặn được bao nhiêu và nhầm bao nhiêu, người phản biện nói gì, red-team lách được bao nhiêu lần*, rồi bấm một trong bốn nút. Con người luôn quyết định cuối. Mọi quyết định được lưu để Phản Biện học dần khẩu vị của đội.
 
 ## 2.4 Demo để giám khảo tự dùng thử
 
-1. **Đấu trường (Khoảng trống A + C):** giám khảo đóng vai kẻ lừa và có 3 phút để lừa bà Tư (persona AI). War Room hiện theo thời gian thực: kịch bản bị nhận diện, STK bị trích ra, luật chặn được sinh kèm ước lượng chặn nhầm, rồi giám khảo bấm duyệt.
-2. **Người dùng thứ hai:** giám khảo chuyển sang vai người dùng khác và thử chuyển tiền vào đúng STK đó. Hệ thống chặn ngay, kèm giải thích nguồn gốc cảnh báo.
-3. **Giờ vàng (Khoảng trống B):** giám khảo đóng vai nạn nhân "vừa chuyển 20 triệu". Cứu Hộ dẫn từng bước, xuất được hồ sơ trình báo trong dưới 5 phút, và hồ sơ đó xuất hiện trong War Room như một báo cáo mới.
-4. **Bảng điểm:** thời gian giữ chân, thời gian từ bằng chứng đến luật chặn, số người dùng được bảo vệ trong sandbox.
+1. **Giám khảo vào vai chuyên viên.** Thả 3–5 bằng chứng vào hệ thống (mẫu có sẵn, hoặc ảnh chat tự dựng). Xem đội agent làm việc trực tiếp, chiến dịch hình thành trên đồ thị.
+2. **Nhận thẻ quyết định**, thử bác hoặc sửa luật, xem ước lượng chặn nhầm đổi theo.
+3. **Duyệt luật, rồi đổi sang vai người dùng.** Thử chuyển tiền vào một tài khoản **chưa từng được báo cáo nhưng cùng chữ ký**. Hệ thống chặn, kèm lời cảnh báo đúng kịch bản. Đây là khoảnh khắc "bảo vệ nạn nhân đầu tiên của tài khoản mới".
+4. **Bảng điểm sandbox:** thời gian từ bằng chứng đến luật được duyệt (so với mốc làm tay), số tài khoản anh em bắt được, tỷ lệ chặn nhầm ước lượng, tỷ lệ luật bị red-team lách.
 
-## 2.5 Phạm vi và lịch (còn 11 ngày, nộp trước 23:59 ngày 03/12/2026)
+## 2.5 Kết quả mong đợi (chỉ đo trong sandbox, ghi rõ là sandbox)
+- Thời gian từ bằng chứng đầu tiên đến luật được duyệt: **vài phút**, thay vì làm tay.
+- Một tài khoản mới cùng đường dây bị chặn **trước khi có người báo cáo**.
+- Mọi luật đều có ước lượng chặn nhầm, qua phản biện và red-team trước khi tới tay chuyên viên.
+
+## 2.6 Phạm vi 11 ngày (nộp trước 23:59 ngày 03/12/2026)
 
 | Ngày | Việc |
 |---|---|
-| 22–24/11 | Sổ cái giả lập + dữ liệu tổng hợp (kịch bản lừa ở Việt Nam). Điều Tra Viên. **Song song:** khảo sát khoảng 30 người, phỏng vấn 5 nạn nhân |
-| 25–27/11 | Mồi nhử (1–2 persona) + Đấu trường. **Gửi câu hỏi BTC trước 23:59 ngày 27/11** |
-| 28–29/11 | Thợ Luật + Kiểm Thử + Phản Biện + War Room |
-| 30/11 | Cứu Hộ |
-| 01/12 | Hộ Vệ + Kẻ Lừa AI chạy lô |
-| 02/12 | Ổn định hệ thống, tài khoản dùng thử, giới hạn tần suất |
+| 23–25/11 | Sổ cái giả lập + dữ liệu tổng hợp (kịch bản lừa ở Việt Nam, vài đường dây với tài khoản xoay vòng). Điều Tra + Chiến Dịch |
+| 26–27/11 | Thợ Luật + Kiểm Thử. **Gửi câu hỏi BTC trước 23:59 ngày 27/11** (số liệu thời gian xử lý hiện tại, có dữ liệu mẫu không) |
+| 28–29/11 | Phản Biện + thẻ quyết định + giao diện chuyên viên |
+| 30/11 | Red-team chạy lô, vòng phản hồi về Thợ Luật |
+| 01/12 | Vai người dùng (chặn + Lời Cảnh Báo), bảng điểm |
+| 02/12 | Ổn định, tài khoản dùng thử, giới hạn tần suất LLM |
 | 03/12 | Video 3 phút, slide 10 trang, hướng dẫn 1 trang A4, README, nộp bài |
 
-**Hạ tầng tối thiểu:** bộ điều phối agent dùng LLM có gọi công cụ; Postgres cho sổ cái và đồ thị chiến dịch; War Room cập nhật qua WebSocket; deploy online và giữ sống đến hết ngày 11/12.
+Để ngỏ sau cuộc thi (không làm trong 11 ngày, chỉ nói trong slide): agent Cứu Hộ giúp nạn nhân dựng hồ sơ trình báo trong giờ vàng, vừa giúp nạn nhân vừa tăng lượng báo cáo cho Điều Tra; agent mồi nhử và diễn tập chống lừa cho nhóm dễ bị nhắm tới.
 
-## 2.6 Rủi ro và cách chặn
-- **Trùng việc MoMo đã làm:** không làm lại chấm điểm giao dịch; ghi rõ "bổ sung tín hiệu cho lớp sẵn có". Slide phải có một trang "MoMo đã có gì / chúng tôi thêm gì".
-- **AI sinh kịch bản lừa:** chỉ chạy trong sandbox, không công khai, chỉ dùng để phòng thủ và tập dượt.
-- **Mồi nhử:** chỉ chạy trên các cuộc chat do chính người dùng chuyển sang; không chuyển tiền thật; không giả danh người thật.
-- **Cứu Hộ:** chỉ soạn hồ sơ và hướng dẫn, người dùng tự gửi. Không hứa lấy lại được tiền.
-- **Số liệu:** chỉ công bố con số đo trong sandbox và ghi rõ là sandbox; nhận định nào chưa có số liệu thì gắn nhãn giả thuyết.
-- **Chi phí LLM:** giới hạn tần suất và đặt hạn mức cho Đấu trường.
-- **Dữ liệu cá nhân:** chỉ dùng dữ liệu tổng hợp; README khai báo nguồn, phạm vi sử dụng và các công cụ AI đã dùng, theo Điều 12 của thể lệ.
+## 2.7 Rủi ro và cách chặn
+- **Trùng việc MoMo đã làm:** không làm lại chấm điểm giao dịch. Slide có một trang "MoMo đã có gì / chúng tôi thêm gì": MoMo có lớp chặn, chúng tôi rút ngắn đường từ bằng chứng đến luật.
+- **Không có dữ liệu thật:** dùng dữ liệu tổng hợp, ghi rõ trong README (nguồn, phạm vi, công cụ AI đã dùng, theo thể lệ). Mọi con số chỉ là số sandbox.
+- **Luật sai gây chặn nhầm:** con người duyệt cuối, có chế độ chạy bóng, có đường rút luật nhanh.
+- **Red-team sinh kịch bản lừa:** chỉ chạy trong sandbox, không công khai, chỉ để phòng thủ.
+- **Chi phí LLM:** hạn mức mỗi phiên, giới hạn tần suất.
