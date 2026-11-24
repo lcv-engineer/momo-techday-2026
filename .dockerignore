@@ -1,0 +1,9 @@
+target/
+web/
+data/.venv/
+data/out/
+**/node_modules/
+.git/
+.env
+*.md
+!README.md

@@ -1,0 +1,239 @@
+use std::{sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+
+/// Model cố định: sau 03/12 không được sửa sản phẩm, nên không dùng alias.
+pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
+const ANTHROPIC_VERSION: &str = "2026-10-21";
+
+#[derive(Debug, Clone, Copy)]
+pub enum Effort {
+    Low,
+    Medium,
+}
+
+impl Effort {
+    fn as_str(self) -> &'static str {
+        match self {
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+        }
+    }
+}
+
+/// Một yêu cầu structured output.
+#[derive(Debug, Clone)]
+pub struct LlmRequest {
+    pub system: String,
+    pub user: String,
+    /// JSON Schema của kết quả (sinh từ struct bằng `schemars`).
+    pub schema: Value,
+    pub max_tokens: u32,
+    pub effort: Effort,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum LlmError {
+    #[error("LLM đang tắt (LLM_PROVIDER=none)")]
+    Disabled,
+    #[error("lỗi kết nối: {0}")]
+    Transport(String),
+    #[error("API trả lỗi {status}: {body}")]
+    Api { status: u16, body: String },
+    #[error("model từ chối trả lời")]
+    Refusal,
+    #[error("không có khối text trong phản hồi (stop_reason={0})")]
+    NoText(String),
+    #[error("JSON sai schema: {0}")]
+    BadJson(String),
+    #[error("quá thời gian")]
+    Timeout,
+}
+
+#[async_trait]
+pub trait LlmClient: Send + Sync {
+    /// Trả về chuỗi JSON của khối text đầu tiên.
+    async fn complete_json(&self, req: &LlmRequest) -> Result<String, LlmError>;
+    fn model(&self) -> &str;
+}
+
+/// Body chung theo định dạng Messages API.
+fn messages_body(req: &LlmRequest) -> Value {
+    json!({
+        "max_tokens": req.max_tokens,
+        "system": req.system,
+        "messages": [{ "role": "user", "content": req.user }],
+        "output_config": {
+            "effort": req.effort.as_str(),
+            "format": { "type": "json_schema", "schema": req.schema },
+        },
+    })
+}
+
+/// Đọc khối text từ phản hồi Messages API. Kiểm tra `stop_reason` trước khi đọc nội dung.
+fn extract_text(resp: &Value) -> Result<String, LlmError> {
+    let stop = resp.get("stop_reason").and_then(Value::as_str).unwrap_or("");
+    if stop == "refusal" {
+        return Err(LlmError::Refusal);
+    }
+    resp.get("content")
+        .and_then(Value::as_array)
+        .and_then(|blocks| {
+            blocks
+                .iter()
+                .find(|b| b.get("type").and_then(Value::as_str) == Some("text"))
+                .and_then(|b| b.get("text").and_then(Value::as_str))
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| LlmError::NoText(stop.to_owned()))
+}
+
+/// Gọi thẳng Claude API bằng HTTP (Anthropic không có SDK Rust chính thức).
+pub struct AnthropicHttp {
+    http: reqwest::Client,
+    api_key: String,
+    base_url: String,
+    model: String,
+}
+
+impl AnthropicHttp {
+    pub fn new(api_key: String, model: String) -> Self {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .expect("reqwest client");
+        Self { http, api_key, base_url: "https://api.anthropic.com".into(), model }
+    }
+}
+
+#[async_trait]
+impl LlmClient for AnthropicHttp {
+    async fn complete_json(&self, req: &LlmRequest) -> Result<String, LlmError> {
+        let mut body = messages_body(req);
+        body["model"] = Value::String(self.model.clone());
+        let resp = self
+            .http
+            .post(format!("{}/v1/messages", self.base_url))
+            .header("x-api-key", &self.api_key)
+            .header("anthropic-version", ANTHROPIC_VERSION)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| LlmError::Transport(e.to_string()))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| LlmError::Transport(e.to_string()))?;
+        if !status.is_success() {
+            return Err(LlmError::Api { status: status.as_u16(), body: text });
+        }
+        let v: Value = serde_json::from_str(&text).map_err(|e| LlmError::BadJson(e.to_string()))?;
+        extract_text(&v)
+    }
+
+    fn model(&self) -> &str {
+        &self.model
+    }
+}
+
+/// Claude qua Amazon Bedrock (`InvokeModel`). Xác thực bằng IAM role của task ECS.
+///
+/// TODO(ngày 23/11, P2): gửi thử một request thật để chốt hai điểm trên Bedrock:
+/// trường `anthropic_version` và việc `output_config.format` được chấp nhận.
+#[cfg(feature = "bedrock")]
+pub struct Bedrock {
+    client: aws_sdk_bedrockruntime::Client,
+    model: String,
+}
+
+#[cfg(feature = "bedrock")]
+impl Bedrock {
+    pub async fn from_env(model: String) -> Self {
+        let cfg = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+        Self { client: aws_sdk_bedrockruntime::Client::new(&cfg), model }
+    }
+}
+
+#[cfg(feature = "bedrock")]
+#[async_trait]
+impl LlmClient for Bedrock {
+    async fn complete_json(&self, req: &LlmRequest) -> Result<String, LlmError> {
+        use aws_sdk_bedrockruntime::primitives::Blob;
+        let mut body = messages_body(req);
+        body["anthropic_version"] = Value::String("bedrock-2023-05-31".into());
+        let bytes = serde_json::to_vec(&body).map_err(|e| LlmError::BadJson(e.to_string()))?;
+        let out = self
+            .client
+            .invoke_model()
+            .model_id(&self.model)
+            .content_type("application/json")
+            .accept("application/json")
+            .body(Blob::new(bytes))
+            .send()
+            .await
+            .map_err(|e| LlmError::Transport(format!("{e:?}")))?;
+        let v: Value =
+            serde_json::from_slice(out.body().as_ref()).map_err(|e| LlmError::BadJson(e.to_string()))?;
+        extract_text(&v)
+    }
+
+    fn model(&self) -> &str {
+        &self.model
+    }
+}
+
+/// Client luôn lỗi: dùng khi chạy local không có key. Mọi route rơi về template.
+pub struct Disabled;
+
+#[async_trait]
+impl LlmClient for Disabled {
+    async fn complete_json(&self, _req: &LlmRequest) -> Result<String, LlmError> {
+        Err(LlmError::Disabled)
+    }
+    fn model(&self) -> &str {
+        "none"
+    }
+}
+
+/// `LLM_PROVIDER` = `anthropic` | `bedrock` | `none` (mặc định).
+/// `LLM_MODEL` mặc định [`DEFAULT_MODEL`]; với Bedrock là model ID theo định dạng Bedrock.
+pub async fn build_client_from_env() -> Arc<dyn LlmClient> {
+    let provider = std::env::var("LLM_PROVIDER").unwrap_or_else(|_| "none".into());
+    let model = std::env::var("LLM_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.into());
+    match provider.as_str() {
+        "anthropic" => match std::env::var("ANTHROPIC_API_KEY") {
+            Ok(key) => Arc::new(AnthropicHttp::new(key, model)),
+            Err(_) => {
+                tracing::warn!("LLM_PROVIDER=anthropic nhưng thiếu ANTHROPIC_API_KEY, dùng template");
+                Arc::new(Disabled)
+            }
+        },
+        #[cfg(feature = "bedrock")]
+        "bedrock" => Arc::new(Bedrock::from_env(model).await),
+        other => {
+            if other != "none" {
+                tracing::warn!(provider = other, "LLM_PROVIDER không hỗ trợ, dùng template");
+            }
+            Arc::new(Disabled)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refusal_is_checked_before_content() {
+        let v = json!({"stop_reason": "refusal", "content": [{"type": "text", "text": "{}"}]});
+        assert!(matches!(extract_text(&v), Err(LlmError::Refusal)));
+    }
+
+    #[test]
+    fn skips_thinking_blocks() {
+        let v = json!({"stop_reason": "end_turn", "content": [
+            {"type": "thinking", "thinking": ""},
+            {"type": "text", "text": "{\"a\":1}"}
+        ]});
+        assert_eq!(extract_text(&v).unwrap(), "{\"a\":1}");
+    }
+}
