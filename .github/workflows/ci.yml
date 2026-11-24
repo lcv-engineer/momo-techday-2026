@@ -36,8 +36,9 @@ jobs:
       # Bỏ continue-on-error sau khi có người chạy `cargo fmt --all` và commit.
       - run: cargo fmt --all --check
         continue-on-error: true
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo test --workspace --no-fail-fast
+      - run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
+        if: success() || failure()
       - name: Smoke test API against Postgres
         run: |
           cargo build --bin api
