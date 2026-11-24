@@ -1,0 +1,40 @@
+# Chạy toàn bộ hệ thống ở local: docker compose up --build
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: chuyennham
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d chuyennham"]
+      interval: 2s
+      retries: 30
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  api:
+    build: { context: ., target: api }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/chuyennham
+      PORT: "8080"
+    ports: ["8080:8080"]
+    depends_on: { db: { condition: service_healthy } }
+
+  worker:
+    build: { context: ., target: worker }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/chuyennham
+    depends_on: { db: { condition: service_healthy } }
+
+  web:
+    build: { context: ./web }
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8080
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  pgdata:

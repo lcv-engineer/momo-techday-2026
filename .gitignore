@@ -1,0 +1,10 @@
+/target
+.env
+node_modules/
+.next/
+out/
+data/.venv/
+data/out/
+__pycache__/
+*.pyc
+.DS_Store
