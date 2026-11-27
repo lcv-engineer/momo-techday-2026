@@ -3,14 +3,9 @@
 //! Mọi bất biến về tiền nằm ở đây để test được bằng `cargo test` và `proptest`:
 //! - [`money::Amount`] luôn dương, tính bằng đồng, không dùng float.
 //! - [`ledger::transfer_postings`] luôn có tổng delta = 0.
-//! - [`refund::accept`] không nhận tham số đích hay số tiền: hoàn trả luôn về đúng
-//!   tài khoản gốc, đúng số tiền gốc.
 
-pub mod evidence;
-pub mod guardian;
 pub mod ledger;
 pub mod money;
-pub mod refund;
 
 pub use money::Amount;
 

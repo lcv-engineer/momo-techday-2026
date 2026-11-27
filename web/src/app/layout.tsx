@@ -9,8 +9,8 @@ const font = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: "Agent chuyển nhầm tiền",
-  description: "Chặn nhầm trước khi xảy ra, đòi lại giúp khi đã lỡ, bảo vệ người nhận khỏi bẫy chuyển nhầm.",
+  title: "Thủ quỹ AI",
+  description: "Agent lo trọn phần việc của người thủ quỹ: đòi tiền, giữ giao kèo, chi minh bạch, chốt sổ công bằng.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

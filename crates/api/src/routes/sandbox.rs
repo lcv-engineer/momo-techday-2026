@@ -75,16 +75,6 @@ async fn create_user(
     Ok((UserId(user), AccountId(account)))
 }
 
-async fn add_contact(conn: &mut PgConnection, owner: UserId, account: AccountId, alias: &str) -> ApiResult<()> {
-    store::sqlx::query("INSERT INTO contacts (owner_user_id, account_id, alias) VALUES ($1,$2,$3)")
-        .bind(owner.0)
-        .bind(account.0)
-        .bind(alias)
-        .execute(&mut *conn)
-        .await?;
-    Ok(())
-}
-
 #[allow(clippy::too_many_arguments)]
 async fn seed_transfer(
     conn: &mut PgConnection,
@@ -106,9 +96,7 @@ async fn seed_transfer(
             amount: Amount::new(vnd)?,
             memo,
             kind,
-            refund_of: None,
             idempotency_key: &key,
-            precheck_id: None,
             at_sim: at,
             skip_funds_check: kind == "topup",
         },
@@ -131,40 +119,22 @@ pub async fn create(State(state): State<AppState>) -> ApiResult<Json<CreatedSand
         .execute(&mut *tx)
         .await?;
 
+    // Nhóm 5 người giống ví dụ chuyến đi trong business-logic-thu-quy-ai.md §7.7.
     let seeds = [
         Seed { name: "Quỹ hệ thống", kind: "system", role: "system", is_bot: true, number: "SYS-0000", account_type: "system" },
-        Seed { name: "Bạn", kind: "personal", role: "sender", is_bot: false, number: "0901000001", account_type: "wallet" },
-        Seed { name: "Trần Thị Bình", kind: "personal", role: "receiver", is_bot: false, number: "0933333333", account_type: "wallet" },
-        Seed { name: "Nguyễn Thị Mai", kind: "personal", role: "contact", is_bot: true, number: "0912345678", account_type: "wallet" },
-        Seed { name: "Nguyễn Văn An", kind: "personal", role: "contact", is_bot: true, number: "0987654321", account_type: "wallet" },
-        Seed { name: "Nguyễn Văn Anh", kind: "personal", role: "lookalike", is_bot: true, number: "0987654312", account_type: "wallet" },
-        Seed { name: "Cửa hàng Trái Cây Xanh", kind: "merchant", role: "merchant", is_bot: true, number: "0966666666", account_type: "wallet" },
-        Seed { name: "Lê Văn Lạ", kind: "personal", role: "stranger_bot", is_bot: true, number: "0977777777", account_type: "wallet" },
+        Seed { name: "An", kind: "personal", role: "member", is_bot: false, number: "0901000001", account_type: "wallet" },
+        Seed { name: "Bình", kind: "personal", role: "member", is_bot: false, number: "0901000002", account_type: "wallet" },
+        Seed { name: "Chi", kind: "personal", role: "member", is_bot: false, number: "0901000003", account_type: "wallet" },
+        Seed { name: "Dũng", kind: "personal", role: "member", is_bot: false, number: "0901000004", account_type: "wallet" },
+        Seed { name: "Én", kind: "personal", role: "member", is_bot: false, number: "0901000005", account_type: "wallet" },
     ];
     let mut ids = Vec::with_capacity(seeds.len());
     for s in &seeds {
         ids.push(create_user(&mut tx, session_id, now, s).await?);
     }
-    let [(_, sys), (me_u, me), (_, binh), (_, mai), (_, an), _, (_, shop), (_, stranger)] = ids[..] else {
-        unreachable!("seed list has 8 entries")
-    };
-
-    add_contact(&mut tx, me_u, mai, "Mẹ").await?;
-    add_contact(&mut tx, me_u, an, "Nguyễn Văn An").await?;
-    add_contact(&mut tx, me_u, shop, "Trái Cây Xanh").await?;
-
-    let start = now - Duration::days(200);
-    seed_transfer(&mut tx, session_id, sys, me, 80_000_000, "Nạp tiền", "topup", start).await?;
-    seed_transfer(&mut tx, session_id, sys, binh, 5_000_000, "Nạp tiền", "topup", start).await?;
-    seed_transfer(&mut tx, session_id, sys, stranger, 10_000_000, "Nạp tiền", "topup", start).await?;
-    for i in 1..=6 {
-        seed_transfer(&mut tx, session_id, me, mai, 2_000_000, "Gửi mẹ tiền chợ", "transfer", now - Duration::days(30 * i)).await?;
-    }
-    for i in 1..=4 {
-        seed_transfer(&mut tx, session_id, me, an, 500_000, "Trả tiền ăn", "transfer", now - Duration::days(20 * i + 3)).await?;
-    }
-    for i in 1..=3 {
-        seed_transfer(&mut tx, session_id, me, shop, 150_000, "Mua trái cây", "transfer", now - Duration::days(10 * i + 1)).await?;
+    let (_, sys) = ids[0];
+    for &(_, member) in &ids[1..] {
+        seed_transfer(&mut tx, session_id, sys, member, 10_000_000, "Nạp tiền", "topup", now - Duration::days(30)).await?;
     }
 
     tx.commit().await?;
@@ -172,7 +142,7 @@ pub async fn create(State(state): State<AppState>) -> ApiResult<Json<CreatedSand
     let users = seeds
         .iter()
         .zip(ids.iter())
-        .filter(|(s, _)| matches!(s.role, "sender" | "receiver"))
+        .filter(|(s, _)| s.role == "member")
         .map(|(s, (u, _))| SeededUser { id: u.0, name: s.name.to_string(), role: s.role, account_number: s.number.to_string() })
         .collect();
     Ok(Json(CreatedSandbox { token, session_id, users }))
@@ -184,7 +154,7 @@ pub struct ClockReq {
     hours: i64,
 }
 
-/// `POST /sandbox/clock`: tua đồng hồ sandbox để thấy luồng nhắc T+24h, T+72h, T+7 ngày.
+/// `POST /sandbox/clock`: tua đồng hồ sandbox để thấy các bước theo lịch (nhắc góp, hạn chót).
 pub async fn advance_clock(
     State(state): State<AppState>,
     session: Session,
@@ -204,9 +174,9 @@ pub async fn advance_clock(
 }
 
 type TxRow = (Uuid, String, String, i64, String, String, DateTime<Utc>, bool);
-type InboxRow = (Uuid, Option<String>, String, String, Option<Uuid>, DateTime<Utc>);
+type InboxRow = (Uuid, Option<String>, String, String, DateTime<Utc>);
 
-/// `GET /me`: số dư, danh bạ, giao dịch gần đây, hộp thư, theo vai đang đóng.
+/// `GET /me`: số dư, giao dịch gần đây, hộp thư, theo vai đang đóng.
 pub async fn me(State(state): State<AppState>, ctx: Ctx) -> ApiResult<Json<Value>> {
     let mut conn = state.pool.acquire().await?;
     let balance = store::balance(&mut conn, ctx.account).await?;
@@ -216,14 +186,6 @@ pub async fn me(State(state): State<AppState>, ctx: Ctx) -> ApiResult<Json<Value
     )
     .bind(ctx.account.0)
     .fetch_one(&mut *conn)
-    .await?;
-
-    let contacts: Vec<(String, String)> = store::sqlx::query_as(
-        "SELECT c.alias, a.number FROM contacts c JOIN accounts a ON a.id = c.account_id
-          WHERE c.owner_user_id = $1 ORDER BY c.alias",
-    )
-    .bind(ctx.user.0)
-    .fetch_all(&mut *conn)
     .await?;
 
     let txs: Vec<TxRow> = store::sqlx::query_as(
@@ -240,7 +202,7 @@ pub async fn me(State(state): State<AppState>, ctx: Ctx) -> ApiResult<Json<Value
     .await?;
 
     let inbox: Vec<InboxRow> = store::sqlx::query_as(
-        "SELECT m.id, u.display_name, m.channel, m.text, m.case_id, m.created_at_sim
+        "SELECT m.id, u.display_name, m.channel, m.text, m.created_at_sim
            FROM messages m LEFT JOIN users u ON u.id = m.from_user
           WHERE m.to_user = $1 ORDER BY m.created_at_sim DESC LIMIT 20",
     )
@@ -254,12 +216,11 @@ pub async fn me(State(state): State<AppState>, ctx: Ctx) -> ApiResult<Json<Value
         "account_number": number,
         "balance": balance,
         "now_sim": ctx.session.now(),
-        "contacts": contacts.into_iter().map(|(alias, number)| json!({"alias": alias, "number": number})).collect::<Vec<_>>(),
         "transactions": txs.into_iter().map(|(id, from, to, amount, memo, kind, at, outgoing)| json!({
             "id": id, "from": from, "to": to, "amount": amount, "memo": memo, "kind": kind, "at": at, "outgoing": outgoing
         })).collect::<Vec<_>>(),
-        "inbox": inbox.into_iter().map(|(id, from, channel, text, case_id, at)| json!({
-            "id": id, "from": from, "channel": channel, "text": text, "case_id": case_id, "at": at
+        "inbox": inbox.into_iter().map(|(id, from, channel, text, at)| json!({
+            "id": id, "from": from, "channel": channel, "text": text, "at": at
         })).collect::<Vec<_>>(),
     })))
 }

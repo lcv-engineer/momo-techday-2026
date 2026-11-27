@@ -3,13 +3,13 @@ mod error;
 mod routes;
 mod state;
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::net::SocketAddr;
 
 use anyhow::Context;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 
-use crate::state::{load_weights, AppState};
+use crate::state::AppState;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -22,13 +22,7 @@ async fn main() -> anyhow::Result<()> {
     let pool = store::connect(&database_url).await.context("không kết nối được Postgres")?;
     store::migrate(&pool).await.context("chạy migration thất bại")?;
 
-    let guardian_timeout_ms: u64 = std::env::var("GUARDIAN_TIMEOUT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500);
-    let state = AppState {
-        pool,
-        llm: ai::build_client_from_env().await,
-        weights: Arc::new(load_weights()),
-        guardian_timeout: Duration::from_millis(guardian_timeout_ms),
-    };
+    let state = AppState { pool, llm: ai::build_client_from_env().await };
     tracing::info!(model = state.llm.model(), "LLM client ready");
 
     // TODO trước khi deploy prod: giới hạn origin về tên miền của web.

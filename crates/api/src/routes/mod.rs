@@ -1,4 +1,3 @@
-pub mod refunds;
 pub mod sandbox;
 pub mod transfers;
 
@@ -17,14 +16,7 @@ pub fn router(state: AppState) -> Router {
         .route("/sandbox", post(sandbox::create))
         .route("/sandbox/clock", post(sandbox::advance_clock))
         .route("/me", get(sandbox::me))
-        .route("/transfers/precheck", post(transfers::precheck))
         .route("/transfers", post(transfers::create))
-        .route("/refund-cases", post(refunds::create))
-        .route("/refund-cases/{id}", get(refunds::get))
-        .route("/refund-cases/{id}/accept", post(refunds::accept))
-        .route("/refund-cases/{id}/decline", post(refunds::decline))
-        // TODO theo lịch: /sandbox/reset, /sandbox/scenario/{name}, /messages, /shield/alerts,
-        // /refund-cases/{id}/dossier, /ops/cases, /scoreboard
         .with_state(state)
 }
 

@@ -2,11 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { ReceiverPhone } from "@/components/ReceiverPhone";
-import { SenderPhone } from "@/components/SenderPhone";
-import { api, ApiError, Me, Sandbox } from "@/lib/api";
+import { Phone } from "@/components/Phone";
+import { api, ApiError, Me, Sandbox, vnd } from "@/lib/api";
 
-const STORAGE_KEY = "chuyennham.sandbox";
+const STORAGE_KEY = "thuquy.sandbox";
 
 function loadSandbox(): Sandbox | null {
   try {
@@ -28,22 +27,16 @@ function saveSandbox(sb: Sandbox | null) {
 
 export default function Home() {
   const [sandbox, setSandbox] = useState<Sandbox | null>(null);
-  const [sender, setSender] = useState<Me | null>(null);
-  const [receiver, setReceiver] = useState<Me | null>(null);
+  const [members, setMembers] = useState<Me[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const senderId = sandbox?.users.find((u) => u.role === "sender")?.id;
-  const receiverId = sandbox?.users.find((u) => u.role === "receiver")?.id;
 
   useEffect(() => setSandbox(loadSandbox()), []);
 
   const refresh = useCallback(async () => {
-    if (!sandbox || !senderId || !receiverId) return;
+    if (!sandbox) return;
     try {
-      const [s, r] = await Promise.all([api.me(sandbox, senderId), api.me(sandbox, receiverId)]);
-      setSender(s);
-      setReceiver(r);
+      setMembers(await Promise.all(sandbox.users.map((u) => api.me(sandbox, u.id))));
       setError(null);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
@@ -53,7 +46,7 @@ export default function Home() {
         setError("Không kết nối được máy chủ.");
       }
     }
-  }, [sandbox, senderId, receiverId]);
+  }, [sandbox]);
 
   useEffect(() => {
     refresh();
@@ -85,7 +78,7 @@ export default function Home() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-8">
       <header className="mb-6">
-        <h1 className="text-2xl font-semibold">Agent chuyển nhầm tiền</h1>
+        <h1 className="text-2xl font-semibold">Thủ quỹ AI</h1>
         <p className="text-sm text-neutral-500">
           Ví mô phỏng, dữ liệu tổng hợp. Mỗi phiên demo là một sandbox riêng.
         </p>
@@ -99,7 +92,7 @@ export default function Home() {
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
             <span className="text-neutral-500">
-              Giờ sandbox: {sender ? new Date(sender.now_sim).toLocaleString("vi-VN") : "…"}
+              Giờ sandbox: {members[0] ? new Date(members[0].now_sim).toLocaleString("vi-VN") : "…"}
             </span>
             <button className="btn-ghost" onClick={() => advance(24)}>
               Tua +24h
@@ -112,17 +105,20 @@ export default function Home() {
               onClick={() => {
                 saveSandbox(null);
                 setSandbox(null);
-                setSender(null);
-                setReceiver(null);
+                setMembers([]);
               }}
             >
               Phiên mới
             </button>
           </div>
           {error && <p className="mb-4 rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}
-          <div className="flex flex-col items-center gap-6 md:flex-row md:items-start md:justify-center">
-            {senderId && <SenderPhone sandbox={sandbox} userId={senderId} me={sender} onChange={refresh} />}
-            {receiverId && <ReceiverPhone sandbox={sandbox} userId={receiverId} me={receiver} onChange={refresh} />}
+          <div className="flex flex-wrap justify-center gap-6">
+            {members.map((m) => (
+              <Phone key={m.user_id} title="Thành viên" subtitle={m.name}>
+                <p className="text-sm text-neutral-500">Số dư</p>
+                <p className="text-xl font-semibold">{vnd(m.balance)}</p>
+              </Phone>
+            ))}
           </div>
         </>
       )}
