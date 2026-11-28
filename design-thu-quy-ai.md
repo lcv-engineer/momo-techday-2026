@@ -153,7 +153,7 @@ flowchart TB
   subgraph IN["KÊNH VÀO · B10 + B11"]
     WEB["Web · Next.js<br/>bảng demo · 5 điện thoại · đọc feed mỗi 1,5s"]
     PAY["/pay · /shop<br/>điện thoại thật quét QR"]
-    SIM["Bảng giả lập<br/>tua giờ · CK ngân hàng · đổi dịp"]
+    SIM["Bảng giả lập<br/>tua giờ · CK ngân hàng"]
   end
   subgraph AG["AGENT + AI GATEWAY · B1"]
     AGENT["Agent<br/>lưu câu → intent → proposal<br/>confirm 1 lần, lần 2 → 409"]
@@ -521,7 +521,7 @@ Ready ─▶ chủ quỹ bấm settle ─▶ (1) hoàn tín dụng (2) hoàn s�
 | Điểm bán cho quẹt chung | `GET/POST /shop/:merchant_id?fund=&as=` | B5 → B2 | **[Spec]** |
 | Ví Trả Sau | `need-time {option: bnpl}` | B3 (`source = bnpl_sim`) | **[Spec]** |
 | Nhà cung cấp dịch vụ | `service_catalog` (seed) | B4 → B2 | **[Spec]** |
-| Đổi dịp, tua giờ, reset | `POST /funds/:id/occasion`, `/sandbox/clock` (≤ 2.160h), `/sandbox/reset` | B3, B2 | **[Spec]**; clock hiện giới hạn 1..336 giờ **[Code + TS §1]** |
+| Tua giờ, reset | `/sandbox/clock` (≤ 2.160h), `/sandbox/reset` | B3, B2 | **[Spec]**; clock hiện giới hạn 1..336 giờ **[Code + TS §1]** |
 
 Trên giao diện mọi giả lập đều ghi "giả lập"; không dùng logo, màu nhận diện hay tên MoMo (TS §8) **[Spec]**.
 
