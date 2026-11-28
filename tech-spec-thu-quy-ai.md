@@ -439,6 +439,27 @@ Phần hạ tầng tổng khoảng $40–50; phần còn lại để trả Bedro
   - Chi phí LLM mỗi quỹ, lấy từ `llm_calls`.
   - Test 2 worker chạy cùng lúc không xử lý trùng job.
 
-**Quy tắc:** secret (Turnstile, token tunnel, thông tin AWS) để trong env hoặc secret store, không commit.
+**Khóa và cấu hình cần lấy** (mẫu ở `.env.example`):
+
+| Biến / thông tin | Lấy ở đâu | Bí mật? | Code đọc chưa |
+|---|---|---|---|
+| `DATABASE_URL` | Local: `docker-compose.yml`. Prod: endpoint RDS + user/mật khẩu | Có (prod) | Có |
+| `LLM_PROVIDER` = `bedrock` (dự phòng `anthropic`) | Tự đặt | Không | Có |
+| `LLM_MODEL` | Inference profile ID của Bedrock (`aws bedrock list-inference-profiles`), không phải `claude-opus-5-5` | Không | Có |
+| `AWS_REGION` = `ap-southeast-1` | Tự đặt | Không | AWS SDK đọc |
+| `ANTHROPIC_API_KEY` | console.anthropic.com, chỉ khi quay về Anthropic API | Có | Có |
+| `NEXT_PUBLIC_API_URL` | Hostname của Cloudflare Tunnel cho `api` | Không (lộ ra trình duyệt) | Có |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare → Turnstile → widget cho hostname web | Không | Chưa |
+| `TURNSTILE_SECRET` | Cùng widget | Có, chỉ ở server | Chưa |
+| `CLOUDFLARE_TUNNEL_TOKEN` | Zero Trust → Networks → Tunnels, named tunnel (prod) | Có | Chưa (container `cloudflared` dùng) |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | My Profile → API Tokens, token chỉ quyền sửa Workers | Có (token) | Chưa (chỉ khi deploy web) |
+| Quyền AWS | Local: `aws configure sso` hoặc profile có `bedrock:InvokeModel`. Prod: ECS **task role** có `bedrock:InvokeModel` trên inference profile và model; **execution role** kéo image ECR và đọc Secrets Manager | Không có key dài hạn | SDK tự lấy |
+
+**Quy tắc giữ bí mật:**
+- Local: chỉ để trong `.env` (đã có trong `.gitignore`).
+- Prod: để trong AWS Secrets Manager, ECS nạp lúc chạy. Không ghi thẳng vào task definition.
+- Không tạo access key AWS dài hạn. Nếu deploy bằng GitHub Actions thì dùng OIDC để assume role.
+- Biến có tiền tố `NEXT_PUBLIC_` lộ ra trình duyệt, nên không bao giờ chứa bí mật.
+- Không dán khóa vào chat, tài liệu hay commit.
 
 **Sau MVP:** R2 thay `bytea` cho ảnh hóa đơn (free 10 GB, tải ra không mất phí). Lịch hẹn: xem `design-thu-quy-ai.md` mục A8.
