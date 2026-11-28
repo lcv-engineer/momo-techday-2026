@@ -1,0 +1,53 @@
+//! Dự toán chuyến đi và mức góp (BL §7.4). Giá các hạng mục do code tra từ seed, không từ LLM.
+
+/// Tổng các hạng mục + dự phòng `buffer_pct`%, phần dự phòng làm tròn lên đồng.
+pub fn estimate(items: &[i64], buffer_pct: u32) -> i64 {
+    let sum: i64 = items.iter().sum();
+    sum + ceil_div(sum * i64::from(buffer_pct), 100)
+}
+
+/// Mức góp mỗi người mỗi tháng = dự toán ÷ số người ÷ số tháng, làm tròn lên 10.000đ.
+/// `None` khi `people` hoặc `months` bằng 0.
+pub fn monthly_amount(total: i64, people: u32, months: u32) -> Option<i64> {
+    let parts = i64::from(people) * i64::from(months);
+    if parts == 0 {
+        return None;
+    }
+    Some(ceil_div(ceil_div(total, parts), 10_000) * 10_000)
+}
+
+/// `i64::div_ceil` chưa ổn định; số tiền ở đây không âm nên dùng công thức thường.
+fn ceil_div(a: i64, b: i64) -> i64 {
+    (a + b - 1) / b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bl_7_4_example() {
+        // Vé xe 2,5tr + homestay 3tr + ăn 4,5tr + tham quan 2,5tr, dự phòng 10%.
+        let total = estimate(&[2_500_000, 3_000_000, 4_500_000, 2_500_000], 10);
+        assert_eq!(total, 13_750_000);
+        // 13.750.000 ÷ 5 ÷ 3 = 916.667 → 920.000.
+        assert_eq!(monthly_amount(total, 5, 3), Some(920_000));
+    }
+
+    #[test]
+    fn exact_multiple_is_not_rounded_up() {
+        assert_eq!(monthly_amount(3_000_000, 5, 3), Some(200_000));
+    }
+
+    #[test]
+    fn zero_people_or_months() {
+        assert_eq!(monthly_amount(1_000_000, 0, 3), None);
+        assert_eq!(monthly_amount(1_000_000, 5, 0), None);
+    }
+
+    #[test]
+    fn buffer_rounds_up() {
+        assert_eq!(estimate(&[1_001], 10), 1_001 + 101);
+        assert_eq!(estimate(&[], 10), 0);
+    }
+}

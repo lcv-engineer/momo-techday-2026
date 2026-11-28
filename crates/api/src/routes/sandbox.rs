@@ -160,8 +160,9 @@ pub async fn advance_clock(
     session: Session,
     Json(req): Json<ClockReq>,
 ) -> ApiResult<Json<Value>> {
-    if !(1..=24 * 14).contains(&req.hours) {
-        return Err(ApiError::BadRequest("hours phải trong khoảng 1..336".into()));
+    // Du lịch cần tua theo tháng (tech spec §1): tối đa 90 ngày mỗi lần.
+    if !(1..=24 * 90).contains(&req.hours) {
+        return Err(ApiError::BadRequest("hours phải trong khoảng 1..2160".into()));
     }
     let (offset,): (i64,) = store::sqlx::query_as(
         "UPDATE sandbox_sessions SET clock_offset_s = clock_offset_s + $2 WHERE id = $1 RETURNING clock_offset_s",
