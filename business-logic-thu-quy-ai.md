@@ -223,7 +223,9 @@ Ví dụ: *"Góp quà cưới Minh, mỗi người 500k, hạn thứ 6"* hoặc 
 | Người được tặng | Có tên trong câu và thuộc nhóm → loại khỏi danh sách góp, ẩn quỹ với họ (agent hỏi xác nhận) |
 | Quỹ minh bạch | Hỏi chủ quỹ có bật không (D2) |
 
-Agent hỏi tối đa 2 câu, phần còn lại dùng mặc định và hiện rõ trên **thẻ xác nhận**. Không tạo quỹ khi chưa bấm xác nhận. Sau khi tạo: agent soạn tin mời kèm link và QR để chủ quỹ **chia sẻ vào nhóm chat**. Bot gửi thẳng vào nhóm Zalo thì phải kiểm tra API Zalo **[CXN]**; MVP dùng link chia sẻ và nhóm chat giả lập.
+Agent hỏi tối đa 2 câu, phần còn lại dùng mặc định và hiện rõ trên **thẻ xác nhận**. Không tạo quỹ khi chưa bấm xác nhận. Sau khi tạo: agent soạn tin mời kèm link và QR để chủ quỹ **chia sẻ ra Zalo / Messenger**.
+
+**Khung chat của Quỹ (trong MoMo):** mọi trao đổi về tiền diễn ra ở đây, không phải trong Zalo: thẻ nhắc, thẻ biểu quyết, thẻ xác nhận, ảnh bill và phần chia, ngoại lệ ("t với Bình uống bia thôi"), agent hỏi lại món chưa rõ, báo cáo, tất toán. Không thay Zalo: chuyện phiếm vẫn ở Zalo, agent chỉ gửi link / ảnh (bản đồ hành trình, báo cáo) ra ngoài để kéo mọi người về Quỹ. Vì vậy không phụ thuộc API Zalo; tin nhắn gắn sẵn với quỹ, bill và thành viên. Ai không muốn gõ vẫn bấm chọn món của mình trên màn bill. MoMo hiện có khung chat trong Quỹ chưa: **[CXN]**; MVP giả lập khung chat này.
 
 ### 6.3 Góp tiền và đối soát
 Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung chuyển khoản (cần MoMo sinh được QR nội dung riêng từng người, V2).
@@ -316,7 +318,7 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 - **Ngày góp** ⚙: ngày 5 hằng tháng. Nhắc riêng trước 2 ngày, đúng ngày, quá 3 ngày (tối đa 3 lần/kỳ).
 - **Sinh lời:** bật Túi Thần Tài cho quỹ du lịch (lãi suất theo app; bài 09/07/2025 ghi 4%/năm **[KĐ]**).
 - **Báo tiến độ:** số đã tích dưới 80% ⚙ số lẽ ra phải có → báo nhóm "quỹ đang chậm X so với kế hoạch" (không nêu tên), nhắc riêng người còn nợ.
-- **Bản đồ hành trình:** tiến độ hiện thành chiếc xe đi từ nơi xuất phát tới điểm đến. Vị trí xe = số đã tích ÷ dự toán. Tới kỳ mà còn người chưa góp thì xe "đang chờ ở trạm dừng", **không nêu tên ai**. Chia sẻ được thành ảnh vào nhóm chat.
+- **Bản đồ hành trình:** tiến độ hiện thành chiếc xe đi từ nơi xuất phát tới điểm đến. Vị trí xe = số đã tích ÷ dự toán. Tới kỳ mà còn người chưa góp thì xe "đang chờ ở trạm dừng", **không nêu tên ai**. Chia sẻ được thành ảnh ra Zalo / Messenger.
 - **Cảnh báo trần:** dự toán > trần mỗi quỹ (D8) → báo ngay khi lập quỹ, đề xuất mua dịch vụ dần.
 - **Vào muộn:** góp bù các kỳ đã qua, một lần hoặc chia vào các kỳ còn lại.
 - **Rút trước chuyến:** theo giao kèo (§7.3). Không bật giao kèo thì: hoàn số đã góp, trừ phần của họ trong các khoản đã mua không hoàn lại được.
@@ -496,6 +498,7 @@ Quỹ: thu 10,5tr − chi 7,6tr = 2,9tr, khớp tổng số dư (1,0 + 1,0 + 1,2
 | "Biểu quyết làm quỹ đứng hình?" | Có hạn vote; hết hạn không ai phản đối thì coi như đồng ý (D2) |
 | "Chủ quỹ ghi khống tiền mặt?" | Người góp phải xác nhận mới tính (§6.3) |
 | "Tính chi li bị coi là kẹt xỉ?" | Nhóm tự chọn "Chia đều" hoặc "Theo món"; không ai phải khai từng bữa (D11) |
+| "Người ta chat trên Zalo, ai vào MoMo gõ?" | Khung chat của Quỹ chỉ dành cho việc tiền: bill, ngoại lệ, nhắc, biểu quyết, tất toán. Chuyện phiếm vẫn ở Zalo; agent gửi link / ảnh ra Zalo để kéo về. Không gõ thì bấm chọn món trên màn bill (§6.2) |
 | "Chia bill sai thì sao?" | Tổng phải khớp bill; agent hỏi lại khi không chắc; mỗi người bấm OK / Sai chỗ này trước khi tất toán |
 | "MoMo được gì?" | Người dùng mới từ người góp ngoài MoMo, số dư nằm lại, GMV du lịch trả từ quỹ, người dùng quay lại (§3.2) |
 | "Giao kèo có phải phạt bạn bè?" | Không có tiền phạt; chỉ chịu đúng thiệt hại thật; có người thay thì không mất gì; nhóm tự bật (D9) |
@@ -518,7 +521,7 @@ Quỹ: thu 10,5tr − chi 7,6tr = 2,9tr, khớp tổng số dư (1,0 + 1,0 + 1,2
 | V7 | Đọc từng món trên bill thật (in máy, viết tay) đạt mức nào | Thử 10–20 bill thật; demo dùng bill in máy + dữ liệu bóc sẵn dự phòng |
 | V8 | Chia tiền với QR ("Danh sách đã thu") còn dùng được không sau thông báo tạm ngừng 31/08/2025 | Mở mục Nhận tiền trong app |
 | V9 | Hiện còn trả vé xe, vé máy bay, khách sạn bằng tiền quỹ được không; chủ quỹ hay cả thành viên | Đặt thử, xem bước chọn nguồn tiền |
-| V10 | Bot có gửi thẳng vào nhóm Zalo được không | Đọc tài liệu API Zalo |
+| V10 | Quỹ MoMo hiện có khung chat / tin nhắn nhóm chưa (bot gửi thẳng vào Zalo không còn cần cho MVP) | Mở Quỹ trong app |
 
 ---
 

@@ -15,7 +15,7 @@
 | **P0 wow** | Giao kèo, bản đồ hành trình, quẹt chung từ quỹ, ngân sách sống, Trip Wrapped | §7.2–7.3, §7.6, §7.8 | Chạy thật trong demo |
 | **Người kẹt tiền** | Chia đợt → lùi hạn → Ví Trả Sau (giả lập); bảng chung chỉ hiện "đang hoàn thành phần góp" | §8.3 | Chạy thật trong demo |
 | **P1 cơ bản** | Nút đổi dịp (cưới, tang, sinh nhật); tang: chủ quỹ duyệt tin trước khi gửi; gia đình: một màn báo cáo làm sẵn; sinh nhật: ẩn với người được tặng; kho hóa đơn | §8 | Mỗi mục một màn hoặc một hành động |
-| **Giả lập** | Nhóm chat (thay Zalo), danh mục dịch vụ và giá (vé xe, homestay, vé tham quan), Ví Trả Sau, ngân hàng | §6.2, §7.5 | Ghi rõ "giả lập" trên giao diện |
+| **Giả lập** | Khung chat của Quỹ (trong MoMo, không thay Zalo, BL §6.2), danh mục dịch vụ và giá (vé xe, homestay, vé tham quan), Ví Trả Sau, ngân hàng | §6.2, §7.5 | Ghi rõ "giả lập" trên giao diện |
 | Ngoài phạm vi | Zalo thật, đặt vé thật, cho vay thật, "góp ít hơn", chia bill giữa nhiều quỹ, OCR bill viết tay (dùng bill in máy + dữ liệu bóc sẵn dự phòng) | §8.3, §8.4, §12 V7 | Chỉ nhắc trên slide |
 
 ### Nguyên tắc (không thương lượng)
@@ -54,7 +54,7 @@ Kiểm tra tại chỗ trên PR #3 ngày 27/11: `cargo test`, `clippy -D warning
 flowchart LR
   subgraph Browser["Trình duyệt giám khảo"]
     PH["5 điện thoại thành viên<br/>(đổi vai bằng X-Acting-User)"]
-    GC["Nhóm chat mô phỏng"]
+    GC["Khung chat Quỹ (mô phỏng)"]
     CP["Bảng điều khiển demo<br/>tua giờ · giả lập CK ngân hàng · đổi dịp · reset"]
   end
   PAY["/pay/[code] và /shop/[id]<br/>mở bằng điện thoại thật qua QR"]
@@ -188,7 +188,7 @@ Không dùng vòng lặp tool-use: một lần gọi structured output mỗi lư
 - **Xác nhận chỉ chạy một lần.** `confirm` / `cancel` khóa dòng `proposals` bằng `SELECT … FOR UPDATE` trong cùng transaction; chỉ chạy khi `status = 'pending'`, nếu không trả **409**. Lý do: 5 điện thoại cùng một trình duyệt, giám khảo có thể bấm hai lần. `execute_transfer` idempotent **[Có sẵn]** nhưng confirm còn ghi các bảng khác.
 
 ### Intent
-`intent.route` trả về một trong các giá trị (enum đóng): `create_fund`, `kickoff_trip`, `edit_plan`, `bill_exception`, `need_time`, `query_status`, `other`. Tin nhắn trong nhóm chat của quỹ du lịch đang đi cũng đi qua route này để bắt ngoại lệ chia bill.
+`intent.route` trả về một trong các giá trị (enum đóng): `create_fund`, `kickoff_trip`, `edit_plan`, `bill_exception`, `need_time`, `query_status`, `other`. Tin nhắn trong khung chat của quỹ du lịch đang đi cũng đi qua route này để bắt ngoại lệ chia bill.
 
 ### Danh sách route
 | Route | Vào | Ra (schema) | Timeout | Câu mẫu khi lỗi |
@@ -289,7 +289,7 @@ Tua đồng hồ xong, worker chạy hết các việc đến hạn ở nhịp k
 
 | Màn | Nội dung |
 |---|---|
-| **Bảng demo** | 5 điện thoại thành viên (chọn 3 để hiện), nhóm chat ở giữa, bảng điều khiển: tua +1 ngày / +1 tuần / +1 tháng, giả lập chuyển khoản ngân hàng (đúng mã, sai mã, thiếu, trùng), **đổi dịp** (du lịch / cưới / tang / sinh nhật), phiên mới |
+| **Bảng demo** | 5 điện thoại thành viên (chọn 3 để hiện), khung chat Quỹ ở giữa, bảng điều khiển: tua +1 ngày / +1 tuần / +1 tháng, giả lập chuyển khoản ngân hàng (đúng mã, sai mã, thiếu, trùng), **đổi dịp** (du lịch / cưới / tang / sinh nhật), phiên mới |
 | **Điện thoại** | Ô chat với agent (gõ hoặc nói qua Web Speech API `vi-VN`), thẻ xác nhận, thẻ biểu quyết, hộp tin riêng, nút góp 1 chạm, "Tôi cần thêm thời gian" → chia đợt / lùi hạn / Ví Trả Sau (giả lập) |
 | **Kế hoạch** | Lịch trình theo ngày, bảng dự toán theo hạng mục (giá "giả lập", dự phòng 10%), cột "đặt trên MoMo", mức góp tự tính, nút vote, ô nhắn sửa kế hoạch |
 | **Quỹ** | Tiến độ (không nêu tên người chưa đóng; người chia đợt hiện "đang hoàn thành phần góp"), danh sách đã đóng, tiền mặt "chờ xác nhận", khoản chi kèm hóa đơn, huy hiệu Quỹ minh bạch, thẻ "đủ tiền đặt X"; chủ quỹ thấy thêm hộp "chưa rõ", ai chưa đóng, tin dịp tang chờ duyệt |

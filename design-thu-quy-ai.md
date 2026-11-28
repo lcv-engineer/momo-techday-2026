@@ -530,7 +530,7 @@ Trên giao diện mọi giả lập đều ghi "giả lập"; không dùng logo,
 **Hiện có** **[Code]**: `web/src/app/page.tsx`, `web/src/components/Phone.tsx`, `web/src/lib/api.ts`.
 
 **Thiết kế MVP** **[Spec, TS §8]**
-- Bảng demo: chọn 3 trong 5 điện thoại, nhóm chat ở giữa, bảng điều khiển.
+- Bảng demo: chọn 3 trong 5 điện thoại, khung chat Quỹ ở giữa, bảng điều khiển.
 - Các màn: điện thoại (chat với agent + thẻ), kế hoạch, quỹ, du lịch (bản đồ SVG), bill, tất toán, Wrapped (canvas → PNG), `/pay`, `/shop`, P1.
 - Trạng thái: không có store phía client giữ dữ liệu tiền. Màn hình hiển thị đúng những gì `GET /funds/:id` và `/feed` trả về **[Đề xuất]**. Lý do: quyền xem do server quyết, client không tự lọc.
 - Đổi vai: mỗi điện thoại gửi `X-Acting-User` của mình (TS §2) **[Spec]**.
