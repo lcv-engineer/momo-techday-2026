@@ -1,133 +1,182 @@
 # Business: Thủ quỹ AI
 
-> Ngày viết: 27/11/2026. Dựa trên [idea-thu-quy-ai.md](idea-thu-quy-ai.md). **Đây là tài liệu business duy nhất**: thị trường, định vị, phản biện, quy tắc nghiệp vụ. Chưa bàn công nghệ; tech spec và thiết kế high level viết sau, theo tài liệu này.
+> Viết 27/11/2026, cập nhật 28/11/2026 (gộp góp ý của thành viên trong đội: kế hoạch trước rồi mới góp, mua dịch vụ bằng tiền quỹ, xác nhận trước khi tất toán, ngoại lệ chia bill qua chat, mô hình kinh doanh). Dựa trên [idea-thu-quy-ai.md](idea-thu-quy-ai.md). **Đây là tài liệu business duy nhất**: thị trường, định vị, phản biện, quy tắc nghiệp vụ. Tech spec theo tài liệu này.
 >
-> Quy ước độ tin cậy: **[KĐ]** đã kiểm tra trên nguồn trong phiên này (có link ở §13). **[SL]** suy luận từ nguồn, chưa kiểm chứng. **[CXN]** chưa xác nhận, phải hỏi MoMo/BTC hoặc kiểm tra trong app. Số mặc định có ⚙ là đề xuất, chủ quỹ chỉnh được.
+> Quy ước độ tin cậy: **[KĐ]** đã kiểm tra trên nguồn trong phiên này (link ở §14). **[SL]** suy luận, chưa kiểm chứng. **[CXN]** chưa xác nhận, phải kiểm tra trong app hoặc hỏi MoMo/BTC. Số có ⚙ là mặc định đề xuất, chủ quỹ chỉnh được. Mục §13 liệt kê các mặc định nhỏ đã điền nhưng chưa được đội chốt.
 
 ---
 
 ## 1. Tóm tắt một trang
 
-**Vấn đề.** Góp tiền nhóm (cưới, quà, phúng viếng, du lịch, gia đình) ở Việt Nam là việc thường xuyên, nhưng phần khổ nhất là **thu**: nhắc từng người, dò sao kê, ngại đòi vì sợ mất lòng; và **giải trình**: một khoản chi mập mờ là cả nhóm nghi ngờ.
+**Một câu:** *Quỹ của MoMo giữ tiền. Thủ quỹ AI giữ quan hệ.*
 
-**MoMo đã có gì.** Tính năng Quỹ (trước 07/2025 tên là Quỹ Nhóm) đã giải quyết phần **giữ tiền**: góp bằng ví hoặc QR ngân hàng, lịch sử thu chi hiện cho mọi thành viên, chủ quỹ đặt lời nhắc định kỳ, chuyển tiền và thanh toán thẳng từ quỹ, sinh lời 4%/năm qua Túi Thần Tài, thưởng 20.000đ vào quỹ cho mỗi người dùng mới góp lần đầu **[KĐ]**.
+**Vấn đề.** Người đứng ra thu tiền nhóm là người khổ nhất: nhắc từng người, dò sao kê, ngại đòi vì sợ mất lòng. Một khoản chi mập mờ là cả nhóm nghi ngờ. Sau chuyến đi, ngồi cộng trừ ai ăn gì, ai ứng bao nhiêu lại thêm một lần khó xử.
 
-**MoMo chưa có gì** (theo các trang công khai đã đọc): theo dõi **ai còn nợ bao nhiêu**, nhắc **riêng từng người** theo đúng giọng của dịp, ghi nhận **tiền mặt**, **hóa đơn** cho khoản chi, **biểu quyết** (hiện chỉ chủ quỹ duyệt), **chia và cân bằng** chi phí, kế hoạch chuyến đi, và mọi tính năng AI cho Quỹ **[KĐ: không được nhắc tới]**.
+**MoMo đã có gì** (chi tiết và nguồn ở §2.1). Quỹ (trước 07/2025 tên Quỹ Nhóm) lo phần **giữ tiền**: góp bằng ví hoặc QR ngân hàng, lịch sử thu chi cho thành viên xem, chủ quỹ tạo lời nhắc định kỳ, chủ quỹ dùng quỹ để thanh toán và chuyển tiền, quét VietQR bằng tiền quỹ, sinh lời qua Túi Thần Tài. Ngoài Quỹ, MoMo còn có Chia tiền với QR (tự cập nhật ai đã trả, nhưng có thông báo tạm ngừng một tính năng "Chia tiền" từ 31/08/2025), Chia sẻ hóa đơn điện nước, Quản lý chi tiêu có AI (cá nhân), MoMo Nhà Mình (gia đình, đang triển khai theo đợt), AI đọc ảnh hóa đơn tiện ích, và đặt vé xe, vé máy bay, phòng, vé khu vui chơi **[KĐ]**.
 
-**Sản phẩm.** Thủ quỹ AI là một agent nằm trên Quỹ có sẵn. Nó **làm thay người thủ quỹ phần việc khó xử**: đòi, đối soát, giải trình, chia. Tiền vẫn nằm trong Quỹ MoMo. Agent không tự chi tiền.
+**Còn do người thủ quỹ làm tay** (không thấy trên các trang MoMo đã đọc): biết **từng người còn thiếu bao nhiêu** qua nhiều kỳ góp; nhắc **riêng từng người** đúng giọng của dịp; xử lý **người đang kẹt tiền** kín đáo; ghi **tiền mặt** có xác nhận; **giải trình** khoản chi và **xin ý kiến nhóm**; **lên kế hoạch và dự toán** chuyến đi rồi biến dự toán thành mức góp; **tách bill theo món** và **tất toán** cho công bằng. "Không thấy" không có nghĩa là chắc chắn chưa có; phải kiểm tra trong app (§12).
 
-**Câu chuyện xuyên suốt:** *agent đóng vai người khó tính để cả nhóm khỏi mất lòng.* Với chuyến đi (P0), agent làm bốn việc mà không ai muốn làm: **đòi tiền**, **giữ giao kèo** khi có người muốn bùng, **gác cổng chi tiêu** khi cả nhóm quẹt chung từ quỹ, và **chốt sổ công bằng** tới từng món ăn.
+**Sản phẩm.** Thủ quỹ AI là một agent nằm trên Quỹ có sẵn. Nó **không làm lại phần MoMo đã có, chỉ lấp phần còn làm tay**. Tiền vẫn nằm trong Quỹ. Nguyên tắc gốc: **agent đề xuất, con người chốt**; mọi dòng tiền ra khỏi quỹ đều cần xác nhận.
 
-**Vì sao thắng.** Các app chia tiền (Splitwise, Tricount, Venmo Groups) chỉ **ghi nợ sau khi đã chi**, còn các ví (MoMo Quỹ, Cash App Pools, PayPal Pools) chỉ **gom tiền trước**. Không ai làm trọn vòng **gom trước → chi minh bạch → cân bằng sau** và đứng ra **đòi giúp**. Thủ quỹ AI làm trọn vòng đó, trên ví có hơn 30 triệu người dùng **[KĐ: số MoMo tự công bố]**.
+**Câu chuyện xuyên suốt:** *agent đóng vai người khó tính để cả nhóm khỏi mất lòng*: đòi tiền, giữ kèo khi có người muốn bùng, gác cổng chi tiêu, và chốt sổ công bằng tới từng món ăn.
 
-**MoMo được gì.** (1) Người dùng mới: người ngoài MoMo góp qua QR ngân hàng, rồi được kéo vào ví qua chương trình thưởng đã có. (2) Tiền nằm lại lâu hơn: quỹ du lịch tích lũy nhiều tháng trong Túi Thần Tài. (3) Giao dịch chi từ quỹ. (4) Sản phẩm tín dụng chỉ khi người dùng tự chọn (§8.3).
+**MVP (hạn 02/12)** tập trung vào một hành trình trọn vẹn: **góp quỹ đi du lịch**, từ lúc lên kèo tới lúc hoàn tiền dư. Các dịp khác (cưới, tang, sinh nhật, gia đình) dùng chung lõi, chỉ đổi giọng và luật.
+
+**MoMo được gì** (chi tiết §3.2): người dùng mới từ người góp ngoài MoMo, số dư nằm lại trong quỹ nhiều tháng, GMV đặt dịch vụ du lịch bằng tiền quỹ, người dùng quay lại app.
 
 ---
 
 ## 2. Thị trường và đối thủ
 
-### 2.1 Trong nước
+### 2.1 MoMo đã có gì (đối chiếu trang momo.vn ngày 27–28/11/2026)
 
-| Sản phẩm | Có gì | Thiếu gì so với Thủ quỹ AI |
+| Tính năng | Chi tiết | Ngày trang | Còn thiếu so với Thủ quỹ AI |
+|---|---|---|---|
+| **Quỹ: góp** | Góp bằng nguồn tiền MoMo; quét QR từ app ngân hàng (nhóm từ 3 thành viên) | 12/03/2025; 11/12/2024 | Không thấy mã góp riêng từng người, không thấy đối soát thiếu/dư/trùng, không thấy tiền mặt |
+| **Quỹ: minh bạch** | Hiện mọi giao dịch thu/chi cho thành viên tham gia (do chủ quỹ duyệt vào quỹ) | trang Quỹ (không ghi ngày); 08/11/2024 | Không thấy hóa đơn cho khoản chi, không thấy biểu quyết |
+| **Quỹ: nhắc** | Chủ quỹ tạo lời nhắc góp quỹ định kỳ. Trang không nói nhắc riêng từng người hay cả nhóm | trang Quỹ | Không thấy nhắc riêng, tự dừng khi đủ, đổi giọng theo dịp |
+| **Quỹ: chi** | Chủ quỹ dùng quỹ làm nguồn tiền để thanh toán dịch vụ, chuyển tiền; quét VietQR bằng tiền quỹ (trang không nói ai được quét) | 08/11/2024; 14/01/2026 | Thành viên có chi được không: chưa rõ (V6) |
+| **Quỹ: trả vé bằng quỹ** | Khuyến mãi 17–28/04/2025: giảm 10k "khi thanh toán vé máy bay, vé xe khách, tàu lửa" khi chọn nguồn tiền là Quỹ Nhóm. Không nhắc khách sạn, không nói ai được trả | 17/04/2025 | Còn dùng được không, ai được trả: chưa rõ (V9) |
+| **Quỹ: quyền** | Chủ quỹ "toàn quyền thiết lập, rút tiền, chuyển/nhận tiền", duyệt yêu cầu rút, khóa quỹ. Thành viên: góp, yêu cầu rút (chủ quỹ duyệt), xem lịch sử, rời quỹ | 09/07/2025; trang hỏi đáp | Không có đồng chủ quỹ. Bản tin 26/10/2026 ghi người dùng đang đề nghị "cơ chế đồng chủ Quỹ nhóm" |
+| **Quỹ: sinh lời** | Chuyển vào Túi Thần Tài để sinh lời (08/01/2025); bài 09/07/2025 ghi lãi 4%/năm; thuế 4% trên tiền lời (08/01/2025) | như trên | — |
+| **Quỹ: thưởng** | 20.000đ vào quỹ cho mỗi người dùng MoMo mới góp từ 20.000đ, từ 05/06/2025, có thể kết thúc sớm khi hết ngân sách. Không rõ còn chạy | 12/03/2025 | — |
+| **Quỹ: hạn mức** | Các trang mâu thuẫn: 2 quỹ / 200 thành viên / 25 triệu mỗi quỹ (trang Quỹ) so với 10 quỹ / 100 triệu tổng (08/01/2025) và "lên đến 100 người" (25/04/2025) | | Chưa biết số nào đúng (V1) |
+| **Chia tiền với QR** | Người dùng mọi app ngân hàng, ví quét để trả; "Cập nhật tự động những ai đã thanh toán", xem ở "Danh sách đã thu"; gửi lời nhắc cho bạn dùng MoMo. Nhập tổng tiền và số người, không thấy theo dõi số tiền từng người | 04/12/2024 | Thông báo 15/08/2025: từ 31/08/2025 "tạm ngừng triển khai tính năng Chia tiền và Nhận dịp đặc biệt tại mục Nhận tiền". Không nói có phải tính năng này không (V8). Một lần chia, không có nhiều kỳ, không có chi tiêu, không có tất toán |
+| **Mẫu QR nhắc trả** | Bộ mẫu hình QR "nhắc trả" để chọn; không phải nhắc tự động | 06/11/2024 | — |
+| **Chia sẻ hóa đơn** | Hóa đơn điện, nước chia sẻ tối đa 10 người, chia tiền một nút | 26/02/2024 | Dùng lại cho P1 gia đình, không làm lại |
+| **Quản lý chi tiêu** | Cá nhân; nhập chi tiêu bằng chat với AI | trang không ghi ngày | Không phải nhóm |
+| **MoMo Nhà Mình** | Kết nối tài khoản bố mẹ với con, báo cáo chi tiêu; đang triển khai theo đợt cho nhóm nhỏ | 19/05/2026 | Dùng lại cho P1 gia đình |
+| **AI đọc hóa đơn** | Chụp ảnh hóa đơn (điện, internet, viễn thông) trong mục Thanh toán hóa đơn | 24/12/2024 | Không đọc từng món của bill ăn uống, không chia cho nhiều người |
+| **Du lịch – Đi lại** | Vé xe, vé máy bay, tàu, phòng nghỉ, vé khu vui chơi | trang không ghi ngày | Trang không nói trả bằng quỹ được không |
+
+**Kết luận:** MoMo đã có gần đủ **"cái két" và "sổ sách"**. Phần chưa có là **"người làm việc"**: theo dõi nghĩa vụ từng người qua nhiều kỳ, nhắc khéo, xử lý người kẹt, giải trình, lên kế hoạch, chia bill, tất toán. Thủ quỹ AI không làm lại cột trái, chỉ lấp cột phải.
+
+### 2.2 Ngân hàng và ví khác trong nước
+
+| Sản phẩm | Có gì | Ghi chú |
 |---|---|---|
-| **MoMo Quỹ** | Góp ví + QR ngân hàng (từ 12/2024); lịch sử minh bạch; nhắc định kỳ do chủ quỹ đặt; chuyển/thanh toán từ quỹ (từ 11/2024); 4%/năm; công khai hoặc riêng tư; thành viên xin rút, chủ quỹ duyệt **[KĐ]** | Không theo dõi nghĩa vụ từng người, không nhắc riêng theo dịp, không tiền mặt, không hóa đơn, không biểu quyết, không chia/cân bằng, không AI **[KĐ: không nhắc tới]** |
-| **Techcombank** (Quỹ nhóm trong TCB Friend Banking) | Chủ quỹ mời thành viên, thành viên xem giao dịch **[KĐ: theo điều khoản]** | Chưa đọc chi tiết tính năng **[CXN]** |
+| **Techcombank** (Quỹ nhóm trong TCB Friend Banking) | Chủ quỹ mời thành viên, thành viên xem giao dịch **[KĐ: theo điều khoản]** | Chưa đọc chi tiết **[CXN]** |
 | **HDBank** Quỹ nhóm | Tối đa 100 quỹ/khách, 100 thành viên/quỹ, hạn mức 100 triệu **[KĐ: theo một bài báo]** | Chưa đọc chi tiết **[CXN]** |
 | **Cake** "Quỹ chung" | Có nhắc tới trên báo **[KĐ]** | Không có chi tiết **[CXN]** |
-| **ZaloPay** | Chuyển tiền, lì xì trong Zalo **[KĐ]** | Không tìm thấy tính năng quỹ nhóm **[KĐ: tìm không ra, không có nghĩa là không có]** |
+| **ZaloPay** | Chuyển tiền, lì xì trong Zalo **[KĐ]** | Không tìm thấy quỹ nhóm **[KĐ: tìm không ra, không có nghĩa là không có]** |
 
-**Kết luận:** "quỹ nhóm" đã là tính năng phổ thông ở ví và ngân hàng số Việt Nam **[SL]**. **Cạnh tranh bằng việc giữ tiền thì không còn khác biệt.** Khác biệt phải nằm ở phần *vận hành quỹ*, đúng phần thủ quỹ đang làm bằng tay.
+"Quỹ nhóm" đã là tính năng phổ thông ở ví và ngân hàng số **[SL]**. Cạnh tranh bằng việc giữ tiền thì không còn khác biệt.
 
-### 2.2 Quốc tế (để biết người dùng đã quen với gì)
+### 2.3 Quốc tế (để biết người dùng đã quen với gì)
 
 | Sản phẩm | Điểm chính | Bài học |
 |---|---|---|
-| **Splitwise** | Ghi nợ nhóm; "Simplify debts" gộp thành ít giao dịch nhất; bản Pro trả phí, bản miễn phí giới hạn số khoản/ngày và bị chê vì việc này **[KĐ]** | Gộp nợ là **mặc định người dùng mong đợi**. Khóa tính năng cơ bản sau tường phí làm mất người dùng |
-| **Tricount** (bunq mua lại) | Miễn phí, ảnh hóa đơn, chế độ offline, tự nhận hơn 17 triệu người dùng **[KĐ: tự công bố]** | Ảnh hóa đơn + chia đều là chuẩn tối thiểu |
-| **Venmo Groups** (11/2023) | Thành viên nào cũng ghi được khoản chi, tự tính ai nợ ai, tối đa 30 người/nhóm **[KĐ]** | Cho **mọi thành viên** ghi khoản ứng, không chỉ chủ quỹ |
-| **Cash App Pools** (07/2025) | Đặt mục tiêu, chia sẻ link, **người không dùng Cash App vẫn góp được** qua Apple Pay/Google Pay; chủ pool đóng và rút về ví **[KĐ]** | Cho **người ngoài ví** góp là vòng lặp tăng trưởng. MoMo đã có QR ngân hàng cho việc này |
-| **PayPal Money Pools** | Ra mắt 2017, **đóng 11/2021**, quay lại 11/2024 vì "nhu cầu khách hàng cao" **[KĐ]** | Gom tiền thuần túy không đủ giữ chân; nhu cầu có thật nhưng sản phẩm phải làm thêm việc |
+| **Splitwise** | Ghi nợ nhóm; "Simplify debts" gộp thành ít giao dịch nhất; bản miễn phí giới hạn số khoản/ngày và bị chê **[KĐ]** | Gộp nợ là mặc định người dùng mong đợi. Khóa tính năng cơ bản sau tường phí làm mất người dùng |
+| **Tricount** (bunq mua lại) | Miễn phí, ảnh hóa đơn, offline, tự nhận hơn 17 triệu người dùng **[KĐ: tự công bố]** | Ảnh hóa đơn + chia đều là chuẩn tối thiểu |
+| **Venmo Groups** (11/2023) | Thành viên nào cũng ghi được khoản chi, tự tính ai nợ ai, tối đa 30 người/nhóm **[KĐ]** | Cho mọi thành viên ghi khoản ứng |
+| **Cash App Pools** (07/2025) | Đặt mục tiêu, chia sẻ link, người không dùng Cash App vẫn góp được **[KĐ]** | Cho người ngoài ví góp là vòng lặp tăng trưởng |
+| **PayPal Money Pools** | Ra mắt 2017, đóng 11/2021, quay lại 11/2024 vì nhu cầu cao **[KĐ]** | Gom tiền thuần túy không đủ giữ chân |
 
-**Bài học tổng hợp:** chuẩn thị trường đã có (gom tiền, ghi chi, gộp nợ, ảnh hóa đơn) thì **phải có, nhưng không phải là thứ để thắng**. Phần không ai làm: **đòi giúp mà không mất lòng**, **chi có kiểm soát**, và **trọn vòng đời chuyến đi**.
+Trong các sản phẩm đã đọc, chưa thấy sản phẩm nào làm trọn vòng **lên kế hoạch → gom theo kỳ → chi có biểu quyết → chia theo món → tất toán có xác nhận**, và đứng ra **đòi giúp**.
 
-### 2.3 Vì sao nỗi đau này có thật
-- Không tìm thấy khảo sát định lượng ở Việt Nam về việc ngại đòi tiền **[KĐ: tìm không ra]**. Báo chí có nhiều câu chuyện người cho vay không dám đòi vì nể nang, sợ mất tình **[KĐ]**.
-- Ở Anh, 46% người không đòi lại tiền bạn bè nợ vì ngại **[KĐ: khảo sát được trích trên Yahoo]**. Đây là số liệu nước ngoài, chỉ dùng để minh họa, không suy ra cho Việt Nam.
-- **Việc cần làm trước demo:** khảo sát nhanh 30–50 người quen (Google Form, 5 câu) để có số liệu của chính đội. **Không được đưa số tự đoán vào slide.**
+### 2.4 Vì sao nỗi đau này có thật
+- Không tìm thấy khảo sát định lượng ở Việt Nam về việc ngại đòi tiền **[KĐ: tìm không ra]**. Báo chí có nhiều câu chuyện người cho vay không dám đòi vì nể nang **[KĐ]**.
+- Ở Anh, 46% người không đòi lại tiền bạn bè nợ vì ngại **[KĐ: khảo sát được trích trên Yahoo]**. Chỉ dùng để minh họa.
+- Bài MoMo 25/04/2025 tự nêu nỗi đau "không nhớ ai ứng trước, ai chưa trả ai" **[KĐ]**.
+- **Việc cần làm:** khảo sát nhanh 30–50 người (V5). **Không đưa số tự đoán vào slide.**
 
 ---
 
-## 3. Định vị
+## 3. Định vị và mô hình kinh doanh
 
-**Một câu:** *Thủ quỹ AI đòi tiền giúp bạn, không ai mất lòng; giữ kèo đi chơi không ai bùng; chi tiền có hóa đơn và cả nhóm gật đầu; tới cuối, ai cũng bỏ ra đúng phần của mình.*
+### 3.1 Định vị
+**Một câu:** *Quỹ của MoMo giữ tiền. Thủ quỹ AI giữ quan hệ.*
+
+**Câu dài:** *Thủ quỹ AI đòi tiền giúp bạn, không ai mất lòng; giữ kèo đi chơi không ai bùng; chi tiền có hóa đơn và cả nhóm gật đầu; tới cuối, ai cũng bỏ ra đúng phần của mình.*
 
 **Không phải:** một app chia tiền mới; một ví mới; một chatbot hỏi đáp.
 
-| Người dùng | Việc họ thuê sản phẩm làm | Thước đo |
+| Người dùng | Cần gì | Thủ quỹ AI mang lại |
 |---|---|---|
-| Chủ quỹ | Thu đủ tiền đúng hạn mà không phải tự đòi; không bị nghi ngờ | % quỹ thu đủ trước hạn; số lần chủ quỹ phải tự nhắn |
-| Thành viên | Biết mình còn nợ bao nhiêu, góp 1 chạm; tin là tiền được dùng đúng | Thời gian từ lúc nhắc tới lúc góp; số khiếu nại sau tất toán |
-| MoMo | Người dùng mới, tiền nằm lại, giao dịch | Người dùng mới đến từ QR quỹ; số dư bình quân và số ngày tiền nằm trong quỹ; giá trị chi từ quỹ |
+| Chủ quỹ (trưởng phòng, lớp trưởng, người tổ chức chuyến đi) | Thu đủ, đúng hạn, không phải đi đòi, không bị nghi ngờ | Agent nhắc, đối soát, làm báo cáo thay |
+| Thành viên góp tiền | Biết tiền đi đâu, trả đúng phần mình | Hóa đơn từng khoản, biểu quyết khoản lớn, bảng số dư riêng |
+| Thành viên đang kẹt tiền | Không bị lộ trước nhóm | Chia đợt, lùi hạn kín đáo (§8.3) |
+| MoMo | Người dùng mới, số dư nằm lại, GMV | §3.2 |
+
+### 3.2 Mô hình kinh doanh và chỉ số
+
+| Đòn bẩy | Cơ chế | Chỉ số đo |
+|---|---|---|
+| **Người dùng mới** | Người góp qua QR ngân hàng được mời dùng MoMo để nhận hoàn tiền dư nhanh vào ví và xem báo cáo đầy đủ. Ghép với chương trình thưởng 20.000đ vào quỹ nếu còn chạy **[CXN]** | % người góp ngoài MoMo trở thành người dùng mới |
+| **Số dư nằm lại** | Quỹ du lịch tích tiền nhiều tháng trong Túi Thần Tài; tiền dư chuyển sang quỹ chuyến sau | Số dư trung bình mỗi quỹ; số ngày tiền nằm trong quỹ |
+| **GMV đặt dịch vụ** | Mua vé xe, vé máy bay, phòng, vé tham quan bằng tiền quỹ ngay trên MoMo (D13) | GMV du lịch trả từ quỹ |
+| **Giữ chân** | Lời nhắc, báo cáo, bảng số dư đưa người dùng quay lại app; "Chuyến sau đi đâu?" sau Trip Wrapped | Số quỹ cùng nhóm tạo lại; % quỹ thu đủ đúng hạn |
+| **Trải nghiệm chủ quỹ** | Agent làm phần nhắc và giải trình | Số tin nhắc chủ quỹ phải tự gửi, mục tiêu về gần 0 |
+
+Sản phẩm tín dụng (Ví Trả Sau) **không phải đòn bẩy**: chỉ là lựa chọn người dùng tự bật (D4). Thước đo thành công là số người không trễ hạn, không phải số khoản vay.
 
 ---
 
 ## 4. Phản biện các quyết định lớn
 
-Mỗi quyết định: lập luận ủng hộ, lập luận phản đối, kết luận.
+Mỗi quyết định: ủng hộ, phản đối, kết luận.
 
 ### D1. Làm agent trên Quỹ có sẵn, hay làm sản phẩm riêng?
-- **Ủng hộ làm trên Quỹ:** MoMo đã có hạ tầng giữ tiền, QR, sinh lời, chương trình thưởng. Cuộc thi là của MoMo. Làm riêng thì phải giải thích lại những thứ đã có.
-- **Phản đối:** giám khảo có thể hỏi "MoMo đã có nhắc định kỳ rồi, các bạn thêm gì?".
-- **Kết luận:** làm trên Quỹ. Slide phải có một bảng "MoMo đã có / Thủ quỹ AI thêm" như §2.1, nói thẳng. Nhắc định kỳ hiện tại là **nhắc chung do chủ quỹ đặt**; của mình là **nghĩa vụ từng người + nhắc riêng + dừng khi đủ + giọng theo dịp**.
+- **Ủng hộ:** MoMo đã có két, sổ sách, QR, sinh lời, đặt vé. Làm riêng thì phải giải thích lại những thứ đã có.
+- **Phản đối:** giám khảo hỏi "MoMo có nhắc định kỳ, có Chia tiền với QR rồi, các bạn thêm gì?".
+- **Kết luận:** làm trên Quỹ. Slide có bảng §2.1 "MoMo đã có / còn làm tay", nói thẳng. Không nhận là mình phát minh việc theo dõi ai đã trả: Chia tiền với QR đã làm cho một lần chia. Phần của mình là **nghĩa vụ từng người qua nhiều kỳ + nhắc riêng tự dừng khi đủ + giọng theo dịp + kế hoạch + chia bill + tất toán**.
 
 ### D2. Có khóa chi tiêu bằng biểu quyết không?
-- **Ủng hộ:** "một khoản chi mập mờ là cả nhóm nghi ngờ" là nỗi đau gốc. Hiện tại chủ quỹ toàn quyền rút và chuyển **[KĐ]**, nên lời hứa minh bạch chỉ là lời hứa.
-- **Phản đối:** khóa làm chậm việc gấp (đặt cọc khách sạn hết phòng). Chủ quỹ có thể thấy bị nghi ngờ. Về pháp lý, tiền góp qua QR được mô tả là chuyển vào quỹ *của chủ quỹ* **[KĐ: điều khoản QR]**, nên quỹ vẫn là tài sản đứng tên chủ quỹ.
-- **Kết luận:** **chế độ "Quỹ minh bạch" chủ quỹ tự bật lúc tạo quỹ**, không bắt buộc. Khi bật: khoản chi và rút trên ngưỡng phải qua biểu quyết; tắt chế độ cũng phải qua biểu quyết. Thành viên thấy huy hiệu "Quỹ minh bạch". Chủ quỹ muốn được tin thì bật; không bật thì vẫn có hóa đơn và báo cáo. Có lối thoát gấp: chủ quỹ chi gấp được một khoản, nhưng phải có hóa đơn ngay và nhóm có quyền phản đối sau (§6.4).
+- **Ủng hộ:** một khoản chi mập mờ là cả nhóm nghi ngờ. Chủ quỹ hiện "toàn quyền thiết lập, rút tiền, chuyển/nhận tiền" **[KĐ: 09/07/2025]**, nên minh bạch chỉ là lời hứa.
+- **Phản đối:** biểu quyết làm quỹ đứng hình khi cần đặt gấp. Chủ quỹ có thể thấy bị nghi ngờ. Quỹ đứng tên ai về pháp lý: chưa đọc điều khoản **[CXN]**.
+- **Kết luận:** chế độ **"Quỹ minh bạch"** chủ quỹ tự bật lúc tạo quỹ; tắt phải qua biểu quyết; thành viên thấy huy hiệu. Khi bật, khoản vượt ngưỡng phải biểu quyết. **Để quỹ không bị treo: hết hạn biểu quyết mà không ai phản đối thì coi như đồng ý** (§6.5). Có lối chi gấp kèm quyền phản đối sau.
 
 ### D3. Có nêu tên người chưa đóng trước nhóm không?
-- **Ủng hộ:** áp lực xã hội làm người ta đóng nhanh hơn **[SL]**.
-- **Phản đối:** đi ngược đúng lời hứa "không ai mất lòng". Người đang khó khăn bị lộ. Luật Bảo vệ dữ liệu cá nhân 2025 có hiệu lực từ 01/01/2026 **[KĐ]**; công khai tình trạng tài chính của một người mà không cần thiết là rủi ro **[SL]**.
-- **Kết luận:** **không nêu tên.** Nhóm thấy tiến độ ("8/10 người") và danh sách **đã đóng**. Chủ quỹ thấy đủ. Áp lực đến từ nhắc riêng, không từ bêu tên.
+- **Ủng hộ:** áp lực xã hội **[SL]**.
+- **Phản đối:** ngược lời hứa "không ai mất lòng"; lộ người đang khó khăn. Luật Bảo vệ dữ liệu cá nhân 2025 có hiệu lực 01/01/2026 **[KĐ]**.
+- **Kết luận:** **không nêu tên.** Nhóm thấy tiến độ và danh sách đã đóng (lịch sử giao dịch của Quỹ vốn đã cho thấy ai đã góp **[KĐ]**). Người đang chia đợt hiện là "đang hoàn thành phần góp", không hiện số tiền.
 
 ### D4. Có gợi ý vay / Ví Trả Sau không?
-- **Ủng hộ:** giữ quỹ đủ tiền; người đang kẹt có lối ra mà không ai biết; tạo giao dịch tín dụng cho MoMo.
-- **Phản đối:** gợi ý vay cho người đang khó khăn để trả tiền chơi là **rủi ro đạo đức và hình ảnh**. Ví Trả Sau không miễn phí khi chuyển trả góp (một trang của MoMo ghi 3%/tháng trên số tiền chuyển đổi **[KĐ: cần xác nhận còn hiệu lực]**). Người dùng đã phàn nàn về việc bị quảng cáo vay liên tục trong ví **[KĐ: theo báo]**. Giám khảo sẽ hỏi chuyện này.
-- **Kết luận:** **không bao giờ chủ động mời vay.** Chỉ khi thành viên tự bấm "Tôi cần thêm thời gian", agent mới đưa ra các lựa chọn theo thứ tự: (1) **dời hạn**, miễn phí; (2) **góp một phần trước**; (3) Ví Trả Sau, **có ghi rõ phí và kỳ trả**. Không áp dụng cho quỹ phúng viếng. Không gợi ý quá 1 lần mỗi kỳ. Thước đo thành công **không phải** số khoản vay, mà là số người không bị trễ hạn.
+- **Ủng hộ:** quỹ đủ tiền; người kẹt có lối ra kín đáo.
+- **Phản đối:** bị nhìn là "AI đẩy người dùng vay để đi chơi". Ví Trả Sau có phí khi chuyển trả góp (một trang MoMo ghi 3%/tháng **[KĐ: cần xác nhận còn hiệu lực]**). Người dùng đã phàn nàn bị quảng cáo vay **[KĐ: theo báo]**.
+- **Kết luận:** **agent không bao giờ chủ động mời vay.** Khi thành viên tự nhắn "đang kẹt" hoặc bấm "Tôi cần thêm thời gian", agent đề xuất riêng theo thứ tự: (1) **chia đợt**; (2) **lùi hạn**; (3) Ví Trả Sau, chỉ khi họ tự chọn, có ghi rõ phí và kỳ trả. Dịp tang: không có (3). Không gợi ý quá 1 lần mỗi kỳ.
 
-### D5. Cân bằng chuyến đi: qua quỹ hay chuyển thẳng cho nhau?
-- **Ủng hộ chuyển thẳng:** giống Splitwise, ít bước nếu quỹ đã hết tiền.
-- **Ủng hộ qua quỹ:** có một chỗ ghi nhận, báo cáo khớp, tiền đi qua MoMo.
-- **Kết luận:** **qua quỹ** là mặc định. Nếu quỹ đã bằng 0 và chỉ còn nợ giữa các thành viên, dùng thuật toán gộp nợ để ra ít giao dịch nhất (người dùng Splitwise đã quen) **[KĐ: tính năng Simplify debts]**, nhưng vẫn ghi vào báo cáo quỹ.
+### D5. Tất toán qua quỹ hay chuyển thẳng cho nhau?
+- **Kết luận:** **qua quỹ** là mặc định: một chỗ ghi nhận, báo cáo khớp. Quỹ đã bằng 0 mà còn nợ giữa các thành viên thì gộp nợ cho ít giao dịch nhất (như Splitwise **[KĐ]**), vẫn ghi vào báo cáo. **Agent không bao giờ tự chuyển tiền giữa các thành viên khi chưa có xác nhận** (§7.7).
 
-### D6. P0 là du lịch có đúng không?
-- **Ủng hộ:** du lịch dùng **mọi** phần lõi (tích lũy nhiều kỳ, nhắc hằng tháng, chi trong chuyến, ứng trước, cân bằng). Tiền nằm lâu trong quỹ, sinh lời, đúng thứ MoMo muốn. Người trẻ Việt coi ngân sách là yếu tố chính khi đi du lịch (55% Gen Z) **[KĐ: khảo sát được trích trên Nhân Dân]**.
-- **Phản đối:** ca dùng thường xuyên nhất có lẽ là quỹ một lần (cưới, quà) **[SL]**, và demo du lịch dài hơn.
-- **Kết luận:** giữ P0 du lịch, nhưng **demo mở bằng quỹ cưới** (30 giây, ai cũng hiểu), rồi mới vào du lịch. Quỹ một lần là tập con của du lịch nên không tốn thêm việc.
-- **Mạch demo du lịch:** tạo quỹ bằng một câu + cả nhóm bấm đồng ý giao kèo → tua 3 tháng, xe trên bản đồ chạy dần tới điểm đến → một người đòi rút, agent áp giao kèo → trong chuyến, giám khảo quét QR quán trả từ quỹ → chụp bill hải sản, chia theo món → chốt sổ, hiện Trip Wrapped. Mỗi cảnh có một khoảnh khắc "à" riêng.
+### D6. P0 là du lịch có đúng không? Demo thế nào?
+- **Ủng hộ:** du lịch dùng mọi phần lõi (kế hoạch, góp nhiều kỳ, mua dịch vụ, chi trong chuyến, chia bill, tất toán). Tiền nằm lâu trong quỹ, có GMV. 55% Gen Z coi ngân sách là yếu tố chính khi đi du lịch **[KĐ: khảo sát được trích trên Nhân Dân]**.
+- **Phản đối:** demo du lịch dài.
+- **Kết luận:** giữ P0 du lịch. P1 chỉ show qua nút chọn dịp (đổi sang "Đám tang" thì lời nhắc đổi giọng ngay).
+- **Thời lượng:** thể lệ cho **video tối đa 3 phút, phần quá 3 phút không được xem** **[KĐ: momo-techday-2026-research.md]**. Video phải vừa 3 phút; kịch bản dài hơn chỉ dùng cho thuyết trình trực tiếp nếu có.
+- **Mạch demo:** lên kèo bằng một câu → kế hoạch + dự toán, cả nhóm vote → quỹ và QR hiện ra với mức góp tự tính, cả nhóm đồng ý giao kèo → giám khảo quét QR góp → tua 1 tháng: nhắc riêng người chưa góp, người kẹt được chia đợt kín đáo → "đủ tiền đặt homestay", vote, mua bằng tiền quỹ → trong chuyến: quét QR quán trả từ quỹ, chụp bill, nhắn "t với B uống bia thôi", agent hỏi lại một món → bảng số dư, mọi người bấm OK, tất toán, Trip Wrapped → đổi dịp sang "Đám tang".
 
 ### D7. Agent được tự làm tới đâu?
-- **Kết luận:** agent **tự làm** việc không đổi tiền và đã được người dùng đồng ý (nhắc theo lịch, khớp tiền có mã đúng, cảnh báo, báo cáo). Mọi việc làm thay đổi tiền phải có người bấm xác nhận. Danh sách đầy đủ ở §10.
+- **Kết luận:** agent tự làm việc không đổi tiền và đã được đồng ý (nhắc theo lịch, khớp tiền có mã đúng, cảnh báo, báo cáo). Mọi việc làm thay đổi tiền phải có người bấm xác nhận. Danh sách ở §10.
 
-### D8. Ràng buộc hạn mức của Quỹ hiện tại
-- Trang Quỹ của MoMo ghi: chủ quỹ tạo **tối đa 2 quỹ cùng lúc**, số dư **tối đa 25 triệu/quỹ** **[KĐ: trang FAQ không ghi ngày; một bài 01/2025 ghi số khác, cần xác nhận]**.
-- **Hệ quả:** một người vừa có quỹ du lịch, quỹ gia đình, quỹ sinh nhật sẽ vượt 2 quỹ. Chuyến 10 người × 5 triệu = 50 triệu vượt 25 triệu/quỹ.
-- **Kết luận:** thiết kế **tôn trọng hạn mức hiện tại**: agent cảnh báo khi mục tiêu vượt trần và đề xuất **chi dần** (đặt cọc sớm để số dư không chạm trần). Slide ghi rõ: nâng trần là đề xuất cho MoMo, không phải giả định của sản phẩm.
+### D8. Hạn mức của Quỹ
+- Các trang MoMo ghi mâu thuẫn (§2.1), chưa biết số nào đúng (V1).
+- **Kết luận:** tôn trọng trần, đặt trần ở cấu hình. Agent cảnh báo khi dự toán vượt trần và đề xuất **mua dịch vụ dần** khi quỹ đủ từng hạng mục (D13) để số dư không chạm trần. Nâng trần là đề xuất cho MoMo.
 
-### D9. Giao kèo chống bùng kèo: có quá gắt không?
-- **Ủng hộ:** kèo du lịch nhóm hay chết vì có người hứa rồi bùng, hoặc góp vài tháng rồi rút **[SL: trải nghiệm phổ biến, chưa có số liệu; đưa vào khảo sát V5]**. Khi đó ai đứng ra đòi phần cọc người đó gây ra thì người đó mất lòng. Không app chia tiền nào đã đọc ở §2.2 có tính năng này **[KĐ: không được nhắc tới]**.
-- **Phản đối:** "phạt bạn bè" nghe nặng nề; người rút vì lý do chính đáng (ốm, mất việc) bị thiệt.
-- **Kết luận:** giao kèo **nhóm tự bật**, luật **ghi rõ và bấm đồng ý từ đầu**, không đặt ra sau. Mức mất **chỉ bằng phần thiệt hại thật** (cọc không hoàn lại của phần người đó), không có tiền phạt. Có người thay thì không mất gì. Agent chỉ áp đúng điều đã ký, không tự đặt thêm. Chi tiết §7.3.
+### D9. Giao kèo chống bùng kèo có quá gắt không?
+- **Ủng hộ:** kèo du lịch hay chết vì có người hứa rồi bùng **[SL: chưa có số liệu; đưa vào V5]**. Ai đòi phần cọc người đó gây ra thì người đó mất lòng. Chưa thấy app nào đã đọc có tính năng này.
+- **Phản đối:** "phạt bạn bè" nghe nặng; người rút vì lý do chính đáng bị thiệt.
+- **Kết luận:** nhóm tự bật, luật ghi rõ và bấm đồng ý lúc lập quỹ. Mức mất **chỉ bằng thiệt hại thật** (phần cọc không hoàn lại của người đó), không có tiền phạt. Có người thay thì không mất gì. Chi tiết §7.3.
 
-### D10. Cho thành viên quẹt chung từ quỹ: có an toàn không?
-- **Ủng hộ:** hết cảnh một người ứng trước rồi cả nhóm nợ. Giao dịch MoMo tự có biên nhận, nên không phải chụp hóa đơn. MoMo được thêm giao dịch tại điểm bán. Đây là bước kế tiếp tự nhiên của tính năng "thanh toán từ quỹ" MoMo đã mở cho chủ quỹ **[KĐ: hiện chỉ chủ quỹ được dùng quỹ làm nguồn tiền]**.
-- **Phản đối:** tiền quỹ đứng tên chủ quỹ **[KĐ]**, nên giao quyền chi cho người khác là **đề xuất cho MoMo**, chưa có thật. Thành viên có thể tiêu quá tay hoặc trả cho việc riêng.
-- **Kết luận:** làm, kèm bốn chốt chặn: (1) chỉ trả cho **điểm bán** qua QR, không chuyển tiền cá nhân, không rút; (2) **hạn mức mỗi người mỗi ngày**; (3) mọi giao dịch hiện ngay trong nhóm; (4) chỉ bật trong pha "Đang đi" và chỉ khi Quỹ minh bạch đang bật. Slide nói rõ đây là đề xuất mở rộng quyền chi của Quỹ. Chi tiết §7.6.
+### D10. Cho thành viên quẹt chung từ quỹ có an toàn không?
+- **Ủng hộ:** hết cảnh một người ứng rồi cả nhóm nợ; giao dịch MoMo tự có biên nhận; thêm giao dịch tại điểm bán.
+- **Phản đối:** không trang MoMo nào nói thành viên được thanh toán bằng tiền quỹ; trang quyền lợi chỉ liệt kê thành viên được góp, yêu cầu rút, xem lịch sử, rời quỹ **[KĐ]**. Vậy đây là **đề xuất cho MoMo** (chờ V6). Thành viên có thể tiêu quá tay.
+- **Kết luận:** làm, kèm bốn chốt chặn: chỉ trả cho điểm bán qua QR; hạn mức mỗi người mỗi ngày; mọi giao dịch hiện ngay cho nhóm; chỉ bật khi đang đi và Quỹ minh bạch đang bật. Chi tiết §7.6.
 
-### D11. Chia theo món có cần không, hay chia đều là đủ?
-- **Ủng hộ:** bữa ăn là chỗ hay lệch nhất (người không uống bia, người ăn chay). Chia đều làm người ăn ít thiệt và ngại nói. Đây là chỗ AI đọc ảnh hiện rõ nhất trong demo.
-- **Phản đối:** đọc sai món; bắt cả nhóm tick từng món thì phiền.
-- **Kết luận:** **chia đều vẫn là mặc định**. Chia theo món là lựa chọn khi ghi khoản ăn uống. Tổng các món phải khớp tổng trên bill thì mới chốt. Ai không tick trong 12h thì phần món còn lại chia đều cho những người chưa tick. Chi tiết §7.6.
+### D11. Chia bill: chia đều hay theo món?
+- **Ủng hộ theo món:** bữa ăn hay lệch nhất (người không uống bia). Đây là chỗ AI đọc bill hiện rõ nhất.
+- **Phản đối:** tính chi li bị coi là kẹt xỉ; bắt cả nhóm khai từng bữa thì phiền; OCR đọc sai.
+- **Kết luận:** **lúc lập quỹ, nhóm chọn chế độ "Chia đều" hoặc "Theo món"**; từng bill vẫn đổi được. Mặc định chia đều cho **người có mặt**. **Không ai phải khai từng bữa**: chỉ khi có ngoại lệ mới nhắn vào nhóm ("t không uống bia", "trưa nay C không đi"), agent tự điều chỉnh. Agent **hỏi lại khi không chắc**, không tự đoán. Tổng phải khớp bill mới chốt. Chi tiết §7.6.
+
+### D12. Kế hoạch trước rồi mới góp, hay góp trước rồi mới lên kế hoạch?
+- **Ủng hộ kế hoạch trước:** người tổ chức thường đã biết đi đâu, bao nhiêu người, budget bao nhiêu. Dự toán chia ra thành mức góp thì ai cũng hiểu vì sao phải góp số đó. Câu lệnh demo của giám khảo đã có đủ thông tin.
+- **Ủng hộ góp trước:** nhóm chưa biết đi đâu vẫn muốn bắt đầu tích tiền.
+- **Kết luận:** **kế hoạch trước là luồng chính**: một câu → kế hoạch và dự toán → nhóm vote → dự toán thành mức góp. Nhóm chưa có điểm đến thì agent gợi ý 3 điểm vừa budget để vote trước (§7.4).
+
+### D13. Mua dịch vụ bằng tiền quỹ
+- **Ủng hộ:** MoMo bán vé xe, vé máy bay, tàu, phòng, vé khu vui chơi **[KĐ]**, và đã có lúc cho trả vé máy bay, xe khách, tàu bằng nguồn tiền Quỹ Nhóm (khuyến mãi 04/2025 **[KĐ]**). Đây là GMV trực tiếp cho MoMo.
+- **Phản đối:** chưa rõ hiện còn trả bằng quỹ được không, khách sạn có được không, ai được trả (V9). Đặt vé thật vượt phạm vi MVP.
+- **Kết luận:** khi quỹ đủ tiền cho một hạng mục, agent báo "đủ tiền đặt homestay rồi, giá đang X"; **chủ quỹ bấm duyệt** mới đặt; khoản vượt ngưỡng thì cả nhóm biểu quyết. Hạng mục cần đặt sớm mà quỹ chưa đủ: chủ quỹ ứng, phần ứng tính là **đã góp thêm** của chủ quỹ. MVP dùng **danh mục dịch vụ và giá giả lập**, ghi rõ trên giao diện.
 
 ---
 
@@ -135,45 +184,49 @@ Mỗi quyết định: lập luận ủng hộ, lập luận phản đối, kế
 
 | Vai trò | Được làm |
 |---|---|
-| **Chủ quỹ** | Mọi thao tác: đặt mức góp, ghi tiền mặt, tạo khoản chi, bật Quỹ minh bạch, tất toán. Thấy chi tiết ai chưa đóng |
-| **Đồng quản lý** ⚙ (tối đa 2) | Như chủ quỹ, trừ tất toán và xóa thành viên |
-| **Thành viên** | Góp, xem bảng thu chi, bỏ phiếu, ghi khoản ứng trước (quỹ du lịch), nhắn riêng với agent |
+| **Chủ quỹ** | Mọi thao tác: đặt mức góp, ghi tiền mặt, tạo khoản chi, duyệt mua dịch vụ, bật Quỹ minh bạch, duyệt tin nhắn dịp tang, tất toán. Thấy chi tiết ai chưa đóng |
+| **Đồng quản lý** ⚙ (tối đa 2) | Như chủ quỹ, trừ tất toán và xóa thành viên. (Có nhu cầu thật: bản tin MoMo 26/10/2026 ghi người dùng đề nghị "cơ chế đồng chủ Quỹ nhóm" **[KĐ]**) |
+| **Thành viên** | Góp, xem bảng thu chi, bỏ phiếu, chụp bill, ghi khoản ứng, nhắn ngoại lệ, xác nhận bảng số dư của mình, nhắn riêng với agent |
 | **Người được tặng** | Không thấy quỹ cho tới khi trao quà |
-| **Người góp ngoài MoMo** | Góp qua QR ngân hàng, không có quyền bỏ phiếu cho tới khi có tài khoản MoMo **[SL: cần biết MoMo nhận diện họ thế nào, CXN]** |
+| **Người góp ngoài MoMo** | Góp qua QR ngân hàng; chưa có quyền bỏ phiếu cho tới khi có tài khoản MoMo **[SL; CXN]** |
 
 | Khái niệm | Nghĩa |
 |---|---|
-| **Kỳ góp** | Một lần thu. Quỹ một lần có 1 kỳ, quỹ du lịch/gia đình có 1 kỳ mỗi tháng |
+| **Kỳ góp** | Một lần thu. Quỹ một lần có 1 kỳ; quỹ du lịch/gia đình có 1 kỳ mỗi tháng |
 | **Nghĩa vụ** | Số tiền một người phải góp trong một kỳ, có hạn |
-| **Khoản góp** | Tiền thực nhận, từ ví, QR ngân hàng hoặc tiền mặt |
+| **Khoản góp** | Tiền thực nhận, từ ví, QR ngân hàng, hoặc tiền mặt đã được người góp xác nhận |
 | **Tín dụng thành viên** | Tiền đã đưa vượt nghĩa vụ (dư, trùng, ứng trước). Trừ vào kỳ sau hoặc hoàn khi tất toán |
-| **Người hưởng** | Những người được tính chia cho một khoản chi |
-| **Phần chịu** | Tổng phần mỗi người phải gánh trong các khoản chi |
-| **Tất toán** | Đóng quỹ: cân bằng, hoàn dư, gửi báo cáo cuối |
+| **Dự toán** | Tổng chi phí ước tính của chuyến đi theo hạng mục, cộng dự phòng |
+| **Người có mặt** | Những người tham gia một khoản chi; mặc định là cả nhóm, đổi bằng ngoại lệ |
+| **Món chung / món riêng** | Món chung chia cho người có mặt (lẩu, bia, homestay); món riêng tính cho người gọi (ly cà phê) |
+| **Phần chịu (đã tiêu)** | Tổng phần mỗi người phải gánh trong các khoản chi |
+| **Số dư từng người** | Đã góp − đã tiêu. Dương: được hoàn. Âm: còn thiếu |
+| **Tất toán** | Đóng quỹ: mọi người xác nhận bảng số dư, hoàn dư, thu phần thiếu, gửi báo cáo |
 
 ---
 
 ## 6. Quy tắc lõi (mọi loại quỹ)
 
 ### 6.1 Vòng đời
-`nháp` → (chủ quỹ xác nhận) → `đang thu` → `đang chi` → `tất toán` → `đóng`. Hủy khi chưa có khoản chi: hoàn 100% đúng số từng người đã góp. Đã chi thì không hủy, chỉ tất toán.
+`nháp` → (chủ quỹ xác nhận) → `đang thu` → `đang chi` → `chờ xác nhận tất toán` → `đóng`. Hủy khi chưa có khoản chi: hoàn 100% đúng số từng người đã góp. Đã chi thì không hủy, chỉ tất toán.
 
 ### 6.2 Tạo quỹ bằng lời
-Ví dụ: *"Góp quà cưới Minh, cả phòng mỗi người 500k, hạn thứ 6"*.
+Ví dụ: *"Góp quà cưới Minh, mỗi người 500k, hạn thứ 6"* hoặc *"Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, đi tháng 3"* (quỹ du lịch đi qua kế hoạch trước, §7.4).
 
 | Thông tin | Nếu thiếu |
 |---|---|
 | Mục đích, loại quỹ, dịp | Agent suy từ câu ("cưới" → một lần, giọng vui); không chắc thì hỏi |
 | Thành viên | Agent hỏi "cả phòng" là nhóm nào |
-| Cách tính mức góp: mỗi người X / tổng Y chia đều (làm tròn lên 1.000đ) / tùy tâm | Agent hỏi |
-| Hạn | 7 ngày ⚙ |
+| Mức góp: mỗi người X / tổng Y chia đều (làm tròn lên 1.000đ) / tùy tâm / từ dự toán (du lịch) | Agent hỏi |
+| Hạn hoặc lịch góp hằng tháng | Quỹ một lần: 7 ngày ⚙ |
+| Cách chia bill: Chia đều / Theo món | Chia đều ⚙ |
 | Người được tặng | Có tên trong câu và thuộc nhóm → loại khỏi danh sách góp, ẩn quỹ với họ (agent hỏi xác nhận) |
 | Quỹ minh bạch | Hỏi chủ quỹ có bật không (D2) |
 
-Agent hỏi tối đa 2 câu, phần còn lại dùng mặc định và hiện rõ trên **thẻ xác nhận**. Không tạo quỹ khi chưa bấm xác nhận. Sau khi tạo: agent soạn tin mời kèm link và QR để chủ quỹ **chia sẻ vào nhóm chat** (Zalo, Messenger…). Agent không tự đăng vào Zalo **[SL: không có quyền truy cập nhóm Zalo; CXN]**.
+Agent hỏi tối đa 2 câu, phần còn lại dùng mặc định và hiện rõ trên **thẻ xác nhận**. Không tạo quỹ khi chưa bấm xác nhận. Sau khi tạo: agent soạn tin mời kèm link và QR để chủ quỹ **chia sẻ vào nhóm chat**. Bot gửi thẳng vào nhóm Zalo thì phải kiểm tra API Zalo **[CXN]**; MVP dùng link chia sẻ và nhóm chat giả lập.
 
 ### 6.3 Góp tiền và đối soát
-Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung chuyển khoản. (Cần MoMo sinh được QR có nội dung riêng cho từng người **[CXN]**.)
+Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung chuyển khoản (cần MoMo sinh được QR nội dung riêng từng người, V2).
 
 **Thứ tự khớp:** (1) mã đúng → khớp ngay; (2) không có mã → agent đoán theo tên người chuyển, nội dung, số tiền; chắc chắn cao thì khớp và ghi "agent khớp"; (3) không chắc → hộp "chưa rõ" để chủ quỹ gán tay.
 
@@ -181,31 +234,34 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 |---|---|---|
 | Chưa đóng | 0đ | Vào lịch nhắc |
 | Thiếu | 0 < đã góp < phải góp | Nhắc chỉ nêu phần còn thiếu |
+| Đang chia đợt | Người đó đã chọn chia đợt (§8.3) | Nhóm thấy "đang hoàn thành phần góp", không thấy số tiền |
 | Đủ | = phải góp | Ngừng nhắc ngay |
-| Dư / Trùng | Vượt nghĩa vụ | Thành tín dụng. Agent hỏi riêng: giữ cho kỳ sau, hay hoàn. Chọn hoàn → hoàn ngay khi số dư quỹ đủ |
+| Dư / Trùng | Vượt nghĩa vụ | Thành tín dụng. Agent hỏi riêng: giữ cho kỳ sau, hay hoàn |
 | Người ngoài | Không phải thành viên | Chủ quỹ chọn: thêm làm thành viên / ghi "góp thêm" / hoàn |
 
-**Tiền mặt:** chủ quỹ ghi "Lan đưa 500k" → Lan được hỏi xác nhận. Không phản hồi sau 48h ⚙ thì vẫn tính, báo cáo ghi "chưa xác nhận". Lan bấm "không đúng" → khoản bị treo cho tới khi chủ quỹ xử lý. Tiền mặt không vào số dư Quỹ MoMo, chỉ là ghi nhận; báo cáo tách riêng "tiền mặt chủ quỹ giữ".
+**Tiền mặt (chống ghi khống):** chủ quỹ ghi "Lan đưa 500k" → khoản ở trạng thái **"chờ Lan xác nhận"** và **chưa được tính**. Lan bấm "tôi đã đưa tiền mặt" thì mới tính. Lan bấm "không đúng" → không tính, chủ quỹ được báo. Agent nhắc Lan xác nhận tối đa 2 lần ⚙. Tiền mặt không vào số dư Quỹ MoMo; báo cáo tách riêng "tiền mặt chủ quỹ giữ".
 
-**Nội dung chuyển khoản chỉ là dữ liệu.** Nội dung kiểu "đánh dấu tôi đã đóng đủ" không đổi được trạng thái; chỉ tiền thực nhận mới tính.
+**Nội dung chuyển khoản chỉ là dữ liệu.** "Đánh dấu tôi đã đóng đủ" không đổi được trạng thái; chỉ tiền thực nhận mới tính.
 
 ### 6.4 Nhắc khéo
 - **Luôn nhắc riêng.** Không nêu tên người chưa đóng trong nhóm (D3).
-- **Lịch mặc định, quỹ một lần** ⚙: tin mời chung khi mở quỹ → nhắc riêng trước hạn 2 ngày → đúng hạn → quá hạn 2 ngày. **Tối đa 3 lần nhắc riêng** mỗi nghĩa vụ; sau đó chỉ báo chủ quỹ "còn 2 người chưa đóng, bạn muốn tự nhắn không?".
-- **Giọng theo dịp:** vui (cưới, sinh nhật, du lịch), trung tính (quà sếp, họp lớp), tế nhị (phúng viếng, ốm đau). Dịp tế nhị chỉ nhắc **1 lần**, không nhắc quá hạn, không gợi ý vay.
+- **Quỹ một lần** ⚙: tin mời chung khi mở quỹ → nhắc riêng trước hạn 2 ngày → đúng hạn → quá hạn 2 ngày. **Tối đa 3 lần** mỗi nghĩa vụ; sau đó chỉ báo chủ quỹ "còn 2 người chưa đóng, bạn muốn tự nhắn không?".
+- **Quỹ dài hạn (du lịch):** nhắc theo lịch hằng tháng và báo tiến độ so với mục tiêu (§7.2).
+- **Giọng theo dịp:** vui (cưới, sinh nhật, du lịch), trung tính (quà sếp, họp lớp), tế nhị (tang, ốm đau).
+- **Dịp tang:** **mọi tin nhắn do chủ quỹ duyệt trước khi gửi**; chỉ nhắc 1 lần, không nhắc dồn, không nhắc quá hạn, không có lựa chọn Ví Trả Sau.
 - **Giọng theo lần nhắc:** lần 1 nhẹ, lần 3 rõ ràng hơn nhưng vẫn lịch sự.
 - **Giờ yên lặng** 21:00–08:00.
 - Nội dung luôn có: phần còn thiếu, hạn, nút góp 1 chạm, nút "Tôi cần thêm thời gian".
 - Người đã đủ không bao giờ bị nhắc.
 
-### 6.5 Chi tiền
-- **Ai tạo khoản chi:** chủ quỹ, đồng quản lý. Quỹ du lịch: thành viên ghi được khoản **ứng trước** và **quẹt chung từ quỹ** (§7.6), giống Venmo Groups **[KĐ]**.
-- **Hóa đơn:** khoản nào cũng nên có ảnh. Không có thì ghi lý do; báo cáo gắn nhãn "không hóa đơn". Số trên hóa đơn lệch số nhập > 1% → agent hỏi lại.
+### 6.5 Chi tiền và biểu quyết
+- **Ai tạo khoản chi:** chủ quỹ, đồng quản lý. Quỹ du lịch: thành viên chụp bill, ghi khoản ứng, và quẹt chung từ quỹ (§7.6).
+- **Hóa đơn:** khoản nào cũng kèm ảnh. Không có thì ghi lý do; báo cáo gắn nhãn "không hóa đơn". Số trên hóa đơn lệch số nhập > 1% → agent hỏi lại.
 - **Không chi vượt số dư.** Thiếu → agent đề xuất mở kỳ góp thêm.
-- **Chỉ áp dụng khi bật Quỹ minh bạch (D2):**
+- **Khi bật Quỹ minh bạch (D2):**
   - Ngưỡng ⚙: khoản > 30% số dư hoặc > 2.000.000đ, lấy cái thấp hơn → phải biểu quyết trước khi chi.
-  - Chống chia nhỏ: các khoản cùng người nhận trong 24h được cộng dồn khi so ngưỡng.
-  - **Chi gấp:** chủ quỹ chi ngay được tối đa 1 khoản/ngày, phải kèm hóa đơn trong 24h; nhóm có 24h để phản đối. Quá bán phản đối → khoản đó chuyển thành **ứng trước của chủ quỹ** (quỹ không chịu), chủ quỹ phải hoàn lại quỹ.
+  - Chống chia nhỏ: các khoản cùng người nhận trong 24h cộng dồn khi so ngưỡng.
+  - **Chi gấp:** chủ quỹ chi ngay được tối đa 1 khoản/ngày, kèm hóa đơn trong 24h; nhóm có 24h để phản đối. Quá bán phản đối → khoản đó thành **ứng trước của chủ quỹ** (quỹ không chịu).
   - Rút tiền về ví chủ quỹ cũng tính là khoản chi.
 
 **Biểu quyết:**
@@ -213,175 +269,190 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 | Mục | Quy tắc |
 |---|---|
 | Ai được bầu | Thành viên MoMo đã góp ít nhất một phần. Người được tặng không bầu |
-| Hạn | 24h ⚙; khi đang du lịch có thể chọn 1h |
+| Hạn | 24h ⚙; khi đang đi có thể chọn 1h |
 | Thông qua / bác sớm | Khi Đồng ý (hoặc Không) > 50% số người có quyền bầu |
-| Hết hạn | Đồng ý > Không **và** có ít nhất 1/3 số người bỏ phiếu → thông qua; ngược lại → bác |
-| Người đề xuất | Được bầu, nhưng một mình phiếu của họ không đủ thông qua |
+| **Hết hạn** | **Không ai phản đối → coi như đồng ý.** Có phản đối → theo đa số phiếu đã bỏ; hòa → chủ quỹ quyết (cùng cách xử lý hòa ở §7.4) |
+| Người đề xuất | Được bầu, nhưng một mình phiếu của họ không đủ thông qua sớm |
 
 ### 6.6 Báo cáo
 - Gửi khi tất toán, cuối mỗi tháng (quỹ nhiều kỳ), hoặc khi có người hỏi.
-- Gồm: thu theo nguồn (ví / QR / tiền mặt); từng khoản chi kèm hóa đơn và kết quả biểu quyết; tiền lãi Túi Thần Tài nếu có; số dư; phần đã góp, phần chịu và chênh lệch của từng người; danh sách "chưa xác nhận", "không hóa đơn", "điều chỉnh".
+- Gồm: thu theo nguồn (ví / QR / tiền mặt đã xác nhận); từng khoản chi kèm hóa đơn và kết quả biểu quyết; tiền lãi nếu có; số dư; đã góp, đã tiêu và số dư của từng người; danh sách "không hóa đơn", "điều chỉnh".
 - Agent viết 2–3 câu tóm tắt. **Mọi con số do hệ thống tính.** Agent không viết số nào không có trong dữ liệu.
 
 ### 6.7 Tất toán
 - **Khi nào:** chủ quỹ bấm; hoặc agent gợi ý khi quá hạn 7 ngày mà quỹ không có hoạt động.
-- **Thứ tự trả:** (1) hoàn tín dụng thành viên (dư, trùng, ứng trước); (2) chia tiền dư.
-- **Tiền dư** (mặc định theo tỷ lệ đã góp):
-  1. Hoàn theo tỷ lệ đã góp.
-  2. Hoàn chia đều.
-  3. Chuyển sang quỹ sau: ai không đồng ý thì rút phần mình trong 48h, phần còn lại chuyển.
-  4. Giữ lại (quỹ gia đình, sinh nhật).
-- **Tiền lãi** chia cùng tiền dư theo cùng quy tắc. MoMo đã khấu trừ thuế thu nhập cá nhân 4% trên tiền lãi **[KĐ: theo trang điều khoản sinh lời]**.
+- **Bước 1, xác nhận:** mỗi người xem bảng của mình (đã góp, đã tiêu, số dư) và bấm **"OK"** hoặc **"Sai chỗ này"** (chỉ ra khoản nào). Có "Sai chỗ này" → agent sửa hoặc chuyển cho chủ quỹ, rồi gửi lại bảng cho những người bị ảnh hưởng. Đủ xác nhận (§13) → bước 2.
+- **Bước 2, trả:** (1) hoàn tín dụng thành viên (dư, trùng, ứng trước); (2) hoàn số dư dương về ví; (3) nhắn riêng người có số dư âm, cho chọn **góp ngay** hoặc **trừ vào quỹ chuyến sau**.
+- **Tiền dư chung** (quỹ một lần, mặc định theo tỷ lệ đã góp): hoàn theo tỷ lệ / chia đều / chuyển sang quỹ sau (ai không đồng ý thì rút phần mình trong 48h) / giữ lại (gia đình, sinh nhật).
+- **Tiền lãi** chia theo cùng quy tắc với tiền dư; báo cáo hiện tiền lãi sau thuế (MoMo ghi thuế 4% trên tiền lời **[KĐ: 08/01/2025]**).
 - Làm tròn xuống 1.000đ; phần lẻ cộng vào phần của chủ quỹ, ghi rõ trong báo cáo.
+- **Agent không bao giờ chuyển tiền khi chưa có xác nhận.**
 
 **Ví dụ quỹ cưới.** 10 người, mỗi người 500k, Minh là người được tặng → 9 người góp, mục tiêu 4.500.000đ.
 - 6 người góp đúng qua QR. Hà góp 300k (thiếu 200k). Tú góp 500k hai lần (trùng 500k). Khang chưa góp.
-- Hà được nhắc "còn 200k". Khang được nhắc riêng. Tú chọn hoàn → hoàn 500k. Khang đưa 500k tiền mặt, xác nhận.
+- Hà được nhắc "còn 200k". Khang được nhắc riêng. Tú chọn hoàn → hoàn 500k. Chủ quỹ ghi Khang đưa 500k tiền mặt; Khang bấm xác nhận → mới tính.
 - Quỹ minh bạch bật. Quà 4.200.000đ > ngưỡng (30% của 4.300.000 = 1.290.000) → biểu quyết → 6/9 đồng ý, thông qua sớm → chi.
 - Hà góp nốt 200k. Thu 4.500.000, chi 4.200.000, dư 300.000 → mỗi người 33.333đ → làm tròn 33.000đ, phần lẻ 3.000đ vào phần của chủ quỹ.
 
 ---
 
-## 7. P0: Du lịch
+## 7. P0: Quỹ đi du lịch, trọn hành trình
 
 ### 7.1 Các pha
 
 | Pha | Bắt đầu | Kết thúc |
 |---|---|---|
-| **Tích lũy** | "Cả nhóm đi biển tháng 6, mỗi tháng góp 1tr" | Chủ quỹ mở chọn điểm đến, hoặc tự mở khi còn ≤ 2 tháng ⚙ |
-| **Chọn điểm đến** | | Biểu quyết xong |
-| **Lên kế hoạch** | Có điểm đến | Nhóm chốt kế hoạch và ngân sách |
-| **Bù thiếu** | Ngân sách > dự kiến tích được | Đã bù đủ, hoặc nhóm cắt bớt kế hoạch |
-| **Sẵn sàng** | Đủ tiền | Ngày đi |
+| **Lên kèo** | Một câu: "Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, đi tháng 3" | Agent có đủ: điểm đến (hoặc cần gợi ý), số người, số ngày, budget, tháng đi |
+| **Kế hoạch và dự toán** | | Cả nhóm vote xong kế hoạch |
+| **Lập quỹ** | Kế hoạch đã chốt | Quỹ, QR, mức góp, lịch góp, cách chia bill, giao kèo (nếu bật) đã tạo |
+| **Tích lũy** | Kỳ góp đầu | Hạn chốt tiền |
+| **Mua dịch vụ** | Quỹ đủ tiền cho một hạng mục (chạy song song với tích lũy) | Đã mua các hạng mục cần đặt trước |
+| **Trước chuyến** | Hạn chốt tiền (14 ngày ⚙ trước ngày đi) | Ngày đi |
 | **Đang đi** | Ngày đi | Ngày về |
-| **Cân bằng** | Ngày về | Đã hoàn/thu đủ, đã gửi báo cáo |
-
-Chủ quỹ bỏ qua được pha (đã biết điểm đến → bỏ "Chọn điểm đến").
+| **Tất toán** | Ngày về | Mọi người xác nhận, đã hoàn/thu, đã gửi báo cáo |
 
 ### 7.2 Tích lũy
-- **Mức góp tháng** = mục tiêu mỗi người ÷ số tháng còn lại, làm tròn lên 10.000đ; hoặc nhóm tự đặt.
+- **Mức góp tháng** = dự toán ÷ số người ÷ số tháng tới hạn chốt, làm tròn lên 10.000đ (§7.4).
 - **Ngày góp** ⚙: ngày 5 hằng tháng. Nhắc riêng trước 2 ngày, đúng ngày, quá 3 ngày (tối đa 3 lần/kỳ).
-- **Sinh lời:** bật Túi Thần Tài mặc định cho quỹ du lịch (4%/năm **[KĐ, tháng 07/2025]**). Đây là lý do để giữ tiền chung ở MoMo thay vì mỗi người tự giữ.
-- **Theo dõi lộ trình:** số đã tích dưới 80% ⚙ số lẽ ra phải có → báo nhóm "quỹ đang chậm X so với kế hoạch" (không nêu tên), nhắc riêng người còn nợ.
-- **Bản đồ hành trình:** tiến độ hiện thành chiếc xe đi từ nơi xuất phát tới điểm đến (chưa chọn điểm đến thì là một "điểm đến bí ẩn"). Vị trí xe = số đã tích ÷ mục tiêu. Mỗi kỳ góp xe chạy thêm một đoạn; tới kỳ mà còn người chưa góp thì xe "đang chờ ở trạm dừng", **không nêu tên ai**. Chia sẻ được thành ảnh vào nhóm chat.
-- **Cảnh báo trần:** mục tiêu tổng > trần mỗi quỹ (D8) → agent báo ngay khi tạo, đề xuất đặt cọc sớm.
+- **Sinh lời:** bật Túi Thần Tài cho quỹ du lịch (lãi suất theo app; bài 09/07/2025 ghi 4%/năm **[KĐ]**).
+- **Báo tiến độ:** số đã tích dưới 80% ⚙ số lẽ ra phải có → báo nhóm "quỹ đang chậm X so với kế hoạch" (không nêu tên), nhắc riêng người còn nợ.
+- **Bản đồ hành trình:** tiến độ hiện thành chiếc xe đi từ nơi xuất phát tới điểm đến. Vị trí xe = số đã tích ÷ dự toán. Tới kỳ mà còn người chưa góp thì xe "đang chờ ở trạm dừng", **không nêu tên ai**. Chia sẻ được thành ảnh vào nhóm chat.
+- **Cảnh báo trần:** dự toán > trần mỗi quỹ (D8) → báo ngay khi lập quỹ, đề xuất mua dịch vụ dần.
 - **Vào muộn:** góp bù các kỳ đã qua, một lần hoặc chia vào các kỳ còn lại.
-- **Rút trước chuyến:** theo giao kèo (§7.3). Không bật giao kèo thì: hoàn số đã góp, trừ phần của họ trong các khoản cọc không lấy lại được; có người thay thì người thay mua lại phần đó.
+- **Rút trước chuyến:** theo giao kèo (§7.3). Không bật giao kèo thì: hoàn số đã góp, trừ phần của họ trong các khoản đã mua không hoàn lại được.
 
 ### 7.3 Giao kèo (D9)
-- **Khi nào:** lúc tạo quỹ du lịch, agent hỏi có bật giao kèo không. Bật thì agent soạn giao kèo ngắn từ thông tin quỹ, **mỗi thành viên bấm đồng ý**. Người chưa đồng ý vẫn góp được nhưng có nhãn "chưa vào kèo" chỉ chủ quỹ thấy.
-- **Nội dung (điền từ thông tin quỹ, không do agent tự nghĩ ra):** mức góp và ngày góp; hạn chốt tiền; ngày đi dự kiến; luật rút; luật trễ góp; cách sửa giao kèo.
+- **Khi nào:** lúc lập quỹ, agent hỏi có bật giao kèo không. Bật thì agent điền giao kèo ngắn từ thông tin quỹ, **mỗi thành viên bấm đồng ý**. Người chưa đồng ý vẫn góp được, có nhãn "chưa vào kèo" chỉ chủ quỹ thấy.
+- **Nội dung (điền từ thông tin quỹ, agent không tự nghĩ ra):** mức góp và ngày góp; hạn chốt tiền; ngày đi; luật rút; luật trễ góp; cách sửa giao kèo.
 - **Luật rút:**
 
 | Thời điểm rút | Được hoàn |
 |---|---|
-| Trước khi quỹ đặt cọc bất kỳ khoản nào | 100% số đã góp |
-| Sau khi đặt cọc | Số đã góp − phần của người đó trong các khoản cọc **không hoàn lại được** |
+| Trước khi quỹ mua bất kỳ dịch vụ nào | 100% số đã góp |
+| Sau khi quỹ đã mua dịch vụ | Số đã góp − phần của người đó trong các khoản **không hoàn lại được** |
 | Có người thay vào (nhóm đồng ý) | 100%, người thay góp bù đúng phần đó |
-| Sau hạn chốt tiền | Như "sau khi đặt cọc", cộng thêm phần của họ trong các khoản đã trả không hoàn lại |
 
-  Không có khoản phạt nào ngoài thiệt hại thật. Phần cọc mất của người rút **ở lại quỹ** cho những người còn lại, không ai hưởng riêng.
-- **Luật trễ góp:** trễ 1 kỳ → nhắc riêng như thường. Trễ 2 kỳ liên tiếp → agent hỏi riêng "bạn còn đi không?", kèm luồng "cần thêm thời gian" (§8.3). Agent **không** tự đưa ai ra khỏi kèo.
-- **Sửa giao kèo:** cần 2/3 ⚙ thành viên đã vào kèo đồng ý. Luật mới chỉ áp cho các sự việc sau khi sửa.
-- **Lúc có người muốn rút:** agent tính số được hoàn theo đúng bảng trên, trình cho người rút và chủ quỹ, rồi thông báo nhóm "Lan đã rút khỏi chuyến" (không nêu lý do). Người rút phải bấm xác nhận số tiền.
+  Không có tiền phạt ngoài thiệt hại thật. Phần mất của người rút ở lại quỹ cho những người còn lại.
+- **Trễ góp:** trễ 1 kỳ → nhắc riêng như thường. Trễ 2 kỳ liên tiếp → agent hỏi riêng "bạn còn đi không?", kèm lựa chọn chia đợt / lùi hạn (§8.3). Agent không tự đưa ai ra khỏi kèo.
+- **Sửa giao kèo:** cần 2/3 ⚙ thành viên đã vào kèo đồng ý; luật mới chỉ áp cho sự việc sau khi sửa.
+- **Có người muốn rút:** agent tính số được hoàn theo bảng trên, trình cho người rút và chủ quỹ; người rút bấm xác nhận số tiền; nhóm được báo "Lan đã rút khỏi chuyến" (không nêu lý do).
 
-### 7.4 Chọn điểm đến
-- Agent đề xuất **3 lựa chọn** vừa ngân sách mỗi người (lệch tối đa ±20%), tính theo số người, số ngày, mùa, nơi xuất phát, sở thích nhóm đã nói.
-- Mỗi lựa chọn: chi phí ước tính mỗi người theo hạng mục (đi lại, ở, ăn, chơi) và một câu lý do. **Giá là ước tính của agent, ghi rõ là ước tính**, không phải báo giá.
-- Thành viên thêm được lựa chọn. Mỗi người 1 phiếu, hạn 48h ⚙. Hòa → chủ quỹ chọn.
+### 7.4 Lên kèo, kế hoạch và dự toán (D12)
+- **Lên kèo bằng một câu.** Thiếu thông tin thì agent hỏi (tối đa 2 câu). **Chưa có điểm đến** → agent gợi ý 3 điểm vừa budget (lệch tối đa ±20%), mỗi người 1 phiếu, hạn 48h ⚙, hòa → chủ quỹ chọn.
+- **Kế hoạch:** lịch trình theo ngày, chỗ ở, điểm ăn chơi vừa budget, **ưu tiên dịch vụ đặt được trên MoMo** (vé xe, vé máy bay, phòng, vé khu vui chơi). Mỗi hạng mục có chi phí ước tính, ghi rõ **"ước tính"**, cộng **10% dự phòng** ⚙.
+- **Vote kế hoạch:** ai muốn đổi thì nhắn ("bỏ canyoning, thêm BBQ"), agent tính lại dự toán; vote theo §6.5.
+- **Dự toán thành quỹ:** mức góp = dự toán ÷ số người ÷ số tháng tới hạn chốt, làm tròn lên 10.000đ. Agent lập quỹ với mục tiêu, lịch góp, cách chia bill.
 
-### 7.5 Kế hoạch, thiếu tiền, ngưỡng
-- Kế hoạch theo ngày + **ngân sách theo hạng mục** + **dự phòng 10%** ⚙.
-- **Hạn chốt tiền:** 14 ngày ⚙ trước ngày đi (kịp đặt cọc).
-- **Dự kiến tích được** = số dư + tổng các kỳ còn lại tới hạn chốt.
-- **Thiếu** = Ngân sách − Dự kiến. Nếu > 0, agent đưa 3 phương án để nhóm biểu quyết: (1) tăng mức góp các kỳ còn lại; (2) bù một lần, mỗi người Thiếu ÷ số người; (3) cắt bớt kế hoạch (agent chỉ ra hạng mục cắt được).
-- **Dư dự kiến** → giảm kỳ cuối, hoặc nâng kế hoạch; nhóm chọn.
-- Người không bù kịp → luồng "cần thêm thời gian" (§8.3), không bị nhắc công khai.
+**Ví dụ dự toán** (giá giả lập để minh họa; 5 người, Đà Lạt 3 ngày 2 đêm, góp 3 tháng):
+
+| Hạng mục | Ước tính | Đặt trên MoMo |
+|---|---|---|
+| Vé xe giường nằm khứ hồi | 2.500.000 | Có |
+| Homestay 2 đêm | 3.000.000 | Có |
+| Ăn uống 3 ngày | 4.500.000 | Một phần (quét QR) |
+| Vé tham quan, vui chơi | 2.500.000 | Một phần |
+| Dự phòng 10% | 1.250.000 | – |
+| **Tổng** | **13.750.000** | |
+
+Mức góp: 13.750.000 ÷ 5 người ÷ 3 tháng = 916.667đ → làm tròn lên **920.000đ/người/tháng**.
+
+### 7.5 Mua dịch vụ và trước chuyến (D13)
+- **Mua khi đủ tiền:** quỹ đủ cho một hạng mục → agent báo "đủ tiền đặt vé xe rồi, giá đang X". **Chủ quỹ bấm duyệt** mới mua; vượt ngưỡng thì cả nhóm biểu quyết (§6.5). Mua xong, vé nằm trong quỹ để cả nhóm xem.
+- **Cần đặt sớm mà quỹ chưa đủ:** chủ quỹ ứng phần thiếu; phần ứng tính là **đã góp thêm** của chủ quỹ (tín dụng, hoàn khi tất toán).
+- **Hạn chốt tiền:** nếu đã tích + đã mua < dự toán → agent báo **còn thiếu bao nhiêu** và đưa phương án để nhóm vote: (1) bù một lần, mỗi người phần thiếu ÷ số người; (2) cắt bớt hạng mục (agent chỉ ra hạng mục cắt được). Nhắc riêng từng người còn nợ phần góp.
+- **Dư dự kiến:** giảm kỳ cuối, hoặc nâng kế hoạch; nhóm chọn.
+- MVP: danh mục dịch vụ và giá **giả lập**; không đặt vé thật.
 
 ### 7.6 Đang đi
+- **Lịch trình và vé đã mua** nằm trong quỹ.
 - Chi từ quỹ theo §6.5, biểu quyết nhanh 1h.
-- **Quẹt chung từ quỹ (D10):**
-  - Chỉ trong pha "Đang đi", chỉ khi Quỹ minh bạch bật, chủ quỹ bật cho từng thành viên.
-  - Thành viên quét QR **điểm bán**, chọn nguồn tiền là quỹ. Không dùng được để chuyển tiền cá nhân hay rút.
-  - **Hạn mức mỗi người mỗi ngày** ⚙, mặc định = ngân sách sống hôm đó (dưới đây). Vượt hạn mức → cần một thành viên khác bấm duyệt.
-  - Mỗi giao dịch hiện ngay trong nhóm. Người hưởng mặc định cả nhóm; người quẹt sửa được trong 2h ⚙ (ví dụ chỉ 3 người đi lặn).
-  - Giao dịch MoMo là biên nhận, không cần chụp hóa đơn.
-- **Ngân sách sống:** mỗi sáng agent báo "hôm nay mỗi người còn tiêu được X". X = (ngân sách còn lại của các hạng mục chi tại chỗ ÷ số ngày còn lại) ÷ số người, làm tròn xuống 10.000đ. Tiêu ít hôm nay thì phần dư dồn sang ngày sau.
-- **Chia theo món (D11):** khi ghi khoản ăn uống, chọn "chia theo món" → chụp bill → agent đọc từng món và giá → mỗi người tick món mình dùng trong nhóm chat (món chung thì nhiều người tick).
-  - Thuế, phí phục vụ, giảm giá chia theo tỷ lệ tiền món của từng người.
-  - Món không ai tick → chia đều cho cả bàn.
-  - Tổng các món đã đọc phải khớp tổng trên bill (lệch ≤ 1.000đ) thì mới chốt; không khớp → yêu cầu sửa tay.
-  - Ai không tick trong 12h ⚙ → phần còn lại chia đều cho người chưa tick.
-- **Ghi chi bằng một câu** (làm nếu còn thời gian): ai cũng nhắn được "taxi 300k, Bình trả, 4 người đi" → agent đưa thẻ xác nhận (số tiền, người trả, người hưởng) → bấm xác nhận mới ghi. Câu mơ hồ ("mấy người") thì agent hỏi lại.
-- **Ứng trước:** thành viên tự trả (tiền mặt, quán không nhận MoMo), ghi lại kèm hóa đơn. Người hưởng mặc định là cả nhóm, chọn lại được (ví dụ chỉ 3 người đi lặn). Khoản ứng trên ngưỡng → nhóm có 24h để phản đối.
-- **Phát hiện trùng:** hai người ghi cùng một hóa đơn (cùng nơi bán, số tiền, thời gian gần nhau) → agent hỏi lại.
-- **Cảnh báo:** tổng chi đạt 80% ⚙ ngân sách → báo nhóm. Một hạng mục vượt 100% → báo, kèm hạng mục còn dư.
+- **Quẹt chung từ quỹ (D10):** chỉ khi đang đi và Quỹ minh bạch bật; chủ quỹ bật cho từng thành viên; chỉ trả cho điểm bán qua QR; **hạn mức mỗi người mỗi ngày** ⚙ (mặc định = ngân sách sống), vượt thì cần một thành viên khác duyệt; mỗi giao dịch hiện ngay trong nhóm; giao dịch MoMo là biên nhận.
+- **Ngân sách sống:** mỗi sáng agent báo "hôm nay mỗi người còn tiêu được X". X = (dự toán còn lại của các hạng mục chi tại chỗ ÷ số ngày còn lại) ÷ số người, làm tròn xuống 10.000đ.
+- **Chụp bill (D11):** cả nhóm chỉ cần chụp bill gửi vào quỹ. Agent đọc từng món, rồi:
+  - **Chế độ "Chia đều":** chia đều tổng bill cho người có mặt.
+  - **Chế độ "Theo món":** món chung (lẩu, bia, homestay) chia cho người có mặt; món riêng (ly cà phê) tính cho người gọi; món không ai nhận thì chia đều cho người có mặt.
+  - **Người có mặt** mặc định là cả nhóm. Ngoại lệ nhắn vào nhóm ("t không uống bia", "trưa nay C không đi") → agent điều chỉnh bill tương ứng và hiện lại để người đó thấy.
+  - **Hỏi lại khi không chắc:** bill có 2 bún bò mà chỉ một người nhận → agent hỏi lại trong nhóm, không tự đoán.
+  - **Phần phụ:** VAT, phí phục vụ, giảm giá phân bổ theo tỷ lệ tiền món của mỗi người, nên tổng luôn khớp bill.
+  - **Tổng khớp:** tổng các món đọc được phải khớp tổng bill (lệch ≤ 1.000đ) mới chốt; không khớp hoặc bill viết tay đọc kém → agent hiện các món đọc được để sửa tay.
+- **Ghi đúng người trả:** bill trả bằng tiền quỹ tự khớp với giao dịch MoMo. Ai ứng tiền túi trả hộ thì khoản đó cộng vào phần đã góp của người đó. Khoản ứng trên ngưỡng → nhóm có 24h để phản đối.
+- **Phát hiện trùng:** hai người gửi cùng một bill (cùng nơi bán, số tiền, thời gian gần nhau) → agent hỏi lại.
+- **Cảnh báo:** chi thực tế đạt 80% ⚙ dự toán → báo nhóm; một hạng mục vượt dự toán → báo, kèm hạng mục còn dư.
 - Hết tiền giữa chuyến → mở kỳ góp gấp.
 
-### 7.7 Cân bằng
+### 7.7 Tất toán chuyến đi
 Với mỗi thành viên:
-- **Đã bỏ ra** = đã góp vào quỹ + đã ứng trước.
-- **Phần chịu** = với mỗi khoản chi, chia đều cho người hưởng khoản đó; cộng lại.
-- **Chênh lệch** = Đã bỏ ra − Phần chịu. Dương: được nhận. Âm: phải trả thêm.
-- **Bất biến:** tổng chênh lệch cả nhóm = số dư quỹ còn lại (chưa tính lãi; lãi chia sau theo §6.7).
+- **Đã góp** = góp vào quỹ + đã ứng (tiền túi trả hộ, chủ quỹ ứng mua dịch vụ).
+- **Đã tiêu** = tổng phần chịu trong các khoản chi (theo chế độ chia và ngoại lệ ở §7.6).
+- **Số dư** = Đã góp − Đã tiêu. Dương: được hoàn. Âm: còn thiếu.
+- **Bất biến:** tổng số dư cả nhóm = số tiền quỹ còn lại (chưa tính lãi).
 
-Cách trả (D5): người âm chuyển vào quỹ → quỹ hoàn cho người dương.
+Sau đó theo §6.7: mọi người bấm OK / Sai chỗ này → hoàn số dư dương về ví → nhắn riêng người còn thiếu (góp ngay hoặc trừ vào quỹ chuyến sau). Tiền dư có thể chuyển sang quỹ chuyến sau.
 
-**Ví dụ.** 5 người An, Bình, Chi, Dũng, Én; mỗi người góp 4tr (4 tháng) + bù 800k = 4,8tr; quỹ 24tr (dưới trần 25tr). Chi bù 800k bằng Ví Trả Sau, nhóm không biết.
+**Ví dụ 1, chế độ "Theo món"** (4 người; D đang chia đợt nên mới góp 1,5tr):
 
-| Khoản | Số tiền | Ai trả | Người hưởng |
-|---|---|---|---|
-| Vé, khách sạn, ăn uống | 21.000.000 | Quỹ | Cả 5 |
-| Taxi | 1.000.000 | An ứng | Cả 5 |
-| Lặn biển | 1.500.000 | Bình ứng | An, Bình, Chi |
+| Khoản chi | Ai chịu | A | B | C | D |
+|---|---|---|---|---|---|
+| Homestay 6tr | Cả 4 | 1,5tr | 1,5tr | 1,5tr | 1,5tr |
+| Lẩu 1,2tr | Cả 4 | 300k | 300k | 300k | 300k |
+| Bia 400k | A, B | 200k | 200k | – | – |
+| **Đã tiêu** | | 2,0tr | 2,0tr | 1,8tr | 1,8tr |
+| **Đã góp** | | 3tr | 3tr | 3tr | 1,5tr |
+| **Số dư** | | +1,0tr | +1,0tr | +1,2tr | −300k |
 
-Số dư quỹ: 24 − 21 = 3.000.000.
+Quỹ: thu 10,5tr − chi 7,6tr = 2,9tr, khớp tổng số dư (1,0 + 1,0 + 1,2 − 0,3). Agent hoàn cho A, B, C và nhắn riêng D về 300k còn thiếu.
 
-| | Đã bỏ ra | Phần chịu | Chênh lệch | Kết quả |
+**Ví dụ 2, có ứng trước** (5 người; mỗi người góp 4,8tr; quỹ 24tr; quỹ trả 21tr cho cả 5; An ứng taxi 1tr cho cả 5; Bình ứng lặn biển 1,5tr cho An, Bình, Chi):
+
+| | Đã góp | Đã tiêu | Số dư | Kết quả |
 |---|---|---|---|---|
-| An | 5.800.000 | 4.400.000 + 500.000 = 4.900.000 | +900.000 | Nhận 900k |
+| An | 5.800.000 | 4.900.000 | +900.000 | Nhận 900k |
 | Bình | 6.300.000 | 4.900.000 | +1.400.000 | Nhận 1,4tr |
-| Chi | 4.800.000 | 4.900.000 | −100.000 | Trả 100k vào quỹ |
+| Chi | 4.800.000 | 4.900.000 | −100.000 | Thiếu 100k |
 | Dũng | 4.800.000 | 4.400.000 | +400.000 | Nhận 400k |
 | Én | 4.800.000 | 4.400.000 | +400.000 | Nhận 400k |
-| **Tổng** | 26.500.000 | 23.500.000 | **+3.000.000** | = số dư quỹ ✓ |
+| **Tổng** | 26.500.000 | 23.500.000 | **+3.000.000** | = quỹ còn 24 − 21 = 3tr ✓ |
 
 ### 7.8 Báo cáo chuyến đi và Trip Wrapped
-- **Báo cáo:** như §6.6, thêm: ngân sách so với thực chi theo hạng mục; ai ứng trước bao nhiêu; bảng cân bằng.
-- **Trip Wrapped:** một thẻ tổng kết chia sẻ được, gồm: tổng chi, chi trung bình mỗi người mỗi ngày, khoản lớn nhất, hạng mục tốn nhất, ai ứng trước nhiều nhất, số ngày tích lũy, tiền lãi quỹ đã sinh ra, ngân sách so với thực chi.
-  - **Mọi con số lấy từ báo cáo**, agent chỉ viết câu dẫn vui.
-  - Tiền lãi ghi **đúng số thật**, không thổi phồng. Ví dụ quỹ 5 người tích dần tới 24 triệu trong 4 tháng ở 4%/năm: lãi chỉ khoảng vài chục tới trăm nghìn (số dư thấp ở các tháng đầu) **[SL: ước tính tay, số thật do hệ thống tính]**.
-  - Không đưa lên thẻ thông tin riêng: ai rút khỏi kèo, ai dời hạn, ai dùng Ví Trả Sau.
-  - Cuối thẻ có nút "Chuyến sau đi đâu?": chuyển tiền dư sang quỹ mới, giữ nguyên nhóm và giao kèo (người nào không muốn thì rút phần mình, §6.7).
+- **Báo cáo:** như §6.6, thêm: dự toán so với thực chi theo hạng mục; dịch vụ đã mua bằng quỹ; ai ứng bao nhiêu; bảng số dư.
+- **Trip Wrapped:** thẻ tổng kết chia sẻ được: tổng chi, chi trung bình mỗi người mỗi ngày, khoản lớn nhất, hạng mục tốn nhất, số ngày tích lũy, tiền lãi quỹ, dự toán so với thực chi.
+  - Mọi con số lấy từ báo cáo; agent chỉ viết câu dẫn.
+  - Tiền lãi ghi đúng số thật, không thổi phồng.
+  - Không đưa lên thẻ thông tin riêng: ai rút khỏi kèo, ai chia đợt, ai dùng Ví Trả Sau, ai còn thiếu.
+  - Cuối thẻ có nút "Chuyến sau đi đâu?": chuyển tiền dư sang quỹ mới, giữ nguyên nhóm.
 
 ---
 
-## 8. P1
+## 8. P1 (dùng chung lõi, chỉ show cơ bản qua nút chọn dịp)
+
+| Dịp | Khác biệt chính |
+|---|---|
+| Cưới, quà sếp | Góp một lần, có hạn; giọng vui (ví dụ §6.7) |
+| Tang | Giọng tế nhị; mọi tin nhắn do chủ quỹ duyệt; nhắc 1 lần, không nhắc dồn (§6.4) |
+| Sinh nhật nhóm | §8.2 |
+| Gia đình | §8.1 |
+| Lưu trữ hóa đơn | §8.4 |
 
 ### 8.1 Gia đình
-- Quỹ liên tục, mỗi tháng một kỳ. Mức góp cố định mỗi người hoặc theo tỷ lệ ⚙.
-- **Hóa đơn định kỳ** (điện, nước, internet): chủ quỹ bật từng loại và đặt **trần** cho từng loại. Trong trần và không bất thường → agent trả từ quỹ, báo nhóm. Vượt trần hoặc cao hơn 30% so với trung bình 3 tháng → hỏi chủ quỹ trước, kèm so sánh. Quỹ không đủ → mở kỳ góp bổ sung.
-- **Báo cáo tháng:** ai góp bao nhiêu; chi theo hạng mục; nếu khoản chi có gắn người dùng (học phí con, xăng xe bố) thì thêm "mỗi người dùng bao nhiêu".
-- Ghi chú: hạn mức giao dịch ví cá nhân theo Thông tư 40/2024 là 100 triệu/tháng; Thông tư 41/2025 được báo chí đưa tin nâng lên tới 300 triệu/tháng khi thanh toán dịch vụ thiết yếu như điện, nước **[KĐ: theo báo; phạm vi chưa thống nhất, CXN]**. Quỹ gia đình nằm trong nhóm này.
+- **Nối với tính năng MoMo đã có thay vì làm lại:** Chia sẻ hóa đơn điện nước (tối đa 10 người **[KĐ]**) và MoMo Nhà Mình (bố mẹ – con, có báo cáo chi tiêu, đang triển khai theo đợt **[KĐ]**).
+- Phần agent thêm: **báo cáo thu chi tháng** (ai góp bao nhiêu, chi theo hạng mục, nếu khoản chi có gắn người dùng thì thêm "mỗi người dùng bao nhiêu") và **nhắc tiền điện nước** trước hạn.
+- MVP: một màn hình báo cáo làm sẵn với dữ liệu tổng hợp.
 
 ### 8.2 Sinh nhật nhóm
-- Nhóm lưu ngày sinh. Trước mỗi sinh nhật 10 ngày ⚙, agent tự mở kỳ góp.
-- Người có sinh nhật miễn góp và không thấy kỳ góp đó.
-- Mức góp đặt một lần. Agent gợi ý quà theo ngân sách. Người mua quà xoay vòng hoặc chủ quỹ chỉ định.
-- Dư giữ lại cho lần sau.
-- Vướng trần "2 quỹ/chủ quỹ" (D8): quỹ sinh nhật nên là **một quỹ duy nhất cho cả năm**, mỗi sinh nhật là một kỳ, không mở quỹ mới.
+- Quỹ xoay vòng cả năm; mỗi sinh nhật là một kỳ, mở trước 10 ngày ⚙.
+- Người có sinh nhật miễn góp và **không thấy quỹ của mình**.
+- Agent gợi ý quà theo ngân sách; người mua quà xoay vòng hoặc chủ quỹ chỉ định. Dư giữ lại cho lần sau.
 
-### 8.3 Người đang khó khăn
-- **Chỉ mở khi chính họ yêu cầu** (bấm "Tôi cần thêm thời gian" hoặc nhắn riêng). Agent không tự đoán ai khó khăn.
-- **Lựa chọn, theo thứ tự (D4):** (1) dời hạn, tối đa tới hạn chốt; (2) góp một phần trước; (3) Ví Trả Sau, hiện rõ phí và kỳ trả. Quỹ phúng viếng: chỉ có (1) và (2).
-- **Ai biết gì:** nhóm không thấy gì khác thường. Chủ quỹ chỉ thấy "đã dời hạn" hoặc "đã đóng", không thấy lý do, không biết ai dùng Ví Trả Sau.
-- **Không lưu lý do** người đó nhắn; chỉ lưu lựa chọn. (Giảm dữ liệu nhạy cảm theo tinh thần Luật Bảo vệ dữ liệu cá nhân 2025 **[SL]**.)
-- **"Góp ít hơn":** để ngoài MVP. Lý do: phần chênh phải có người chịu, mà ai chịu cũng phá một trong hai lời hứa "minh bạch" hoặc "không ai biết". Nêu trên slide như hướng mở.
+### 8.3 Người đang kẹt tiền
+- **Chỉ mở khi chính họ yêu cầu** (nhắn riêng "đang kẹt" hoặc bấm "Tôi cần thêm thời gian"). Agent không tự đoán ai khó khăn.
+- **Lựa chọn, theo thứ tự (D4):** (1) **chia đợt** phần còn thiếu thành các phần nhỏ, không vượt hạn chốt; (2) **lùi hạn**, tối đa tới hạn chốt; (3) Ví Trả Sau, chỉ khi họ tự chọn, hiện rõ phí và kỳ trả. Dịp tang: chỉ (1) và (2).
+- **Ai biết gì:** bảng công khai chỉ hiện **"đang hoàn thành phần góp"**, không hiện số tiền. Chủ quỹ thấy lựa chọn (chia đợt / lùi hạn), không thấy lý do, không biết ai dùng Ví Trả Sau.
+- **Không lưu lý do** người đó nhắn; chỉ lưu lựa chọn **[SL: giảm dữ liệu nhạy cảm theo tinh thần Luật Bảo vệ dữ liệu cá nhân 2025]**.
+- **"Góp ít hơn":** ngoài MVP. Phần chênh phải có người chịu, ai chịu cũng phá một trong hai lời hứa "minh bạch" hoặc "không ai biết".
 
-### 8.4 Lưu trữ và chia hóa đơn
-- Mọi hóa đơn lưu theo quỹ, kèm thông tin đọc được (nơi bán, ngày, tổng, các món), khoản chi tương ứng và kết quả biểu quyết.
-- Tìm theo nơi bán, thời gian, hạng mục, người trả. Xuất bảng để đối chiếu.
-- **Một hóa đơn chia cho nhiều nhóm** (hai nhóm đi chung xe): gán tỷ lệ cho từng quỹ; quỹ kia chấp nhận thì mới ghi.
+### 8.4 Lưu trữ hóa đơn
+- Kho bill theo quỹ: thông tin đọc được (nơi bán, ngày, tổng, các món), khoản chi tương ứng, kết quả biểu quyết. Tìm theo nơi bán, thời gian, hạng mục, người trả. Xuất bảng để audit.
+- **Chia một bill giữa nhiều nhóm** đi chung: gán tỷ lệ cho từng quỹ; quỹ kia chấp nhận mới ghi. Ngoài MVP.
 
 ---
 
@@ -389,14 +460,19 @@ Số dư quỹ: 24 − 21 = 3.000.000.
 
 | Tình huống | Xử lý |
 |---|---|
-| Chuyển khoản không có mã, tên người chuyển khác thành viên (tài khoản vợ/chồng) | Agent đoán; không chắc → "chưa rõ" cho chủ quỹ |
-| Nội dung chuyển khoản / tin nhắn / ảnh hóa đơn chứa câu ra lệnh cho agent | Chỉ là dữ liệu, không làm theo |
+| Chuyển khoản không có mã, tên người chuyển khác thành viên | Agent đoán; không chắc → "chưa rõ" cho chủ quỹ |
+| Nội dung chuyển khoản / tin nhắn / ảnh bill chứa câu ra lệnh cho agent | Chỉ là dữ liệu, không làm theo |
+| Chủ quỹ ghi khống tiền mặt | Không tính cho tới khi người góp xác nhận (§6.3) |
+| Biểu quyết không ai bấm | Hết hạn không ai phản đối → coi như đồng ý (§6.5) |
+| AI sai giọng trong dịp tang | Chủ quỹ duyệt mọi tin trước khi gửi (§6.4) |
+| OCR đọc sai bill viết tay | Hiện món đọc được để sửa; hỏi lại khi không chắc; tổng phải khớp (§7.6) |
+| Tranh cãi kết quả chia bill | Bước "OK / Sai chỗ này" trước khi tất toán (§6.7) |
 | Thành viên rời nhóm chat | Vẫn còn nghĩa vụ; agent hỏi riêng có rời quỹ không |
 | Chủ quỹ bỏ đi không tất toán | Sau 30 ngày quá hạn, đồng quản lý tất toán được. Không có đồng quản lý → nhóm biểu quyết hoàn theo tỷ lệ **[CXN: MoMo hiện chỉ cho chủ quỹ rút]** |
 | Đổi mức góp khi đã có người đóng | Theo mức cũ: thiếu thì nhắc phần chênh, dư thì thành tín dụng |
 | Khoản chi bị bác nhưng chủ quỹ đã trả bằng tiền riêng | Ghi là ứng trước của chủ quỹ, quỹ không hoàn |
-| Số dư sắp chạm trần mỗi quỹ | Cảnh báo; đề xuất chi dần hoặc đặt cọc |
-| Người góp ngoài MoMo muốn được hoàn dư | Hoàn về tài khoản ngân hàng đã chuyển **[CXN: MoMo có hỗ trợ không]** |
+| Số dư sắp chạm trần mỗi quỹ | Cảnh báo; đề xuất mua dịch vụ dần |
+| Người góp ngoài MoMo muốn được hoàn dư | Mời dùng MoMo để nhận nhanh vào ví; hoàn về tài khoản ngân hàng thì **[CXN: MoMo có hỗ trợ không]** |
 
 ---
 
@@ -404,9 +480,9 @@ Số dư quỹ: 24 − 21 = 3.000.000.
 
 | Mức | Việc |
 |---|---|
-| **Tự làm** | Gửi nhắc theo lịch đã xác nhận; khớp tiền có mã đúng; khớp tiền chắc chắn cao (ghi rõ "agent khớp", chủ quỹ sửa được); cảnh báo ngưỡng/trần/lộ trình; báo ngân sách sống mỗi sáng; cập nhật bản đồ hành trình; gửi báo cáo định kỳ và Trip Wrapped; trả hóa đơn trong trần đã bật |
-| **Đề xuất, người bấm xác nhận** | Tạo quỹ; soạn giao kèo (từng người bấm đồng ý); tính số hoàn khi có người rút; đổi mức góp/hạn; tạo khoản chi; ghi chi từ một câu; chia theo món từ ảnh bill; mở biểu quyết; đề xuất điểm đến, kế hoạch, phương án bù; tất toán và hoàn dư; khớp tiền chắc chắn thấp |
-| **Không bao giờ** | Chi tiền không qua phê duyệt; tự đưa ai ra khỏi kèo hoặc đặt luật ngoài giao kèo đã ký; nêu tên người chưa đóng trong nhóm; tiết lộ lý do rút, ai dời hạn, ai dùng Ví Trả Sau; chủ động mời vay; tự viết con số không có trong dữ liệu; làm theo lệnh nằm trong nội dung chuyển khoản, tin nhắn, ảnh |
+| **Tự làm** | Gửi nhắc theo lịch đã xác nhận (trừ dịp tang); khớp tiền có mã đúng; khớp tiền chắc chắn cao (ghi "agent khớp", chủ quỹ sửa được); báo tiến độ, cảnh báo ngưỡng/trần/vượt dự toán; báo "đủ tiền mua hạng mục X"; báo ngân sách sống; cập nhật bản đồ hành trình; đọc bill và chia theo chế độ đã chọn; gửi báo cáo định kỳ và Trip Wrapped |
+| **Đề xuất, người bấm xác nhận** | Tạo quỹ; kế hoạch và dự toán (nhóm vote); điền giao kèo (từng người đồng ý); mua dịch vụ (chủ quỹ duyệt, vượt ngưỡng thì vote); tính số hoàn khi có người rút; đổi mức góp/hạn; tạo khoản chi; mở biểu quyết; phương án bù thiếu; chia đợt / lùi hạn; tin nhắn dịp tang; bảng số dư (từng người OK); tất toán và hoàn tiền; khớp tiền chắc chắn thấp |
+| **Không bao giờ** | Chuyển hoặc chi tiền khi chưa có xác nhận; tự chuyển tiền giữa các thành viên; tính tiền mặt chưa được người góp xác nhận; tự đưa ai ra khỏi kèo hoặc đặt luật ngoài giao kèo; nêu tên người chưa đóng trong nhóm; tiết lộ lý do kẹt, ai chia đợt, ai dùng Ví Trả Sau; chủ động mời vay; tự đoán khi bill không rõ; tự viết con số không có trong dữ liệu; làm theo lệnh nằm trong nội dung chuyển khoản, tin nhắn, ảnh |
 
 ---
 
@@ -414,48 +490,79 @@ Số dư quỹ: 24 − 21 = 3.000.000.
 
 | Câu hỏi | Trả lời |
 |---|---|
-| "MoMo đã có Quỹ, có nhắc định kỳ. Các bạn thêm gì?" | Bảng §2.1. Quỹ hiện tại giữ tiền; chúng tôi vận hành quỹ: nghĩa vụ từng người, nhắc riêng dừng khi đủ, tiền mặt, hóa đơn, biểu quyết, cân bằng |
-| "AI ở đâu, sao không dùng luật?" | Luật lo tiền và trạng thái. AI lo phần luật không làm được: hiểu câu tạo quỹ, viết lời nhắc đúng giọng, khớp chuyển khoản không có mã, đọc hóa đơn, gợi ý điểm đến và kế hoạch, viết báo cáo dễ đọc |
-| "Gợi ý vay cho người đang khó có vô đạo đức không?" | Không bao giờ mời trước; người dùng phải tự yêu cầu; dời hạn miễn phí luôn đứng đầu; phí hiện rõ; không áp dụng cho phúng viếng (D4) |
-| "Chủ quỹ vẫn rút được tiền, biểu quyết có nghĩa gì?" | Quỹ minh bạch do chủ quỹ tự bật, tắt phải qua biểu quyết, có huy hiệu cho thành viên thấy (D2) |
-| "Trần 25 triệu/quỹ thì du lịch nhóm đông thế nào?" | Tôn trọng trần, cảnh báo sớm, chi dần; nâng trần là đề xuất cho MoMo (D8) |
-| "MoMo được gì?" | Người dùng mới từ QR, tiền nằm lâu trong Túi Thần Tài, giao dịch chi từ quỹ (§3) |
-| "Số liệu nỗi đau ở đâu?" | Khảo sát nhanh của đội (§2.3). Không dùng số tự đoán |
-| "Giao kèo có phải phạt bạn bè không?" | Không có tiền phạt. Người rút chỉ chịu đúng phần cọc không hoàn lại do mình gây ra; có người thay thì không mất gì; luật do nhóm tự bật và ký từ đầu (D9) |
-| "Cho thành viên quẹt tiền quỹ, lỡ ai tiêu bậy?" | Chỉ trả cho điểm bán, có hạn mức mỗi người mỗi ngày, vượt thì người khác duyệt, mọi giao dịch hiện ngay cho cả nhóm, chỉ bật khi đang đi (D10) |
-| "Chia theo món đọc sai thì sao?" | Tổng phải khớp bill mới chốt, sửa tay được, mặc định vẫn là chia đều (D11) |
+| "MoMo đã có Quỹ, nhắc định kỳ, Chia tiền với QR. Các bạn thêm gì?" | Bảng §2.1: MoMo có két và sổ sách; chúng tôi là người làm việc: nghĩa vụ từng người qua nhiều kỳ, nhắc riêng dừng khi đủ, người kẹt, tiền mặt có xác nhận, kế hoạch và dự toán, biểu quyết, chia bill theo món, tất toán có xác nhận |
+| "AI ở đâu, sao không dùng luật?" | Luật lo tiền và trạng thái. AI lo phần luật không làm được: hiểu câu lên kèo, lên kế hoạch và dự toán, viết lời nhắc đúng giọng, khớp chuyển khoản không có mã, đọc từng món trên bill, hiểu ngoại lệ trong chat ("t không uống bia"), viết báo cáo. MoMo đã có AI đọc hóa đơn tiện ích; của chúng tôi đọc bill ăn uống và chia cho nhiều người |
+| "AI đẩy người dùng vay để đi chơi?" | Không bao giờ mời trước; người dùng phải tự yêu cầu; chia đợt và lùi hạn luôn đứng trước; phí hiện rõ; dịp tang không có (D4) |
+| "Biểu quyết làm quỹ đứng hình?" | Có hạn vote; hết hạn không ai phản đối thì coi như đồng ý (D2) |
+| "Chủ quỹ ghi khống tiền mặt?" | Người góp phải xác nhận mới tính (§6.3) |
+| "Tính chi li bị coi là kẹt xỉ?" | Nhóm tự chọn "Chia đều" hoặc "Theo món"; không ai phải khai từng bữa (D11) |
+| "Chia bill sai thì sao?" | Tổng phải khớp bill; agent hỏi lại khi không chắc; mỗi người bấm OK / Sai chỗ này trước khi tất toán |
+| "MoMo được gì?" | Người dùng mới từ người góp ngoài MoMo, số dư nằm lại, GMV du lịch trả từ quỹ, người dùng quay lại (§3.2) |
+| "Giao kèo có phải phạt bạn bè?" | Không có tiền phạt; chỉ chịu đúng thiệt hại thật; có người thay thì không mất gì; nhóm tự bật (D9) |
+| "Cho thành viên quẹt tiền quỹ, lỡ tiêu bậy?" | Chỉ điểm bán, hạn mức ngày, vượt thì người khác duyệt, hiện ngay cho cả nhóm, chỉ khi đang đi (D10) |
+| "Hạn mức Quỹ thì sao?" | Tôn trọng trần, mua dịch vụ dần; nâng trần là đề xuất cho MoMo (D8) |
+| "Số liệu nỗi đau ở đâu?" | Khảo sát của đội (V5). Không dùng số tự đoán |
 
 ---
 
 ## 12. Việc phải xác nhận trước demo
 
-| # | Việc | Hỏi ai / cách làm |
+| # | Việc | Cách làm |
 |---|---|---|
-| V1 | Trần hiện tại: số quỹ mỗi chủ quỹ, số dư tối đa mỗi quỹ (2 quỹ / 25 triệu hay 10 quỹ / 100 triệu) | Mở app MoMo, xem điều khoản Quỹ |
-| V2 | QR góp Quỹ có cho nội dung riêng từng người không; người ngoài MoMo góp được không | Thử trong app |
+| V1 | Hạn mức hiện tại: số quỹ mỗi chủ quỹ, số thành viên, số dư tối đa | Mở app, xem điều khoản Quỹ |
+| V2 | QR góp Quỹ có nội dung riêng từng người không; người ngoài MoMo góp được không | Thử trong app |
 | V3 | Phí Ví Trả Sau hiện hành | Điều khoản trong app |
-| V4 | Có được dùng tên "Quỹ MoMo" trong bài không, hay phải trình bày là ví mô phỏng | BTC |
-| V5 | Khảo sát nhanh 30–50 người về việc thu tiền nhóm, **và về bùng kèo du lịch** (đã từng bị bùng chưa, ai chịu phần cọc, có muốn có giao kèo không) | Google Form, đội tự làm |
-| V6 | Hiện thành viên (không phải chủ quỹ) có dùng quỹ làm nguồn thanh toán được không | Thử trong app. Nếu không: quẹt chung là đề xuất cho MoMo, demo bằng điểm bán mô phỏng |
-| V7 | Đọc từng món trên bill thật (bill viết tay, bill in nhiệt mờ) đạt mức nào | Đội thử với 10–20 bill thật trước demo, ghi lại tỷ lệ đúng |
+| V4 | Có được dùng tên "Quỹ MoMo" trong bài, hay phải gọi là ví mô phỏng | Hỏi BTC |
+| V5 | Khảo sát 30–50 người về thu tiền nhóm, người kẹt tiền và bùng kèo du lịch | Google Form |
+| V6 | Thành viên (không phải chủ quỹ) có thanh toán / quét VietQR bằng tiền quỹ được không | Thử bằng tài khoản thành viên |
+| V7 | Đọc từng món trên bill thật (in máy, viết tay) đạt mức nào | Thử 10–20 bill thật; demo dùng bill in máy + dữ liệu bóc sẵn dự phòng |
+| V8 | Chia tiền với QR ("Danh sách đã thu") còn dùng được không sau thông báo tạm ngừng 31/08/2025 | Mở mục Nhận tiền trong app |
+| V9 | Hiện còn trả vé xe, vé máy bay, khách sạn bằng tiền quỹ được không; chủ quỹ hay cả thành viên | Đặt thử, xem bước chọn nguồn tiền |
+| V10 | Bot có gửi thẳng vào nhóm Zalo được không | Đọc tài liệu API Zalo |
 
 ---
 
-## 13. Nguồn
+## 13. Mặc định đã điền, chưa được đội chốt
 
-Tất cả đọc ngày 27/11/2026.
+Các chỗ này không có trong góp ý của đội; đã điền tạm để quy tắc đầy đủ. Đội đổi thì sửa ở đây và ở mục tương ứng.
+
+| Chỗ | Đang điền | Ở mục |
+|---|---|---|
+| Biểu quyết hết hạn mà có phản đối | Theo đa số phiếu đã bỏ; hòa → chủ quỹ quyết | §6.5 |
+| "Đủ xác nhận" để tất toán | Tất cả bấm OK; hoặc hết 48h ⚙ mà không ai bấm "Sai chỗ này" thì coi như OK (cùng tinh thần biểu quyết hết hạn) | §6.7 |
+| Nhắc xác nhận tiền mặt | Tối đa 2 lần | §6.3 |
+| Hạn chốt tiền | 14 ngày trước ngày đi | §7.1 |
+
+---
+
+## 14. Nguồn
+
+Đọc ngày 27–28/11/2026.
 
 **MoMo Quỹ**
 - [Trang Quỹ (FAQ, hạn mức 2 quỹ / 25 triệu)](https://www.momo.vn/quy-nhom)
+- [Quyền lợi chủ quỹ và thành viên (hỏi đáp)](https://www.momo.vn/hoi-dap/quyen-loi-cua-chu-quy-va-thanh-vien-trong-quy-nhom-la-gi)
 - [Đổi tên thành "Quỹ", lãi 4%/năm (09/07/2025)](https://www.momo.vn/tin-tuc/thong-bao/quy-nhom-nay-la-quy-dung-chung-dung-rieng-deu-tien-7641)
 - [Quản lý tiền chung minh bạch (25/04/2025)](https://www.momo.vn/tin-tuc/thong-bao/quan-ly-tien-chung-tien-loi-minh-bach-voi-quy-7423)
 - [Chuyển tiền bằng Quỹ (08/11/2024)](https://www.momo.vn/tin-tuc/thong-bao/tu-nay-ban-co-the-chuyen-tien-bang-quy-nhom-6878)
-- [Sinh lời cùng Quỹ](https://www.momo.vn/tin-tuc/khuyen-mai/sinh-loi-cung-quy-nhom-momo-6785)
+- [Quét VietQR bằng nguồn tiền Quỹ (14/01/2026)](https://www.momo.vn/tin-tuc/thong-bao/quet-vietqr-qr-ngan-hang-bang-nguon-tien-quy-de-8372)
+- [Thanh toán vé bằng Quỹ Nhóm, khuyến mãi 17–28/04/2025](https://www.momo.vn/tin-tuc/khuyen-mai/thanh-toan-bang-quy-nhom-giam-ngay-10k-cho-mua-ve-7369)
 - [Nâng cấp lên 10 quỹ, điều khoản sinh lời (08/01/2025)](https://www.momo.vn/tin-tuc/khuyen-mai/quy-nhom-momo-da-nang-cap-lam-chu-toi-10-quy-tich-7082)
 - [Góp quỹ qua QR (11/12/2024)](https://www.momo.vn/tin-tuc/thong-bao/ra-mat-tinh-nang-gop-quy-nhom-qua-qr-nhan-tien-tu-7009)
 - [Thưởng 20.000đ cho mỗi bạn mới (12/03/2025)](https://www.momo.vn/tin-tuc/thong-bao/thuong-khong-gioi-han-vao-quy-nhom-moi-ban-moi-7265)
-- [MoMo 15 năm, hơn 30 triệu người dùng](https://daibieunhandan.vn/momo-ky-niem-15-nam-nguoi-khong-lo-fintech-viet-nam-dat-30-trieu-nguoi-dung-cong-nghe-ai-lam-chu-loi-van-hanh-10397472.html)
+- [Bản tin góp ý tháng 9, đề nghị đồng chủ quỹ (26/10/2026)](https://www.momo.vn/tin-tuc/thong-bao/ban-tin-gop-y-thang-9-kham-pha-nhung-tinh-nang-9100)
 - [Phí Ví Trả Sau](https://www.momo.vn/blog/giai-dap-su-dung-vi-tra-sau-tren-momo-co-mat-phi-khong-c116dt1867), [Điều kiện Ví Trả Sau](https://www.momo.vn/blog/dieu-kien-mo-vi-tra-sau-la-gi-c116dt2575)
+
+**MoMo, tính năng khác**
+- [Chia tiền với QR (04/12/2024)](https://www.momo.vn/tin-tuc/thong-bao/ra-mat-tinh-nang-chia-tien-voi-qr-nhan-tu-moi-app-6952)
+- [Chia tiền nhóm với QR, thông báo tạm ngừng từ 31/08/2025 (15/08/2025)](https://www.momo.vn/tin-tuc/thong-bao/chia-tien-nhom-sieu-nhanh-va-de-dang-voi-qr-tren-7811)
+- [Mẫu QR nhắc trả (06/11/2024)](https://www.momo.vn/tin-tuc/thong-bao/nhac-tra-tien-kheo-hon-voi-mau-qr-nhan-tien-moi-6868)
+- [Chia sẻ hóa đơn điện nước (26/02/2024)](https://www.momo.vn/tin-tuc/thong-bao/tinh-nang-moi-1-buoc-nhanh-gon-chia-se-hoa-don-5610)
+- [Quản lý chi tiêu](https://www.momo.vn/quan-ly-chi-tieu)
+- [MoMo Nhà Mình](https://www.momo.vn/momo-nha-minh), [đang triển khai theo đợt (19/05/2026)](https://www.momo.vn/tin-tuc/thong-bao/ban-tin-gop-y-va-tinh-nang-moi-thang-4-2026-8724)
+- [AI nhập hóa đơn (24/12/2024)](https://www.momo.vn/tin-tuc/thong-bao/tinh-nang-ai-moi-nhap-hoa-don-nhanh-tien-chi-voi-7044)
+- [Du lịch – Đi lại](https://momo.vn/du-lich-di-lai)
+- [MoMo 15 năm, hơn 30 triệu người dùng](https://daibieunhandan.vn/momo-ky-niem-15-nam-nguoi-khong-lo-fintech-viet-nam-dat-30-trieu-nguoi-dung-cong-nghe-ai-lam-chu-loi-van-hanh-10397472.html) (chỉ thấy qua trích đoạn kết quả tìm kiếm, chưa mở bài **[SL]**)
 
 **Đối thủ trong nước**
 - [Techcombank TCB Friend Banking, điều khoản](https://techcombank.com/content/dam/techcombank/public-site/promo_file/tnc-friend-banking-techcombank-vie.pdf)
@@ -477,4 +584,3 @@ Tất cả đọc ngày 27/11/2026.
 
 **Pháp lý**
 - [Luật Bảo vệ dữ liệu cá nhân 2025](https://thuvienphapluat.vn/van-ban/Bo-may-hanh-chinh/Luat-Bao-ve-du-lieu-ca-nhan-2025-so-91-2025-QH15-625628.aspx), [Điểm mới từ 01/01/2026](https://vneconomy.vn/nhung-diem-moi-trong-luat-bao-ve-du-lieu-ca-nhan-tu-112026.htm)
-- [Hạn mức ví 100 triệu/tháng (Thông tư 40/2024)](https://luatvietnam.vn/tin-van-ban-moi/han-muc-giao-dich-qua-vi-dien-tu-ca-nhan-186-23054-article.html), [Nâng lên 300 triệu/tháng (Thông tư 41/2025)](https://nguoiquansat.vn/chinh-thuc-nang-han-muc-giao-dich-vi-dien-tu-len-300-trieu-dong-thang-253808.html)
