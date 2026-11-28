@@ -123,7 +123,8 @@ ALTER TABLE messages ADD COLUMN fund_id UUID, ADD COLUMN card JSONB,   -- thẻ 
   ADD COLUMN approved_by UUID NULL;
 ALTER TABLE messages ALTER COLUMN to_user DROP NOT NULL;              -- NULL = tin vào nhóm
 -- + mở rộng CHECK channel thêm 'group', 'agent' (câu người dùng gửi agent, §5)
-ALTER TABLE llm_calls ADD COLUMN request JSONB, ADD COLUMN response JSONB;  -- chỉ ghi khi LLM_CAPTURE=1 (§5)
+ALTER TABLE llm_calls ADD COLUMN request JSONB, ADD COLUMN response JSONB,  -- request/response chỉ ghi khi LLM_CAPTURE=1 (§5)
+  ADD COLUMN input_tokens INT, ADD COLUMN output_tokens INT;               -- luôn ghi, để tính chi phí LLM mỗi quỹ (§13)
 
 funds(id, session_id, owner_id, account_id, kind one_off|trip|family|birthday, title,
       occasion happy|neutral|sensitive, transparent bool, vote_pct int, vote_abs bigint,
@@ -332,11 +333,11 @@ Hai mảng việc chạy song song: **Code** (backend, AI, frontend, deploy) và
 ### Lịch
 | Ngày | Code | Dữ liệu + kiểm thử + sản phẩm |
 |---|---|---|
-| **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code` | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 13.750.000đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
-| **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. **Tối: cảnh 1–4 chạy trên staging** | Bộ thử 40 câu (lên kèo, tạo quỹ) + script Python gọi API, chấm theo schema. 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát |
-| **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu slide |
-| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash** |
-| **T4 02/12** | Sửa lỗi, smoke trên prod, **nộp MVP** | Chạy lại bộ thử trên prod; quay + dựng video ≤ 3 phút, slide, hướng dẫn A4 |
+| **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code`. Gửi thử 1 request Bedrock thật (`output_config.format`) | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 13.750.000đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
+| **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. **Tối: cảnh 1–4 chạy trên staging** | Bộ thử 40 câu (lên kèo, tạo quỹ) + script Python gọi API, chấm theo schema. 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát. Staging: chạy local, mở ra ngoài qua Cloudflare Tunnel |
+| **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. Ghi `input_tokens`/`output_tokens` vào `llm_calls`. Test 2 worker chạy cùng lúc không xử lý trùng job. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu slide |
+| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod (ECS + RDS + Cloudflare, §13) | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash** |
+| **T4 02/12** | Sửa lỗi, smoke trên prod, **nộp MVP** | Chạy lại bộ thử trên prod; quay + dựng video ≤ 3 phút, slide (có 1 slide scale: kiến trúc §13 + chi phí LLM mỗi quỹ + test 2 worker), hướng dẫn A4 |
 
 ### Mốc kiểm tra mỗi tối
 - **29/11:** cảnh 1–4 trên staging. Chưa đạt → bắt đầu cắt theo danh sách dưới ngay, không chờ tới 01/12.
@@ -386,3 +387,56 @@ Khối lượng code là rủi ro lớn nhất của lịch. Mục 6 và 7 trong
 | Mặc định chưa chốt (BL §13) | `vote` hòa → chủ quỹ, "đủ xác nhận" 48h, nhắc tiền mặt 2 lần, hạn chốt 14 ngày: để ở cấu hình, đổi không cần sửa code |
 | LLM chậm khi demo | Timeout từng route ở §5, luôn có câu mẫu |
 | Khối lượng code lớn so với thời gian | Seed, bộ thử, đối chiếu số tách thành mảng riêng; tối 29/11 trễ thì cắt ngay theo §10 (mục 6, 7 trước) |
+
+---
+
+## 13. Hạ tầng: AWS + Cloudflare
+
+Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy scale được. Ngân sách: $100 credit AWS.
+
+**Chỗ chạy**
+- **Prod:** AWS, vùng `ap-southeast-1` (`.env.example`).
+  - `api` và `worker` chạy trên ECS Fargate, mỗi cái 1 task. `cloudflared` chạy kèm để mở `api` ra ngoài qua Cloudflare Tunnel.
+  - Không dùng ALB, không dùng NAT gateway (các task nằm ở public subnet).
+  - Postgres trên RDS `db.t4g.micro`, một AZ, không mở ra internet.
+- **Staging:** chạy local bằng Docker Compose, mở ra ngoài qua Cloudflare Tunnel. Không tốn credit.
+- **Claude:** gọi qua Bedrock (`LLM_PROVIDER=bedrock`) để trả bằng credit.
+  - **Chưa kiểm** credit có trả được tiền model Anthropic trên Bedrock hay không: xem điều khoản credit trong Billing console trước khi bật.
+  - Client Bedrock chưa gửi thử request thật nào (còn TODO trong `crates/ai/src/client.rs`).
+
+**Ước tính chi phí prod mỗi tháng** (suy ra, chưa đo):
+
+| Mục | Ước tính | Nguồn giá |
+|---|---|---|
+| RDS `db.t4g.micro` một AZ | ~$18 + ổ đĩa | Nguồn thứ ba: giá Singapore ~$0,025/giờ |
+| Fargate ARM, 2 task × 0,25 vCPU × 0,5 GB | ~$15 | Tính theo giá US East (~$0,032/vCPU-giờ, ~$0,0036/GB-giờ). Chưa tra được giá Singapore, có thể cao hơn |
+| 2 địa chỉ public IPv4 cho task | ~$7 | $0,005/giờ mỗi địa chỉ (bài Re:Post trích bảng giá AWS) |
+| Bedrock (Claude) | Theo lượt dùng | Chưa ước tính |
+
+Phần hạ tầng tổng khoảng $40–50; phần còn lại để trả Bedrock. Đặt cảnh báo ngân sách AWS ở mức $50 và $80.
+
+**Cloudflare đứng phía trước, chỉ dùng gói free** (tra ngày 28/11/2026):
+
+| Dịch vụ | Dùng cho | Thay đổi | Gói free |
+|---|---|---|---|
+| Tunnel | Mở `api` prod (thay cho ALB) và staging local; điện thoại thật mở `/pay`, `/shop` | `cloudflared` chạy kèm task ECS. Ở local: `cloudflared tunnel --url http://localhost:8080` | Named tunnel: 1.000 tunnel mỗi tài khoản. Quick Tunnel: không cần tài khoản, tối đa 200 request đang xử lý, hostname đổi mỗi lần chạy, không hỗ trợ SSE (web dùng polling nên không bị ảnh hưởng) |
+| Turnstile | Chống spam `/pay`, `/shop` (hai trang không đăng nhập) | Web gắn widget; `api` kiểm token qua siteverify trước khi ghi `payments`. Vẫn giữ giới hạn 30 request/phút ở §6 | Không giới hạn số lần thử thách, tối đa 20 widget |
+| Workers + static assets | Host web Next.js qua OpenNext | Chưa kiểm OpenNext có chạy với Next.js 15.5.4 không | 100.000 request/ngày; request tới file tĩnh miễn phí |
+| Zero Trust Access | Khóa bảng giả lập (tua giờ, chuyển khoản giả) | Chỉ cấu hình | Tối đa 50 người dùng |
+
+**AI Gateway:** tạm không dùng. Claude đi qua Bedrock, gọi bằng AWS SDK có ký SigV4, và chưa kiểm cách đưa đường gọi này qua gateway. Chi phí LLM mỗi quỹ tính từ hai cột `input_tokens`, `output_tokens` của `llm_calls` (§4).
+
+**Chứng minh scale cho giám khảo** (làm một slide, không xây bản scale):
+- **Kiến trúc đích:** `design-thu-quy-ai.md` mục A7, A8.
+- **Đường nối có thật trong code:**
+  - `api` không giữ trạng thái.
+  - Trait `Scheduler`.
+  - Khóa idempotency = `proposal.id`; `confirm` bấm lần hai trả 409.
+  - Worker lấy việc bằng `FOR UPDATE SKIP LOCKED`.
+- **Số đo:**
+  - Chi phí LLM mỗi quỹ, lấy từ `llm_calls`.
+  - Test 2 worker chạy cùng lúc không xử lý trùng job.
+
+**Quy tắc:** secret (Turnstile, token tunnel, thông tin AWS) để trong env hoặc secret store, không commit.
+
+**Sau MVP:** R2 thay `bytea` cho ảnh hóa đơn (free 10 GB, tải ra không mất phí). Lịch hẹn: xem `design-thu-quy-ai.md` mục A8.

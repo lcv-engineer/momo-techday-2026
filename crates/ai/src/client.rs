@@ -137,7 +137,7 @@ impl LlmClient for AnthropicHttp {
 
 /// Claude qua Amazon Bedrock (`InvokeModel`). Xác thực bằng IAM role của task ECS.
 ///
-/// TODO(ngày 23/11, P2): gửi thử một request thật để chốt hai điểm trên Bedrock:
+/// TODO: gửi thử một request thật để chốt hai điểm trên Bedrock:
 /// trường `anthropic_version` và việc `output_config.format` được chấp nhận.
 #[cfg(feature = "bedrock")]
 pub struct Bedrock {

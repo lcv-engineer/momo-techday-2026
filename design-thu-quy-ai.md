@@ -117,6 +117,30 @@ POST /proposals/:id/confirm
 2. Job đặt sau một trait `Scheduler` (xem B9).
 3. Cấu hình route LLM (timeout, effort, câu mẫu) nằm ở một chỗ (xem B1).
 
+### A8. Hạ tầng: AWS + Cloudflare **[Spec, TS §13]**
+
+- Chạy khoảng 1 tháng, ngân sách $100 credit AWS, nhưng phải cho giám khảo thấy scale được (TS §13).
+- Prod: `api`, `worker` trên AWS ECS Fargate; Postgres trên RDS. Không dùng ALB, không dùng NAT gateway. Staging chạy local.
+- Claude gọi qua Bedrock để trả bằng credit (B1). Credit có trả được tiền model Anthropic hay không: **chưa kiểm**.
+- Cloudflare đứng phía trước, chỉ dùng gói free:
+  - Tunnel: mở `api` prod thay cho ALB, mở staging local, cho điện thoại thật mở `/pay` (B10, B13).
+  - Turnstile: chống spam `/pay`, `/shop` (B10).
+  - Workers: host web (B11).
+  - Zero Trust Access: khóa bảng giả lập (B13).
+  - AI Gateway: tạm không dùng, vì chưa kiểm cách đưa đường gọi Bedrock qua gateway.
+
+**Lịch hẹn: giữ bảng `jobs`.** Hệ thống chỉ cần chạy khoảng 1 tháng, và bảng `jobs` là thứ duy nhất chạy được với đồng hồ ảo của demo, nên bản chạy không dùng workflow engine. Bảng dưới là đường scale trình bày với giám khảo: đổi bản cài đặt của trait `Scheduler`, không đổi logic. Giá tra ngày 28/11/2026.
+
+| Lựa chọn | Chi phí | Hợp với backend Rust? |
+|---|---|---|
+| Bảng `jobs` (MVP) | $0, chạy trong Postgres sẵn có | Có |
+| Temporal tự host | Không có phí bản quyền theo các nguồn đã đọc; trả tiền máy, DB và công vận hành | Chưa kiểm Temporal có Rust SDK chính thức hay không |
+| Temporal Cloud | Không có gói free lâu dài; trả theo dùng, từ $50 / 1 triệu action; có credit cho startup (số tiền mỗi nguồn ghi một khác) | Như trên |
+| Cloudflare Workflows (Workers Free) | 3.000 step/ngày, 100 instance chạy cùng lúc, `sleep` tối đa 365 ngày, 10 ms CPU mỗi step. Chưa xác nhận đã bắt đầu tính phí step hay chưa | Workflow chạy trên Workers (không phải Rust), gọi `api` qua HTTP; free chỉ cho 50 subrequest ra ngoài mỗi lần chạy |
+| Cloudflare Workflows (Workers Paid) | Tối thiểu $5/tháng | Như trên |
+
+Trait `Scheduler` (B9) giữ cho việc đổi sau này không đụng logic nghiệp vụ.
+
 ---
 
 ## Phần B. Thiết kế từng hệ thống con
@@ -389,7 +413,7 @@ Ready ─▶ chủ quỹ bấm settle ─▶ (1) hoàn tín dụng (2) hoàn s�
 - Handler lỗi thì không đặt `done_at`; tăng số lần thử, lùi `run_at_sim`.
 - Quá 3 lần thì ghi log lỗi và bỏ qua.
 
-**Khi scale** **[Đề xuất]**: thay bảng `jobs` bằng workflow engine; trait `Scheduler` giữ nguyên.
+**Khi scale** **[Đề xuất]**: chỉ khi sản phẩm chạy tiếp sau cuộc thi. Lúc đó thay bảng `jobs` bằng workflow engine (so sánh ở A8); trait `Scheduler` giữ nguyên.
 
 ### B10. Giả lập bên ngoài
 
