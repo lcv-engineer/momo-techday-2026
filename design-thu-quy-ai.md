@@ -177,7 +177,7 @@ flowchart TB
     MSG["B8 Nhắn tin<br/>tin riêng · nhóm · giờ yên"]
     WORKER["B9 Worker<br/>13 loại job · SKIP LOCKED"]
   end
-  PG[("Postgres 16<br/>0001 + 0002 · ảnh bytea ≤ 2 MB")]
+  PG[("Postgres 16 (prod: RDS)<br/>0001 + 0002 · ảnh: S3 ở prod, bytea ≤ 2 MB ở local")]
 
   WEB -->|A1 nhắn agent| AGENT
   AGENT --> GW
@@ -193,6 +193,57 @@ flowchart TB
   CORE --> PG
 ```
 
+Sáu vai agent (Router, Planner, Treasurer, Bill, Messenger, Reporter) nằm trong khối Agent + AI gateway ở trên; sơ đồ riêng ở [ai-agents-thu-quy-ai.md §3](ai-agents-thu-quy-ai.md).
+
+**Sơ đồ triển khai prod (AWS `ap-southeast-1` + Cloudflare free)** (theo TS §13):
+
+```mermaid
+flowchart LR
+  USER["Giám khảo<br/>trình duyệt · điện thoại thật"]
+  subgraph CF["Cloudflare (gói free)"]
+    WK["Workers<br/>web Next.js (OpenNext)"]
+    TS["Turnstile<br/>/pay · /shop"]
+    ACC["Access<br/>khóa bảng giả lập"]
+    TUN["Tunnel"]
+  end
+  subgraph AWS["AWS ap-southeast-1"]
+    subgraph EC2["EC2 · Docker Compose · không mở cổng vào"]
+      API["api (Axum)<br/>orchestrator · 6 vai agent · Guard"]
+      WRK["worker<br/>job theo lịch · SKIP LOCKED"]
+      CFD["cloudflared"]
+    end
+    RDS[("RDS Postgres<br/>db.t4g.micro · tiền chỉ ở đây<br/>sao lưu 7 ngày")]
+    BR["Bedrock<br/>Claude Opus 5.5"]
+    DDB["DynamoDB<br/>đếm tần suất · hạn mức AI<br/>kết quả đọc bill (TTL)"]
+    S3["S3<br/>ảnh hóa đơn"]
+    LBD["Lambda (Rust)<br/>đọc bill bất đồng bộ"]
+    SM["Secrets Manager"]
+  end
+
+  USER --> WK
+  USER --> TS
+  WK --> TUN
+  TS --> TUN
+  ACC --> TUN
+  TUN --> CFD --> API
+  API --> RDS
+  WRK --> RDS
+  API --> BR
+  API --> DDB
+  API -->|PutObject| S3
+  API -->|Invoke Event| LBD
+  LBD --> S3
+  LBD --> BR
+  LBD --> DDB
+  WRK -->|chép kết quả bill| DDB
+  API -.->|DATABASE_URL| SM
+```
+
+- EC2 và Lambda dùng IAM role, không có key dài hạn. RDS không mở ra internet.
+- Một máy EC2: máy chết thì app dừng, chấp nhận vì chạy khoảng 1 tháng. Đường scale ở A7.
+- Staging: cùng Docker Compose chạy local, mở ra ngoài bằng Tunnel.
+- **Chưa kiểm:** credit AWS có trả được tiền Claude trên Bedrock không; OpenNext có chạy với Next.js 15.5.4 không. Lambda nằm trong thứ tự cắt (TS §10): cắt thì `api` gọi `receipt.extract` trực tiếp, ảnh lưu `bytea`.
+
 **Tech stack** (phiên bản đọc từ `Cargo.toml` và `web/package.json` ngày 28/11):
 
 | Tầng | Công nghệ |
@@ -205,7 +256,7 @@ flowchart TB
 | Test | `cargo test` · proptest · clippy · `scripts/smoke.sh` (curl + jq) |
 | Hạ tầng | Docker distroless · Docker Compose · GitHub Actions |
 | Deploy | Prod: AWS EC2 (Docker Compose) + RDS ($100 credit) · staging: local · web: Cloudflare Workers |
-| AWS khác | Bedrock (Claude) · DynamoDB (đếm tần suất, TTL) · S3 (ảnh hóa đơn) · Lambda (đọc bill bất đồng bộ) · Secrets Manager |
+| AWS khác | Bedrock (Claude) · DynamoDB (đếm tần suất, TTL) · S3 (ảnh hóa đơn) · Lambda viết bằng Rust, dùng lại crate `ai` (đọc bill bất đồng bộ) · Secrets Manager · IAM role cho EC2 và Lambda |
 | Cloudflare | Tunnel (thay ALB) · Turnstile · Workers · Access (gói free) |
 
 **Giao tiếp giữa các khối:**
