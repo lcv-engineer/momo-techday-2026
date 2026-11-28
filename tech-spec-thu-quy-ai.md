@@ -337,8 +337,8 @@ Mảng dữ liệu chỉ làm phần có kết quả kiểm tra được (seed, 
 |---|---|---|
 | **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code`. Xem credit AWS có trả được Claude trên Bedrock không, rồi gửi thử 1 request Bedrock thật (`output_config.format`). Wireframe các màn chính | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 13.750.000đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
 | **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. Staging: chạy local, mở ra ngoài qua Cloudflare Tunnel. DynamoDB đếm tần suất cho `/pay` và hạn mức AI. **Tối: cảnh 1–4 chạy trên staging** | 40 câu thử (lên kèo, tạo quỹ) theo mẫu ca thử. Nháp 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát |
-| **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. Ghi `input_tokens`/`output_tokens` vào `llm_calls`. Test 2 worker chạy cùng lúc không xử lý trùng job. Ảnh bill lên S3; Lambda đọc bill (client `ai` thêm phần gửi ảnh). Dựng sẵn EC2 + RDS + DynamoDB + S3 + Lambda. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu nội dung slide |
-| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod theo §13: bản cuối lên EC2 (Docker Compose) + RDS, `cloudflared`, Turnstile, Access cho bảng giả lập, web lên Workers, cảnh báo ngân sách $50 / $80 | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash (cả hai mảng)** |
+| **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. Ghi `input_tokens`/`output_tokens` vào `llm_calls`. Test 2 worker chạy cùng lúc không xử lý trùng job. Ảnh bill lên S3; Lambda đọc bill (client `ai` thêm phần gửi ảnh). Dựng sẵn EC2 + RDS (sao lưu tự động 7 ngày) + DynamoDB + S3 + Lambda. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu nội dung slide |
+| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod theo §13: bản cuối lên EC2 (Docker Compose) + RDS, `cloudflared`, Turnstile, Access cho bảng giả lập, web lên Workers, cảnh báo ngân sách $50 / $80; snapshot RDS thủ công và diễn tập khôi phục một lần (§13) | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash (cả hai mảng)** |
 | **T4 02/12** | Sửa lỗi, smoke trên prod, **nộp MVP** | Chạy lại bộ thử trên prod; quay + dựng video ≤ 3 phút, slide (có 1 slide scale: kiến trúc §13 + chi phí LLM mỗi quỹ + test 2 worker), hướng dẫn A4 |
 
 ### Mốc kiểm tra mỗi tối
@@ -432,6 +432,19 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 | Bedrock (Claude) | Theo lượt dùng | Chưa ước tính |
 
 Đặt cảnh báo ngân sách AWS ở mức $50 và $80.
+
+**Sao lưu và khôi phục (RDS)** (tài liệu AWS, tra ngày 28/11/2026):
+- **Sao lưu tự động: đặt giữ 7 ngày, ghi rõ khi tạo DB.** Giới hạn cho phép 0–35 ngày; 0 là tắt. Tạo qua CLI/API mà không ghi thì mặc định chỉ 1 ngày, tạo qua console thì mặc định 7 ngày.
+- **Khôi phục theo thời điểm:** khôi phục được về bất kỳ thời điểm nào trong 7 ngày đó, ra một instance RDS mới. Thời điểm gần nhất khôi phục được thường chỉ cách hiện tại khoảng 5 phút, nên mất tối đa khoảng 5 phút dữ liệu.
+- **Snapshot thủ công** ngay sau khi deploy prod (01/12) và trước buổi TechDay 11/12. Snapshot thủ công không tự hết hạn: xóa sau cuộc thi để khỏi tốn tiền.
+- **Diễn tập khôi phục một lần** (01/12, sau khi deploy):
+  1. Khôi phục theo thời điểm ra một instance mới.
+  2. Đổi `DATABASE_URL` trong Secrets Manager sang instance mới, khởi động lại Docker Compose trên EC2.
+  3. Chạy `scripts/smoke.sh`, ghi lại mất bao lâu.
+  4. Trỏ lại về instance cũ và xóa instance thử.
+  Thời gian khôi phục chưa đo; số đo này dùng luôn cho slide scale.
+- **Chi phí:** dung lượng sao lưu được miễn phí tới đúng tổng dung lượng DB đã cấp trong region; vượt mới tính tiền. Instance thử khi diễn tập tính tiền theo giờ chạy.
+- **Không cần sao lưu:** DynamoDB, vì chỉ giữ bộ đếm và kết quả tạm có TTL. S3 chỉ giữ ảnh bill demo.
 
 **Cloudflare đứng phía trước, chỉ dùng gói free** (tra ngày 28/11/2026):
 
