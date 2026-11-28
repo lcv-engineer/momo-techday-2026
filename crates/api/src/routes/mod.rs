@@ -1,3 +1,6 @@
+pub mod funds;
+pub mod pay;
+pub mod proposals;
 pub mod sandbox;
 pub mod transfers;
 
@@ -17,6 +20,12 @@ pub fn router(state: AppState) -> Router {
         .route("/sandbox/clock", post(sandbox::advance_clock))
         .route("/me", get(sandbox::me))
         .route("/transfers", post(transfers::create))
+        .route("/proposals", post(proposals::create))
+        .route("/proposals/{id}/confirm", post(proposals::confirm))
+        .route("/proposals/{id}/cancel", post(proposals::cancel))
+        .route("/funds/{id}", get(funds::get))
+        .route("/obligations/{id}/pay", post(funds::pay_obligation))
+        .route("/pay/{code}", get(pay::show).post(pay::submit))
         .with_state(state)
 }
 
