@@ -62,7 +62,7 @@ cd web && npm run lint && npm run build
 |---|---|
 | Backend | Rust, Axum, Tokio, SQLx, serde, schemars, reqwest, aws-sdk-bedrockruntime |
 | Frontend | Next.js, React, Tailwind CSS (khởi tạo bằng `create-next-app`) |
-| Hạ tầng | PostgreSQL, Docker, GitHub Actions, AWS (ECS Fargate, RDS, S3) |
+| Hạ tầng | PostgreSQL, Docker, GitHub Actions, AWS (EC2, RDS, Bedrock, DynamoDB, S3, Lambda), Cloudflare (Tunnel, Turnstile, Workers, Access) |
 | Mô hình AI trong sản phẩm | Claude (`claude-opus-5-5`) qua Amazon Bedrock / Claude API |
 | Công cụ AI dùng khi phát triển | Claude Code (hỗ trợ viết code và tài liệu) |
 

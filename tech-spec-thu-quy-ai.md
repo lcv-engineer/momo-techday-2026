@@ -336,9 +336,9 @@ Mảng dữ liệu chỉ làm phần có kết quả kiểm tra được (seed, 
 | Ngày | Code | Dữ liệu + kiểm thử + sản phẩm |
 |---|---|---|
 | **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code`. Xem credit AWS có trả được Claude trên Bedrock không, rồi gửi thử 1 request Bedrock thật (`output_config.format`). Wireframe các màn chính | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 13.750.000đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
-| **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. Staging: chạy local, mở ra ngoài qua Cloudflare Tunnel. **Tối: cảnh 1–4 chạy trên staging** | 40 câu thử (lên kèo, tạo quỹ) theo mẫu ca thử. Nháp 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát |
-| **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. Ghi `input_tokens`/`output_tokens` vào `llm_calls`. Test 2 worker chạy cùng lúc không xử lý trùng job. Dựng sẵn ECS + RDS. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu nội dung slide |
-| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod theo §13: bản cuối lên ECS + RDS, `cloudflared`, Turnstile, Access cho bảng giả lập, web lên Workers, cảnh báo ngân sách $50 / $80 | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash (cả hai mảng)** |
+| **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. Staging: chạy local, mở ra ngoài qua Cloudflare Tunnel. DynamoDB đếm tần suất cho `/pay` và hạn mức AI. **Tối: cảnh 1–4 chạy trên staging** | 40 câu thử (lên kèo, tạo quỹ) theo mẫu ca thử. Nháp 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát |
+| **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. Ghi `input_tokens`/`output_tokens` vào `llm_calls`. Test 2 worker chạy cùng lúc không xử lý trùng job. Ảnh bill lên S3; Lambda đọc bill (client `ai` thêm phần gửi ảnh). Dựng sẵn EC2 + RDS + DynamoDB + S3 + Lambda. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu nội dung slide |
+| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod theo §13: bản cuối lên EC2 (Docker Compose) + RDS, `cloudflared`, Turnstile, Access cho bảng giả lập, web lên Workers, cảnh báo ngân sách $50 / $80 | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash (cả hai mảng)** |
 | **T4 02/12** | Sửa lỗi, smoke trên prod, **nộp MVP** | Chạy lại bộ thử trên prod; quay + dựng video ≤ 3 phút, slide (có 1 slide scale: kiến trúc §13 + chi phí LLM mỗi quỹ + test 2 worker), hướng dẫn A4 |
 
 ### Mốc kiểm tra mỗi tối
@@ -346,7 +346,7 @@ Mảng dữ liệu chỉ làm phần có kết quả kiểm tra được (seed, 
 - **30/11:** cảnh 5–7.
 - **01/12 14:00:** đóng băng tính năng. Sau đó chỉ sửa lỗi.
 
-Khối lượng code là rủi ro lớn nhất của lịch, nhất là ngày 01/12 vừa đóng băng vừa deploy: dựng ECS + RDS từ tối 30/11 để 01/12 chỉ còn đẩy bản cuối. Mục 6 và 7 trong thứ tự cắt nên cắt đầu tiên nếu tối 29/11 trễ.
+Khối lượng code là rủi ro lớn nhất của lịch, nhất là ngày 01/12 vừa đóng băng vừa deploy: dựng EC2, RDS, DynamoDB, S3, Lambda từ tối 30/11 để 01/12 chỉ còn đẩy bản cuối. Mục 6 và 7 trong thứ tự cắt nên cắt đầu tiên nếu tối 29/11 trễ.
 
 ### Thứ tự cắt nếu trễ
 1. `gift.suggest` → danh sách seed
@@ -356,6 +356,7 @@ Khối lượng code là rủi ro lớn nhất của lịch, nhất là ngày 01
 5. Kho hóa đơn → chỉ danh sách trong màn quỹ
 6. Quẹt chung từ quỹ → chủ quỹ trả từ quỹ (vẫn dùng `/shop`)
 7. Gợi ý 3 điểm đến (khi chưa có điểm đến) → bắt buộc có điểm đến trong câu lên kèo
+8. Lambda + S3 đọc bill → `api` gọi `receipt.extract` trực tiếp, ảnh lưu `bytea` như `0002`
 
 **Không cắt:** lên kèo bằng một câu + kế hoạch + dự toán thành mức góp, QR cập nhật ngay, nhắc riêng theo dịp, chia đợt kín đáo, tiền mặt có xác nhận, mua dịch vụ bằng tiền quỹ, biểu quyết, chụp bill + ngoại lệ qua chat + hỏi lại, tất toán có xác nhận, tua đồng hồ.
 
@@ -398,30 +399,45 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 
 **Chỗ chạy**
 - **Prod:** AWS, vùng `ap-southeast-1` (`.env.example`).
-  - `api` và `worker` chạy trên ECS Fargate, mỗi cái 1 task. `cloudflared` chạy kèm để mở `api` ra ngoài qua Cloudflare Tunnel.
-  - Không dùng ALB, không dùng NAT gateway (các task nằm ở public subnet).
-  - Postgres trên RDS `db.t4g.micro`, một AZ, không mở ra internet.
+  - **Một máy EC2** chạy Docker Compose giống hệt lúc chạy local: `api`, `worker`, `cloudflared`. `cloudflared` mở `api` ra ngoài qua Cloudflare Tunnel, nên security group không mở cổng vào nào.
+  - Không dùng ALB, không dùng NAT gateway; máy có 1 địa chỉ public IPv4 để gọi ra ngoài.
+  - Postgres trên RDS `db.t4g.micro`, một AZ, không mở ra internet. **Tiền chỉ nằm ở đây.**
+  - Chỉ có một máy, máy chết thì app dừng. Chấp nhận được vì hệ thống chỉ chạy khoảng 1 tháng. Đường scale (chạy thêm bản `api`) trình bày trên slide.
 - **Staging:** chạy local bằng Docker Compose, mở ra ngoài qua Cloudflare Tunnel. Không tốn credit.
-- **Claude:** gọi qua Bedrock (`LLM_PROVIDER=bedrock`) để trả bằng credit.
+- **Claude:** gọi qua Bedrock (`LLM_PROVIDER=bedrock`, `LLM_MODEL=global.anthropic.claude-opus-5-5`) để trả bằng credit.
   - **Chưa kiểm** credit có trả được tiền model Anthropic trên Bedrock hay không: xem điều khoản credit trong Billing console trước khi bật.
-  - Client Bedrock chưa gửi thử request thật nào (còn TODO trong `crates/ai/src/client.rs`).
+  - Chưa gửi được request thật: tài khoản AWS đang được AWS xác minh (28/11). Còn TODO trong `crates/ai/src/client.rs`.
 
-**Ước tính chi phí prod mỗi tháng** (suy ra, chưa đo):
+**Dịch vụ AWS khác** **[Đề xuất, đã chọn 28/11]**:
 
-| Mục | Ước tính | Nguồn giá |
+| Dịch vụ | Dùng cho | Thiết kế |
+|---|---|---|
+| **DynamoDB** | Đếm tần suất: `/pay` tối đa 30 request/phút mỗi mã (§6); hạn mức AI 200 lần gọi mỗi sandbox mỗi giờ (§5) | Một bảng, khóa `key` dạng `pay#<mã>#<phút>` hoặc `llm#<sandbox>#<giờ>`, cột `n` tăng bằng `UpdateItem ADD`, cột `ttl` để tự xóa. Trả tiền theo lượt (on-demand). Không giữ dữ liệu tiền |
+| **S3** | Ảnh hóa đơn, thay `receipts.bytes` | Một bucket riêng tư, khóa `receipts/<receipt_id>`. `api` vẫn kiểm `image/jpeg|png|webp`, ≤ 2 MB, magic bytes trước khi `PutObject` (§11). Thêm cột `receipts.s3_key` ở migration `0003` |
+| **Lambda** | Đọc bill bất đồng bộ (`receipt.extract`), người dùng không phải chờ trên màn hình | `api` gọi Lambda kiểu bất đồng bộ (`InvocationType=Event`) với `receipt_id`. Lambda đọc ảnh từ S3, gọi Bedrock đọc ảnh, ghi kết quả JSON vào DynamoDB (`receipt#<id>`, có `ttl`). `worker` chép kết quả vào `receipts.extracted`. Lambda không cần vào VPC, không cần mật khẩu DB, và `api` không phải mở thêm endpoint nào |
+
+- **Lambda viết bằng Rust**, dùng lại crate `ai` (cùng prompt, cùng schema, cùng câu mẫu). Client `ai` phải thêm phần gửi ảnh trước.
+- **Khi Lambda lỗi hoặc chậm:** giữ nguyên câu mẫu cũ của `receipt.extract` (dữ liệu bóc sẵn của bill demo, hoặc người dùng nhập tay), giao diện hiện nhãn "dữ liệu dự phòng".
+- **Local:** không đặt `RATE_LIMIT_TABLE` thì không đếm tần suất (chỉ local). Không đặt `RECEIPTS_BUCKET` thì ảnh lưu `bytea` như `0002`, và `api` gọi `receipt.extract` trực tiếp.
+- **Quyền:** EC2 dùng **instance profile** (IAM role gắn vào máy): `bedrock:InvokeModel`; `dynamodb:UpdateItem`/`GetItem` trên bảng; `s3:PutObject`/`GetObject` trên bucket; `lambda:InvokeFunction` trên hàm; đọc Secrets Manager. Lambda có role riêng: `s3:GetObject`, `bedrock:InvokeModel`, `dynamodb:PutItem`.
+
+**Ước tính chi phí prod mỗi tháng** (suy ra, chưa đo, **chưa tra giá Singapore** cho EC2, DynamoDB, Lambda, S3):
+
+| Mục | Ước tính | Ghi chú |
 |---|---|---|
 | RDS `db.t4g.micro` một AZ | ~$18 + ổ đĩa | Nguồn thứ ba: giá Singapore ~$0,025/giờ |
-| Fargate ARM, 2 task × 0,25 vCPU × 0,5 GB | ~$15 | Tính theo giá US East (~$0,032/vCPU-giờ, ~$0,0036/GB-giờ). Chưa tra được giá Singapore, có thể cao hơn |
-| 2 địa chỉ public IPv4 cho task | ~$7 | $0,005/giờ mỗi địa chỉ (bài Re:Post trích bảng giá AWS) |
+| EC2 loại nhỏ (ví dụ `t4g.small`) | Chưa tra | Thay 2 task Fargate (trước ước tính ~$15) |
+| 1 địa chỉ public IPv4 | ~$3,6 | $0,005/giờ (bài Re:Post trích bảng giá AWS) |
+| DynamoDB on-demand, Lambda, S3 | Chưa tra; lượng dùng của demo rất nhỏ | |
 | Bedrock (Claude) | Theo lượt dùng | Chưa ước tính |
 
-Phần hạ tầng tổng khoảng $40–50; phần còn lại để trả Bedrock. Đặt cảnh báo ngân sách AWS ở mức $50 và $80.
+Đặt cảnh báo ngân sách AWS ở mức $50 và $80.
 
 **Cloudflare đứng phía trước, chỉ dùng gói free** (tra ngày 28/11/2026):
 
 | Dịch vụ | Dùng cho | Thay đổi | Gói free |
 |---|---|---|---|
-| Tunnel | Mở `api` prod (thay cho ALB) và staging local; điện thoại thật mở `/pay`, `/shop` | `cloudflared` chạy kèm task ECS. Ở local: `cloudflared tunnel --url http://localhost:8080` | Named tunnel: 1.000 tunnel mỗi tài khoản. Quick Tunnel: không cần tài khoản, tối đa 200 request đang xử lý, hostname đổi mỗi lần chạy, không hỗ trợ SSE (web dùng polling nên không bị ảnh hưởng) |
+| Tunnel | Mở `api` prod (thay cho ALB) và staging local; điện thoại thật mở `/pay`, `/shop` | `cloudflared` chạy trong Docker Compose trên EC2. Ở local: `cloudflared tunnel --url http://localhost:8080` | Named tunnel: 1.000 tunnel mỗi tài khoản. Quick Tunnel: không cần tài khoản, tối đa 200 request đang xử lý, hostname đổi mỗi lần chạy, không hỗ trợ SSE (web dùng polling nên không bị ảnh hưởng) |
 | Turnstile | Chống spam `/pay`, `/shop` (hai trang không đăng nhập) | Web gắn widget; `api` kiểm token qua siteverify trước khi ghi `payments`. Vẫn giữ giới hạn 30 request/phút ở §6 | Không giới hạn số lần thử thách, tối đa 20 widget |
 | Workers + static assets | Host web Next.js qua OpenNext | Chưa kiểm OpenNext có chạy với Next.js 15.5.4 không | 100.000 request/ngày; request tới file tĩnh miễn phí |
 | Zero Trust Access | Khóa bảng giả lập (tua giờ, chuyển khoản giả) | Chỉ cấu hình | Tối đa 50 người dùng |
@@ -453,13 +469,16 @@ Phần hạ tầng tổng khoảng $40–50; phần còn lại để trả Bedro
 | `TURNSTILE_SECRET` | Cùng widget | Có, chỉ ở server | Chưa |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Zero Trust → Networks → Tunnels, named tunnel (prod) | Có | Chưa (container `cloudflared` dùng) |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | My Profile → API Tokens, token chỉ quyền sửa Workers | Có (token) | Chưa (chỉ khi deploy web) |
-| Quyền AWS | Local: `aws configure sso` hoặc profile có `bedrock:InvokeModel`. Prod: ECS **task role** có `bedrock:InvokeModel` trên inference profile và model; **execution role** kéo image ECR và đọc Secrets Manager | Không có key dài hạn | SDK tự lấy |
+| `RATE_LIMIT_TABLE` | Tên bảng DynamoDB đếm tần suất | Không | Chưa |
+| `RECEIPTS_BUCKET` | Tên bucket S3 ảnh hóa đơn | Không | Chưa |
+| `RECEIPT_LAMBDA` | Tên hàm Lambda đọc bill | Không | Chưa |
+| Quyền AWS | Local: `aws configure sso` hoặc profile có các quyền ở trên. Prod: **instance profile** của EC2 (quyền liệt kê ở mục Dịch vụ AWS khác); Lambda có role riêng | Không có key dài hạn | SDK tự lấy |
 
 **Quy tắc giữ bí mật:**
 - Local: chỉ để trong `.env` (đã có trong `.gitignore`).
-- Prod: để trong AWS Secrets Manager, ECS nạp lúc chạy. Không ghi thẳng vào task definition.
+- Prod: để trong AWS Secrets Manager; script khởi động trên EC2 đọc ra biến môi trường cho Docker Compose. Không để file `.env` chứa bí mật nằm lâu trên máy, không đưa vào image.
 - Không tạo access key AWS dài hạn. Nếu deploy bằng GitHub Actions thì dùng OIDC để assume role.
 - Biến có tiền tố `NEXT_PUBLIC_` lộ ra trình duyệt, nên không bao giờ chứa bí mật.
 - Không dán khóa vào chat, tài liệu hay commit.
 
-**Sau MVP:** R2 thay `bytea` cho ảnh hóa đơn (free 10 GB, tải ra không mất phí). Lịch hẹn: xem `design-thu-quy-ai.md` mục A8.
+**Sau MVP:** lịch hẹn, xem `design-thu-quy-ai.md` mục A8.

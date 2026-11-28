@@ -120,7 +120,8 @@ POST /proposals/:id/confirm
 ### A8. Hạ tầng: AWS + Cloudflare **[Spec, TS §13]**
 
 - Chạy khoảng 1 tháng, ngân sách $100 credit AWS, nhưng phải cho giám khảo thấy scale được (TS §13).
-- Prod: `api`, `worker` trên AWS ECS Fargate; Postgres trên RDS. Không dùng ALB, không dùng NAT gateway. Staging chạy local.
+- Prod: một máy EC2 chạy Docker Compose (`api`, `worker`, `cloudflared`); Postgres trên RDS, chỉ RDS giữ tiền. Không dùng ALB, không dùng NAT gateway. Staging chạy local.
+- DynamoDB đếm tần suất cho `/pay` và hạn mức AI (có TTL). S3 giữ ảnh hóa đơn. Lambda đọc bill bất đồng bộ: đọc ảnh từ S3, gọi Bedrock, ghi kết quả vào DynamoDB để `worker` chép về Postgres (TS §13).
 - Claude gọi qua Bedrock để trả bằng credit (B1). Credit có trả được tiền model Anthropic hay không: **chưa kiểm**.
 - Cloudflare đứng phía trước, chỉ dùng gói free:
   - Tunnel: mở `api` prod thay cho ALB, mở staging local, cho điện thoại thật mở `/pay` (B10, B13).
@@ -203,7 +204,8 @@ flowchart TB
 | Frontend | Next.js 15.5.4 · React 19.1 · TypeScript 5 · Tailwind 4 |
 | Test | `cargo test` · proptest · clippy · `scripts/smoke.sh` (curl + jq) |
 | Hạ tầng | Docker distroless · Docker Compose · GitHub Actions |
-| Deploy | Prod: AWS ECS Fargate + RDS ($100 credit) · staging: local · web: Cloudflare Workers |
+| Deploy | Prod: AWS EC2 (Docker Compose) + RDS ($100 credit) · staging: local · web: Cloudflare Workers |
+| AWS khác | Bedrock (Claude) · DynamoDB (đếm tần suất, TTL) · S3 (ảnh hóa đơn) · Lambda (đọc bill bất đồng bộ) · Secrets Manager |
 | Cloudflare | Tunnel (thay ALB) · Turnstile · Workers · Access (gói free) |
 
 **Giao tiếp giữa các khối:**
@@ -421,7 +423,7 @@ job claim_timeout (12h): món chưa ai nhận ─▶ chia đều cho người c�
 **Ảnh** **[Spec]**: chỉ nhận `image/jpeg|png|webp`, tối đa 2 MB, kiểm tra magic bytes, lưu `receipts.bytes` (bytea).
 
 **Khi scale** **[Đề xuất]**
-- Ảnh chuyển sang object storage (README đã ghi S3 trong mục hạ tầng **[Code: README]**).
+- Ảnh chuyển sang S3 và đọc bill qua Lambda đã được đưa vào kế hoạch MVP (TS §13); nếu trễ thì quay về `bytea` + gọi trực tiếp (thứ tự cắt mục 8).
 - Đọc bill chạy bất đồng bộ qua hàng đợi.
 - Kho hóa đơn có tìm kiếm.
 
@@ -568,7 +570,7 @@ Trên giao diện mọi giả lập đều ghi "giả lập"; không dùng logo,
 - Cấu hình qua env (`.env.example`): `LLM_PROVIDER` (`anthropic|bedrock|none`, mặc định `none`), `LLM_MODEL` (mặc định `claude-opus-5-5`), `ANTHROPIC_API_KEY`, `AWS_REGION`, `RUST_LOG`.
 - `crates/ai/src/client.rs` cố định `DEFAULT_MODEL = "claude-opus-5-5"`, `ANTHROPIC_VERSION = "2026-10-21"`.
 - Log dạng JSON qua `tracing_subscriber` (worker).
-- README ghi hạ tầng AWS (ECS Fargate, RDS, S3). Trong repo **chưa có** file hạ tầng như Terraform hay CDK (kiểm tra bằng `git ls-files` ngày 28/11).
+- README ghi hạ tầng AWS (EC2, RDS, Bedrock, DynamoDB, S3, Lambda) và Cloudflare (TS §13). Trong repo **chưa có** file hạ tầng như Terraform hay CDK (kiểm tra bằng `git ls-files` ngày 28/11).
 
 **Thiết kế MVP** **[Đề xuất]**
 - Hai môi trường: staging (tích hợp hằng ngày theo các mốc ở TS §10) và prod (deploy 01/12 sau 14:00).
