@@ -18,13 +18,13 @@ jobs:
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app
-          POSTGRES_DB: chuyennham
+          POSTGRES_DB: thuquy
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U app -d chuyennham"
+          --health-cmd "pg_isready -U app -d thuquy"
           --health-interval 2s --health-retries 30
     env:
-      DATABASE_URL: postgres://app:app@localhost:5432/chuyennham
+      DATABASE_URL: postgres://app:app@localhost:5432/thuquy
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
@@ -45,19 +45,6 @@ jobs:
           ./target/debug/api &
           for i in $(seq 1 30); do curl -sf localhost:8080/healthz && break; sleep 1; done
           bash ./scripts/smoke.sh http://localhost:8080
-
-  data:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: data
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: python -m pytest -q
 
   web:
     runs-on: ubuntu-latest

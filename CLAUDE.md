@@ -14,6 +14,10 @@ Before writing or changing anything, load these with the Skill tool and follow t
 
 Say which skills you applied when you report. Do not skip a skill because the task looks small.
 
+## Ask, don't guess design decisions
+
+`no-hallucination` covers facts; this covers choices. If naming, behavior, data shape, UX, a default, scope, or prompt wording is not settled by `business-logic-thu-quy-ai.md`, `tech-spec-thu-quy-ai.md` or the user, stop and ask (one specific question at a time) before implementing. "A little unsure" counts as unsure.
+
 ## Config
 
 Account, dev branch per repo and the "run local" recipe live in `.claude/harness.config.md`. Never ask the user for what is written there.

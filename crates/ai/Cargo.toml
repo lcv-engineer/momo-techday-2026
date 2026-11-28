@@ -11,7 +11,6 @@ default = ["bedrock"]
 bedrock = ["dep:aws-config", "dep:aws-sdk-bedrockruntime"]
 
 [dependencies]
-domain.workspace = true
 async-trait.workspace = true
 reqwest.workspace = true
 schemars.workspace = true
@@ -24,5 +23,3 @@ tracing.workspace = true
 aws-config = { workspace = true, optional = true }
 aws-sdk-bedrockruntime = { workspace = true, optional = true }
 
-[dev-dependencies]
-uuid.workspace = true

@@ -14,7 +14,6 @@ RUN cargo chef cook --release --recipe-path recipe.json
 COPY . .
 RUN cargo build --release --bin api --bin worker
 
-# TODO(28/11): thêm binary Typst vào image api khi làm PDF hồ sơ.
 FROM gcr.io/distroless/cc-debian12:nonroot AS api
 COPY --from=builder /app/target/release/api /usr/local/bin/api
 ENV PORT=8080

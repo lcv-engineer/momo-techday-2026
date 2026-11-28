@@ -1,6 +1,6 @@
 [package]
 name = "store"
-description = "Truy cập Postgres dùng chung cho api và worker: ledger, đồng hồ sandbox, chuỗi bằng chứng."
+description = "Truy cập Postgres dùng chung cho api và worker: ledger, đồng hồ sandbox."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

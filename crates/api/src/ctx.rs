@@ -1,7 +1,7 @@
 //! Ngữ cảnh mỗi request: sandbox nào, đang đóng vai người dùng nào.
 //!
 //! - `Authorization: Bearer <token sandbox>`
-//! - `X-Acting-User: <user id>`: giao diện demo có hai điện thoại (người chuyển / người nhận)
+//! - `X-Acting-User: <user id>`: giao diện demo có 5 điện thoại thành viên
 //!   nên mỗi request nói rõ đang thao tác bằng vai nào. Server kiểm tra user thuộc sandbox.
 
 use axum::{extract::FromRequestParts, http::request::Parts};
