@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "claude-harness": {
+      "source": {
+        "source": "github",
+        "repo": "hustlyspace/claude-harness"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "core@claude-harness": true
+  }
+}
