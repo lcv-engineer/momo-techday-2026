@@ -18,13 +18,13 @@ jobs:
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app
-          POSTGRES_DB: chuyennham
+          POSTGRES_DB: thuquy
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U app -d chuyennham"
+          --health-cmd "pg_isready -U app -d thuquy"
           --health-interval 2s --health-retries 30
     env:
-      DATABASE_URL: postgres://app:app@localhost:5432/chuyennham
+      DATABASE_URL: postgres://app:app@localhost:5432/thuquy
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4

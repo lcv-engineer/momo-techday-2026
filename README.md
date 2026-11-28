@@ -35,7 +35,7 @@ Mở <http://localhost:3000>, bấm **Bắt đầu demo**.
 Không có Docker: cần Rust stable, Node 22, Postgres 16.
 
 ```bash
-export DATABASE_URL=postgres://app:app@localhost:5432/chuyennham
+export DATABASE_URL=postgres://app:app@localhost:5432/thuquy
 cargo run --bin api      # cổng 8080, tự chạy migration
 cargo run --bin worker
 cd web && npm install && npm run dev

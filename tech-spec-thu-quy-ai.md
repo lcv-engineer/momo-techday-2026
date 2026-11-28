@@ -325,23 +325,17 @@ Quỹ cưới, giao kèo khi có người rút, P1 gia đình và sinh nhật kh
 
 ## 10. Chia việc 28/11 → 02/12
 
-### Vai
-Team 2 người.
+Hai mảng việc chạy song song: **Code** (backend, AI, frontend, deploy) và **Dữ liệu + kiểm thử + sản phẩm** (seed, bill demo, bộ thử, đối chiếu số, kiểm tra app, slide, video).
 
-| Người | Chính | Phụ |
-|---|---|---|
-| **Dev** | Toàn bộ code: migration, `domain` (§3), API (§6), worker (§7), các route AI §5 (schema, prompt, câu mẫu, kiểm tra số), mọi màn §8 | Deploy, CI, README phần kỹ thuật |
-| **DA** (SQL/Python) | Seed SQL: `service_catalog`, `price_estimates` (Đà Lạt), dữ liệu 5 người, bill demo bóc sẵn. Bộ thử AI: câu thử + kết quả mong đợi, script Python chấm tự động. Đối chiếu số các ví dụ tất toán | Kiểm tra app (BL V1–V4, V6, V8, V9), khảo sát (V5), số liệu thị trường, slide, video, hướng dẫn A4 |
-
-**Hợp đồng dữ liệu (sáng 28/11):** Dev đưa DA tên bảng và cột seed theo §4 và endpoint cho script chấm, để DA làm song song không phải chờ.
+**Sáng 28/11:** chốt tên bảng và cột seed (§4) và endpoint cho script chấm, để mảng dữ liệu làm song song không phải chờ.
 
 ### Lịch
-| Ngày | Dev | DA |
+| Ngày | Code | Dữ liệu + kiểm thử + sản phẩm |
 |---|---|---|
 | **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code` | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 13.750.000đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
 | **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. **Tối: cảnh 1–4 chạy trên staging** | Bộ thử 40 câu (lên kèo, tạo quỹ) + script Python gọi API, chấm theo schema. 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát |
 | **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu slide |
-| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod | Chạy toàn bộ bộ thử, báo lỗi cho Dev. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash cùng Dev** |
+| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash** |
 | **T4 02/12** | Sửa lỗi, smoke trên prod, **nộp MVP** | Chạy lại bộ thử trên prod; quay + dựng video ≤ 3 phút, slide, hướng dẫn A4 |
 
 ### Mốc kiểm tra mỗi tối
@@ -349,7 +343,7 @@ Team 2 người.
 - **30/11:** cảnh 5–7.
 - **01/12 14:00:** đóng băng tính năng. Sau đó chỉ sửa lỗi.
 
-Một người làm toàn bộ code là rủi ro lớn nhất của lịch. Mục 6 và 7 trong thứ tự cắt nên cắt đầu tiên nếu tối 29/11 trễ.
+Khối lượng code là rủi ro lớn nhất của lịch. Mục 6 và 7 trong thứ tự cắt nên cắt đầu tiên nếu tối 29/11 trễ.
 
 ### Thứ tự cắt nếu trễ
 1. `gift.suggest` → danh sách seed
@@ -391,4 +385,4 @@ Một người làm toàn bộ code là rủi ro lớn nhất của lịch. Mụ
 | Trả vé bằng quỹ, ai được trả (BL V9) | Không đổi code (danh mục là giả lập); chỉ đổi cách nói trên slide |
 | Mặc định chưa chốt (BL §13) | `vote` hòa → chủ quỹ, "đủ xác nhận" 48h, nhắc tiền mặt 2 lần, hạn chốt 14 ngày: để ở cấu hình, đổi không cần sửa code |
 | LLM chậm khi demo | Timeout từng route ở §5, luôn có câu mẫu |
-| Một người (Dev) làm toàn bộ code | Seed, bộ thử, đối chiếu số giao DA để Dev chỉ code; tối 29/11 trễ thì cắt ngay theo §10 (mục 6, 7 trước) |
+| Khối lượng code lớn so với thời gian | Seed, bộ thử, đối chiếu số tách thành mảng riêng; tối 29/11 trễ thì cắt ngay theo §10 (mục 6, 7 trước) |
