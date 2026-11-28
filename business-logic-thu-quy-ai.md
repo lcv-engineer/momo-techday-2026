@@ -142,9 +142,9 @@ Mỗi quyết định: ủng hộ, phản đối, kết luận.
 ### D6. P0 là du lịch có đúng không? Demo thế nào?
 - **Ủng hộ:** du lịch dùng mọi phần lõi (kế hoạch, góp nhiều kỳ, mua dịch vụ, chi trong chuyến, chia bill, tất toán). Tiền nằm lâu trong quỹ, có GMV. 55% Gen Z coi ngân sách là yếu tố chính khi đi du lịch **[KĐ: khảo sát được trích trên Nhân Dân]**.
 - **Phản đối:** demo du lịch dài.
-- **Kết luận:** giữ P0 du lịch. P1 chỉ show qua nút chọn dịp (đổi sang "Đám tang" thì lời nhắc đổi giọng ngay).
+- **Kết luận:** giữ P0 du lịch. P1 không có nút chọn dịp: agent suy dịp từ câu tạo quỹ, chủ quỹ sửa trên thẻ xác nhận. Dịp quyết định giọng và luật (tang: chủ quỹ duyệt tin, nhắc 1 lần, không Ví Trả Sau; sinh nhật: ẩn với người được tặng). Kỳ góp chỉ có một lần hoặc hằng tháng.
 - **Thời lượng:** thể lệ cho **video tối đa 3 phút, phần quá 3 phút không được xem** **[KĐ: momo-techday-2026-research.md]**. Video phải vừa 3 phút; kịch bản dài hơn chỉ dùng cho thuyết trình trực tiếp nếu có.
-- **Mạch demo:** lên kèo bằng một câu → kế hoạch + dự toán, cả nhóm vote → quỹ và QR hiện ra với mức góp tự tính, cả nhóm đồng ý giao kèo → giám khảo quét QR góp → tua 1 tháng: nhắc riêng người chưa góp, người kẹt được chia đợt kín đáo → "đủ tiền đặt homestay", vote, mua bằng tiền quỹ → trong chuyến: quét QR quán trả từ quỹ, chụp bill, nhắn "t với B uống bia thôi", agent hỏi lại một món → bảng số dư, mọi người bấm OK, tất toán, Trip Wrapped → đổi dịp sang "Đám tang".
+- **Mạch demo:** lên kèo bằng một câu → kế hoạch + dự toán, cả nhóm vote → quỹ và QR hiện ra với mức góp tự tính, cả nhóm đồng ý giao kèo → giám khảo quét QR góp → tua 1 tháng: nhắc riêng người chưa góp, người kẹt được chia đợt kín đáo → "đủ tiền đặt homestay", vote, mua bằng tiền quỹ → trong chuyến: quét QR quán trả từ quỹ, chụp bill, nhắn "t với B uống bia thôi", agent hỏi lại một món → bảng số dư, mọi người bấm OK, tất toán, Trip Wrapped → tạo quỹ phúng viếng bằng một câu: agent nhận ra dịp tang, lời nhắc chờ chủ quỹ duyệt.
 
 ### D7. Agent được tự làm tới đâu?
 - **Kết luận:** agent tự làm việc không đổi tiền và đã được đồng ý (nhắc theo lịch, khớp tiền có mã đúng, cảnh báo, báo cáo). Mọi việc làm thay đổi tiền phải có người bấm xác nhận. Danh sách ở §10.
@@ -215,7 +215,7 @@ Ví dụ: *"Góp quà cưới Minh, mỗi người 500k, hạn thứ 6"* hoặc 
 
 | Thông tin | Nếu thiếu |
 |---|---|
-| Mục đích, loại quỹ, dịp | Agent suy từ câu ("cưới" → một lần, giọng vui); không chắc thì hỏi |
+| Mục đích, loại quỹ, dịp | Agent suy từ câu ("cưới" → một lần, giọng vui); không chắc thì hỏi. Hiện trên thẻ xác nhận để chủ quỹ sửa; không có nút đổi dịp riêng |
 | Thành viên | Agent hỏi "cả phòng" là nhóm nào |
 | Mức góp: mỗi người X / tổng Y chia đều (làm tròn lên 1.000đ) / tùy tâm / từ dự toán (du lịch) | Agent hỏi |
 | Hạn hoặc lịch góp hằng tháng | Quỹ một lần: 7 ngày ⚙ |
@@ -425,7 +425,7 @@ Quỹ: thu 10,5tr − chi 7,6tr = 2,9tr, khớp tổng số dư (1,0 + 1,0 + 1,2
 
 ---
 
-## 8. P1 (dùng chung lõi, chỉ show cơ bản qua nút chọn dịp)
+## 8. P1 (dùng chung lõi; dịp do agent suy từ câu tạo quỹ, không có nút riêng)
 
 | Dịp | Khác biệt chính |
 |---|---|

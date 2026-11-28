@@ -14,7 +14,7 @@
 | **P0** | Du lịch: lên kèo bằng một câu → kế hoạch + dự toán → vote → lập quỹ với mức góp tự tính → tích lũy hằng tháng → mua dịch vụ bằng tiền quỹ → trước chuyến (thiếu tiền) → đang đi (chụp bill, chia đều / theo món, ngoại lệ qua chat) → tất toán | §7.1–7.7 | Chạy thật, tua được đồng hồ theo tháng |
 | **P0 wow** | Giao kèo, bản đồ hành trình, quẹt chung từ quỹ, ngân sách sống, Trip Wrapped | §7.2–7.3, §7.6, §7.8 | Chạy thật trong demo |
 | **Người kẹt tiền** | Chia đợt → lùi hạn → Ví Trả Sau (giả lập); bảng chung chỉ hiện "đang hoàn thành phần góp" | §8.3 | Chạy thật trong demo |
-| **P1 cơ bản** | Nút đổi dịp (cưới, tang, sinh nhật); tang: chủ quỹ duyệt tin trước khi gửi; gia đình: một màn báo cáo làm sẵn; sinh nhật: ẩn với người được tặng; kho hóa đơn | §8 | Mỗi mục một màn hoặc một hành động |
+| **P1 cơ bản** | Dịp (cưới, tang, sinh nhật) do agent suy từ câu tạo quỹ, sửa trên thẻ xác nhận, không có nút đổi dịp; tang: chủ quỹ duyệt tin trước khi gửi; gia đình: một màn báo cáo làm sẵn; sinh nhật: ẩn với người được tặng; kho hóa đơn | §8 | Mỗi mục một màn hoặc một hành động |
 | **Giả lập** | Khung chat của Quỹ (trong MoMo, không thay Zalo, BL §6.2), danh mục dịch vụ và giá (vé xe, homestay, vé tham quan), Ví Trả Sau, ngân hàng | §6.2, §7.5 | Ghi rõ "giả lập" trên giao diện |
 | Ngoài phạm vi | Zalo thật, đặt vé thật, cho vay thật, "góp ít hơn", chia bill giữa nhiều quỹ, OCR bill viết tay (dùng bill in máy + dữ liệu bóc sẵn dự phòng) | §8.3, §8.4, §12 V7 | Chỉ nhắc trên slide |
 
@@ -55,7 +55,7 @@ flowchart LR
   subgraph Browser["Trình duyệt giám khảo"]
     PH["5 điện thoại thành viên<br/>(đổi vai bằng X-Acting-User)"]
     GC["Khung chat Quỹ (mô phỏng)"]
-    CP["Bảng điều khiển demo<br/>tua giờ · giả lập CK ngân hàng · đổi dịp · reset"]
+    CP["Bảng điều khiển demo<br/>tua giờ · giả lập CK ngân hàng · reset"]
   end
   PAY["/pay/[code] và /shop/[id]<br/>mở bằng điện thoại thật qua QR"]
 
@@ -253,7 +253,6 @@ GET/POST /shop/:merchant_id?fund=&as=         (điểm bán mô phỏng cho qu�
 
 Bảng điều khiển:
 POST /sim/bank-transfer {fund_id, memo, amount, payer_name}
-POST /funds/:id/occasion {occasion}           (nút đổi dịp cho demo)
 POST /sandbox/clock {hours ≤ 2160}            POST /sandbox/reset
 ```
 
@@ -289,7 +288,7 @@ Tua đồng hồ xong, worker chạy hết các việc đến hạn ở nhịp k
 
 | Màn | Nội dung |
 |---|---|
-| **Bảng demo** | 5 điện thoại thành viên (chọn 3 để hiện), khung chat Quỹ ở giữa, bảng điều khiển: tua +1 ngày / +1 tuần / +1 tháng, giả lập chuyển khoản ngân hàng (đúng mã, sai mã, thiếu, trùng), **đổi dịp** (du lịch / cưới / tang / sinh nhật), phiên mới |
+| **Bảng demo** | 5 điện thoại thành viên (chọn 3 để hiện), khung chat Quỹ ở giữa, bảng điều khiển: tua +1 ngày / +1 tuần / +1 tháng, giả lập chuyển khoản ngân hàng (đúng mã, sai mã, thiếu, trùng), phiên mới |
 | **Điện thoại** | Ô chat với agent (gõ hoặc nói qua Web Speech API `vi-VN`), thẻ xác nhận, thẻ biểu quyết, hộp tin riêng, nút góp 1 chạm, "Tôi cần thêm thời gian" → chia đợt / lùi hạn / Ví Trả Sau (giả lập) |
 | **Kế hoạch** | Lịch trình theo ngày, bảng dự toán theo hạng mục (giá "giả lập", dự phòng 10%), cột "đặt trên MoMo", mức góp tự tính, nút vote, ô nhắn sửa kế hoạch |
 | **Quỹ** | Tiến độ (không nêu tên người chưa đóng; người chia đợt hiện "đang hoàn thành phần góp"), danh sách đã đóng, tiền mặt "chờ xác nhận", khoản chi kèm hóa đơn, huy hiệu Quỹ minh bạch, thẻ "đủ tiền đặt X"; chủ quỹ thấy thêm hộp "chưa rõ", ai chưa đóng, tin dịp tang chờ duyệt |
@@ -318,7 +317,7 @@ Thể lệ: video tối đa 3 phút, phần quá 3 phút không được xem. K�
 | 6 | Đang đi: giám khảo quét QR quán, trả từ quỹ | `/shop` | 15 |
 | 7 | Chụp 2 bill; nhắn "t với Bình uống bia thôi"; agent hỏi lại một món không rõ | `expenses` (ảnh), `agent/message` (`bill_exception`), `claims` | 25 |
 | 8 | Bảng số dư từng người → mọi người bấm OK → báo cáo thu chi so với dự toán → tiền dư tự hoàn → Trip Wrapped | `settlement`, `settlement/confirm`, `settle`, `wrapped` | 25 |
-| 9 | Đổi dịp sang "Đám tang": lời nhắc đổi giọng, chờ chủ quỹ duyệt | `occasion`, `remind.compose` | 10 |
+| 9 | Tạo quỹ "Phúng viếng bố anh Nam" bằng một câu: agent nhận ra dịp tang, lời nhắc tế nhị chờ chủ quỹ duyệt | `agent/message` (`create_fund`), `remind.compose` | 10 |
 
 Quỹ cưới, giao kèo khi có người rút, P1 gia đình và sinh nhật không có trong video; vẫn có trong sản phẩm để giám khảo tự thử.
 
@@ -338,7 +337,7 @@ Mảng dữ liệu chỉ làm phần có kết quả kiểm tra được (seed, 
 | **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code`. Xem credit AWS có trả được Claude trên Bedrock không, rồi gửi thử 1 request Bedrock thật (`output_config.format`). Wireframe các màn chính | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 13.750.000đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
 | **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. Staging: chạy local, mở ra ngoài qua Cloudflare Tunnel. DynamoDB đếm tần suất cho `/pay` và hạn mức AI. **Tối: cảnh 1–4 chạy trên staging** | 40 câu thử (lên kèo, tạo quỹ) theo mẫu ca thử. Nháp 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát |
 | **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. Ghi `input_tokens`/`output_tokens` vào `llm_calls`. Test 2 worker chạy cùng lúc không xử lý trùng job. Ảnh bill lên S3; Lambda đọc bill (client `ai` thêm phần gửi ảnh). Dựng sẵn EC2 + RDS (sao lưu tự động 7 ngày) + DynamoDB + S3 + Lambda. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu nội dung slide |
-| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod theo §13: bản cuối lên EC2 (Docker Compose) + RDS, `cloudflared`, Turnstile, Access cho bảng giả lập, web lên Workers, cảnh báo ngân sách $50 / $80; snapshot RDS thủ công và diễn tập khôi phục một lần (§13) | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash (cả hai mảng)** |
+| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, dịp tang từ câu tạo quỹ + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod theo §13: bản cuối lên EC2 (Docker Compose) + RDS, `cloudflared`, Turnstile, Access cho bảng giả lập, web lên Workers, cảnh báo ngân sách $50 / $80; snapshot RDS thủ công và diễn tập khôi phục một lần (§13) | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash (cả hai mảng)** |
 | **T4 02/12** | Sửa lỗi, smoke trên prod, **nộp MVP** | Chạy lại bộ thử trên prod; quay + dựng video ≤ 3 phút, slide (có 1 slide scale: kiến trúc §13 + chi phí LLM mỗi quỹ + test 2 worker), hướng dẫn A4 |
 
 ### Mốc kiểm tra mỗi tối

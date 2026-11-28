@@ -5,6 +5,8 @@ Bài dự thi MoMo Tech Contest 2026. Agent lo trọn phần việc của ngư�
 - Ý tưởng: [idea-thu-quy-ai.md](idea-thu-quy-ai.md)
 - Business: [business-logic-thu-quy-ai.md](business-logic-thu-quy-ai.md)
 - Tech spec (bản nháp): [tech-spec-thu-quy-ai.md](tech-spec-thu-quy-ai.md)
+- Sơ đồ kiến trúc, triển khai AWS và tech stack: [design-thu-quy-ai.md §A9](design-thu-quy-ai.md#a9-sơ-đồ-hệ-thống-tech-stack-và-giao-tiếp)
+- Hệ thống AI agent (6 vai, Orchestrator, Guard): [ai-agents-thu-quy-ai.md](ai-agents-thu-quy-ai.md)
 - Thể lệ cuộc thi: [momo-techday-2026-research.md](momo-techday-2026-research.md)
 
 ## Cấu trúc
