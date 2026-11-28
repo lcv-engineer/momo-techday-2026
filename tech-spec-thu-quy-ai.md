@@ -328,15 +328,17 @@ Quỹ cưới, giao kèo khi có người rút, P1 gia đình và sinh nhật kh
 
 Hai mảng việc chạy song song: **Code** (backend, AI, frontend, deploy) và **Dữ liệu + kiểm thử + sản phẩm** (seed, bill demo, bộ thử, đối chiếu số, kiểm tra app, slide, video).
 
-**Sáng 28/11:** chốt tên bảng và cột seed (§4) và endpoint cho script chấm, để mảng dữ liệu làm song song không phải chờ.
+**Sáng 28/11, bàn giao cho mảng dữ liệu** để làm song song không phải chờ: tên bảng và cột seed (§4); mẫu một ca thử (câu đầu vào + JSON mong đợi theo schema); cách chạy staging local.
+
+Mảng dữ liệu chỉ làm phần có kết quả kiểm tra được (seed, ca thử, nháp câu mẫu, đối chiếu số); prompt và schema thuộc mảng Code, và mọi thứ được duyệt trước khi merge.
 
 ### Lịch
 | Ngày | Code | Dữ liệu + kiểm thử + sản phẩm |
 |---|---|---|
-| **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code`. Gửi thử 1 request Bedrock thật (`output_config.format`) | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 13.750.000đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
-| **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. **Tối: cảnh 1–4 chạy trên staging** | Bộ thử 40 câu (lên kèo, tạo quỹ) + script Python gọi API, chấm theo schema. 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát. Staging: chạy local, mở ra ngoài qua Cloudflare Tunnel |
-| **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. Ghi `input_tokens`/`output_tokens` vào `llm_calls`. Test 2 worker chạy cùng lúc không xử lý trùng job. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu slide |
-| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod (ECS + RDS + Cloudflare, §13) | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash** |
+| **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code`. Xem credit AWS có trả được Claude trên Bedrock không, rồi gửi thử 1 request Bedrock thật (`output_config.format`). Wireframe các màn chính | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 13.750.000đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
+| **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. Staging: chạy local, mở ra ngoài qua Cloudflare Tunnel. **Tối: cảnh 1–4 chạy trên staging** | 40 câu thử (lên kèo, tạo quỹ) theo mẫu ca thử. Nháp 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát |
+| **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. Ghi `input_tokens`/`output_tokens` vào `llm_calls`. Test 2 worker chạy cùng lúc không xử lý trùng job. Dựng sẵn ECS + RDS. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu nội dung slide |
+| **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, đổi dịp + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod theo §13: bản cuối lên ECS + RDS, `cloudflared`, Turnstile, Access cho bảng giả lập, web lên Workers, cảnh báo ngân sách $50 / $80 | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash (cả hai mảng)** |
 | **T4 02/12** | Sửa lỗi, smoke trên prod, **nộp MVP** | Chạy lại bộ thử trên prod; quay + dựng video ≤ 3 phút, slide (có 1 slide scale: kiến trúc §13 + chi phí LLM mỗi quỹ + test 2 worker), hướng dẫn A4 |
 
 ### Mốc kiểm tra mỗi tối
@@ -344,7 +346,7 @@ Hai mảng việc chạy song song: **Code** (backend, AI, frontend, deploy) và
 - **30/11:** cảnh 5–7.
 - **01/12 14:00:** đóng băng tính năng. Sau đó chỉ sửa lỗi.
 
-Khối lượng code là rủi ro lớn nhất của lịch. Mục 6 và 7 trong thứ tự cắt nên cắt đầu tiên nếu tối 29/11 trễ.
+Khối lượng code là rủi ro lớn nhất của lịch, nhất là ngày 01/12 vừa đóng băng vừa deploy: dựng ECS + RDS từ tối 30/11 để 01/12 chỉ còn đẩy bản cuối. Mục 6 và 7 trong thứ tự cắt nên cắt đầu tiên nếu tối 29/11 trễ.
 
 ### Thứ tự cắt nếu trễ
 1. `gift.suggest` → danh sách seed
