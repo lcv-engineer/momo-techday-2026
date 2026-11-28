@@ -141,6 +141,99 @@ POST /proposals/:id/confirm
 
 Trait `Scheduler` (B9) giữ cho việc đổi sau này không đụng logic nghiệp vụ.
 
+### A9. Sơ đồ hệ thống, tech stack và giao tiếp
+
+Bản vẽ tay có thể kéo thả: [bảng system design](https://claude.ai/artifact/92aU4DstdkjpUpYPD4Kwha) (riêng tư, cần được chia sẻ mới mở được). Sơ đồ dưới là cùng nội dung, viết bằng mermaid để xem được ngay trên GitHub.
+
+Nhãn mũi tên: **A** = lượt agent, **M** = tiền, **T** = thời gian, **E** = dữ liệu và eval. Nét đứt = bên ngoài hệ thống.
+
+```mermaid
+flowchart TB
+  subgraph IN["KÊNH VÀO · B10 + B11"]
+    WEB["Web · Next.js<br/>bảng demo · 5 điện thoại · đọc feed mỗi 1,5s"]
+    PAY["/pay · /shop<br/>điện thoại thật quét QR"]
+    SIM["Bảng giả lập<br/>tua giờ · CK ngân hàng · đổi dịp"]
+  end
+  subgraph AG["AGENT + AI GATEWAY · B1"]
+    AGENT["Agent<br/>lưu câu → intent → proposal<br/>confirm 1 lần, lần 2 → 409"]
+    GW["AI gateway<br/>call_structured · timeout · câu mẫu"]
+  end
+  CLAUDE["Claude qua Bedrock<br/>chỉ trả JSON"]
+  subgraph DATA["DỮ LIỆU + EVAL · B12"]
+    SEED["Seed Đà Lạt → dự toán 13.750.000đ"]
+    BILL["Bill demo · ảnh + JSON bóc sẵn"]
+    EVAL["Bộ thử · 30 · 20 · 20 · 15 ca"]
+  end
+  subgraph BIZ["NGHIỆP VỤ · B3–B7 · domain thuần, có test"]
+    B3["B3 Quỹ + góp<br/>nghĩa vụ · đối soát · tiền mặt có xác nhận"]
+    B4["B4 Chuyến đi<br/>kế hoạch · dự toán · giá từ seed"]
+    B5["B5 Chi + bill<br/>đọc bill · chia đều / theo món"]
+    B6["B6 Biểu quyết<br/>ngưỡng · im lặng → thông qua"]
+    B7["B7 Tất toán<br/>OK / Sai chỗ này · Σ số dư = tiền quỹ"]
+  end
+  subgraph CORE["NỀN · B2 + B8 + B9"]
+    LEDGER["B2 Sổ cái<br/>execute_transfer idempotent · sim_now"]
+    MSG["B8 Nhắn tin<br/>tin riêng · nhóm · giờ yên"]
+    WORKER["B9 Worker<br/>13 loại job · SKIP LOCKED"]
+  end
+  PG[("Postgres 16<br/>0001 + 0002 · ảnh bytea ≤ 2 MB")]
+
+  WEB -->|A1 nhắn agent| AGENT
+  AGENT --> GW
+  GW -.->|structured output| CLAUDE
+  AGENT -->|A2 proposal → xác nhận → thực thi| BIZ
+  PAY -->|M1 góp QR · CK giả lập| B3
+  B3 -->|M2 execute_transfer| LEDGER
+  WORKER -->|T1 job đến hạn| BIZ
+  WORKER --> MSG
+  SEED -->|E1 seed SQL| PG
+  EVAL -->|E2 chấm từng route| GW
+  BIZ --> PG
+  CORE --> PG
+```
+
+**Tech stack** (phiên bản đọc từ `Cargo.toml` và `web/package.json` ngày 28/11):
+
+| Tầng | Công nghệ |
+|---|---|
+| Backend | Rust · Axum 0.8 · Tokio · SQLx 0.8 · tower-http 0.6 |
+| AI | Claude qua Bedrock (`aws-sdk-bedrockruntime`) · schemars 1 · reqwest 0.12 (dự phòng: Anthropic API) |
+| Model | Theo `LLM_MODEL` (inference profile ID của Bedrock) · effort low / medium |
+| Dữ liệu | PostgreSQL 16 · migration bằng SQLx |
+| Frontend | Next.js 15.5.4 · React 19.1 · TypeScript 5 · Tailwind 4 |
+| Test | `cargo test` · proptest · clippy · `scripts/smoke.sh` (curl + jq) |
+| Hạ tầng | Docker distroless · Docker Compose · GitHub Actions |
+| Deploy | Prod: AWS ECS Fargate + RDS ($100 credit) · staging: local · web: Cloudflare Workers |
+| Cloudflare | Tunnel (thay ALB) · Turnstile · Workers · Access (gói free) |
+
+**Giao tiếp giữa các khối:**
+
+| Từ → đến | Cách | Ghi chú |
+|---|---|---|
+| Web → api | HTTP JSON; web chạy trên Cloudflare Workers | Bearer token sandbox + `X-Acting-User` |
+| api → Web | Web gọi `GET /funds/:id/feed` mỗi 1,5 giây | Không dùng WebSocket |
+| Điện thoại thật → `/pay`, `/shop` | HTTP qua Cloudflare; Tunnel khi demo local | Turnstile + 30 request/phút; mã ≥ 16 ký tự |
+| api ↔ Postgres | SQLx, transaction | `confirm` khóa dòng bằng `FOR UPDATE` |
+| worker ↔ Postgres | SQLx, `SKIP LOCKED` | api và worker không gọi nhau |
+| api → Claude | Bedrock InvokeModel (AWS SDK, ký SigV4) | Trả bằng credit; chưa gửi thử request thật |
+| api → Anthropic API | HTTPS `POST /v1/messages` | Dự phòng: `LLM_PROVIDER=anthropic` |
+| Hệ thống con ↔ hệ thống con | Gọi hàm Rust trong cùng binary | Mỗi bảng chỉ một chủ ghi |
+
+**Claude trong sản phẩm:**
+- Mỗi lượt chỉ một lần gọi structured output, không có vòng tool-use.
+- `output_config.format` = JSON schema sinh từ struct Rust.
+- Timeout theo từng route. Lỗi, refusal hay JSON sai đều chuyển sang câu mẫu.
+- Số tiền không bao giờ lấy từ LLM.
+- `receipt.extract` cần gửi ảnh, nhưng client chưa hỗ trợ.
+
+**Claude Code skills khi làm** (theo `CLAUDE.md`):
+- `core:no-hallucination`
+- `core:ponytail`
+- `core:security-audit`
+- `core:git-account`
+- `core:branch-and-run-local`
+- `claude-api`: dùng khi viết code gọi Claude
+
 ---
 
 ## Phần B. Thiết kế từng hệ thống con
