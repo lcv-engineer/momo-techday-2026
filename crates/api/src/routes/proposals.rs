@@ -42,14 +42,14 @@ impl Occasion {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateFundForm {
-    title: String,
-    occasion: Occasion,
-    amount_per_member: Amount,
-    deadline_days: i64,
+    pub title: String,
+    pub occasion: Occasion,
+    pub amount_per_member: Amount,
+    pub deadline_days: i64,
     #[serde(default)]
-    member_ids: Vec<Uuid>,
+    pub member_ids: Vec<Uuid>,
     #[serde(default)]
-    honoree_id: Option<Uuid>,
+    pub honoree_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -72,7 +72,7 @@ struct CreateFund {
 }
 
 /// Người dùng thường trong sandbox (không tính tài khoản hệ thống).
-async fn session_people(conn: &mut PgConnection, session_id: Uuid) -> ApiResult<Vec<Uuid>> {
+pub async fn session_people(conn: &mut PgConnection, session_id: Uuid) -> ApiResult<Vec<Uuid>> {
     let rows: Vec<(Uuid,)> =
         store::sqlx::query_as("SELECT id FROM users WHERE session_id = $1 AND kind = 'personal' ORDER BY display_name")
             .bind(session_id)
@@ -90,7 +90,12 @@ pub async fn create(
     if req.intent != "create_fund" {
         return Err(ApiError::BadRequest("intent chỉ hỗ trợ create_fund".into()));
     }
-    let f = req.payload;
+    let mut conn = state.pool.acquire().await?;
+    Ok(Json(create_fund_proposal(&mut conn, &ctx, req.payload).await?))
+}
+
+/// Dựng proposal tạo quỹ một lần, dùng cho form thủ công và cho agent (`create_fund`).
+pub async fn create_fund_proposal(conn: &mut PgConnection, ctx: &Ctx, f: CreateFundForm) -> ApiResult<Value> {
     let title = f.title.trim().to_string();
     if title.is_empty() || title.chars().count() > 200 {
         return Err(ApiError::BadRequest("tên quỹ phải dài 1–200 ký tự".into()));
@@ -99,8 +104,7 @@ pub async fn create(
         return Err(ApiError::BadRequest("deadline_days phải trong khoảng 1..90".into()));
     }
 
-    let mut conn = state.pool.acquire().await?;
-    let people = session_people(&mut conn, ctx.session.id).await?;
+    let people = session_people(conn, ctx.session.id).await?;
     let mut members = if f.member_ids.is_empty() { people.clone() } else { f.member_ids.clone() };
     members.sort();
     members.dedup();
@@ -144,17 +148,18 @@ pub async fn create(
     .execute(&mut *conn)
     .await?;
 
-    Ok(Json(json!({
+    Ok(json!({
         "proposal_id": id,
         "intent": "create_fund",
         "card": {
             "title": payload.title,
+            "occasion": payload.occasion,
             "amount_per_member": amount,
             "payers": payload.payer_ids.len(),
             "total": total,
             "deadline_sim": payload.deadline_sim,
         }
-    })))
+    }))
 }
 
 /// Khóa proposal của chính người gọi; chỉ đi tiếp khi còn `pending` (bấm lần hai → 409).
@@ -176,9 +181,8 @@ async fn lock_pending(conn: &mut PgConnection, ctx: &Ctx, id: Uuid) -> ApiResult
     Ok((intent, payload))
 }
 
-/// Mã góp ngẫu nhiên 20 ký tự (80 bit), dùng cho QR `/pay/:code`.
 fn new_pay_code() -> String {
-    Uuid::new_v4().simple().to_string()[..20].to_uppercase()
+    store::new_pay_code()
 }
 
 async fn execute_create_fund(conn: &mut PgConnection, ctx: &Ctx, p: CreateFund) -> ApiResult<Uuid> {
@@ -287,6 +291,7 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
                 .map_err(|e| ApiError::Unprocessable(format!("payload proposal hỏng: {e}")))?;
             execute_create_fund(&mut tx, &ctx, p).await?
         }
+        "create_trip_fund" => crate::routes::trips::execute_create_trip_fund(&mut tx, &ctx, &payload).await?,
         _ => return Err(ApiError::Unprocessable(format!("intent chưa hỗ trợ: {intent}"))),
     };
     store::sqlx::query("UPDATE proposals SET status = 'confirmed', fund_id = $2 WHERE id = $1")

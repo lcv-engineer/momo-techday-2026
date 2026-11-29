@@ -98,4 +98,37 @@ else
   [ "$(as "$B" "$API/funds/$FUND/feed" | jq '[.items[] | select(.card.type == "remind")] | length')" = "0" ] || { echo "FAIL: Bình đã đóng đủ không được bị nhắc"; exit 1; }
 fi
 
+echo "9) Lên kèo Đà Lạt bằng form (LLM tắt → kế hoạch mẫu): dự toán 13.750.000 theo seed BL §7.4"
+t=$(as "$A" -X POST "$API/trips" -d '{"destination":"Đà Lạt","days":3,"budget_per_person":3000000,"depart_in_months":3,"split_mode":"items"}')
+[ "$(jq .card.total <<<"$t")" = "13750000" ] || { echo "FAIL: dự toán phải là 13.750.000: $t"; exit 1; }
+MONTHS=$(jq .card.months <<<"$t")
+EXPECT=$(( (13750000 + 5*MONTHS - 1) / (5*MONTHS) )); EXPECT=$(( (EXPECT + 9999) / 10000 * 10000 ))
+[ "$(jq .card.monthly_amount <<<"$t")" = "$EXPECT" ] || { echo "FAIL: mức góp $MONTHS tháng phải là $EXPECT: $t"; exit 1; }
+TRIP=$(jq -r .fund_id <<<"$t"); VOTE=$(jq -r .vote_id <<<"$t")
+r=$(as "$A" -X POST "$API/agent/message" -d '{"text":"Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, đi sau 3 tháng"}')
+[ "$(jq .fallback <<<"$r")" = "true" ] && [ "$(jq -r .reply.type <<<"$r")" = "form" ] || { echo "FAIL: LLM tắt thì agent phải trả form: $r"; exit 1; }
+
+echo "10) Cả nhóm vote kế hoạch (chưa ai góp vẫn bầu được); 3/5 đồng ý → thông qua → chủ quỹ xác nhận lập quỹ"
+for u in "$B" "$C"; do as "$u" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' >/dev/null; done
+[ "$(as "$D" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' | jq -r .status)" = "passed" ] || { echo "FAIL: 3/5 đồng ý phải thông qua"; exit 1; }
+PROP=$(as "$A" "$API/funds/$TRIP/feed" | jq -r '[.items[] | select(.card.type == "proposal")][0].card.proposal_id')
+[ "$PROP" != "null" ] || { echo "FAIL: chủ quỹ phải nhận thẻ lập quỹ"; exit 1; }
+as "$A" -X POST "$API/proposals/$PROP/confirm" >/dev/null
+f=$(as "$B" "$API/funds/$TRIP")
+[ "$(jq -r .status <<<"$f")" = "collecting" ] && [ "$(jq .mine.amount_due <<<"$f")" = "$EXPECT" ] || { echo "FAIL: quỹ phải đang góp, Bình góp $EXPECT: $f"; exit 1; }
+[ "$(as "$B" -X POST "$API/funds/$TRIP/pact/accept" | jq .accepted)" = "1" ] || { echo "FAIL: Bình đồng ý giao kèo"; exit 1; }
+[ "$(as "$C" "$API/trips/$TRIP/plan" | jq .pact_accepted)" = "1" ] || { echo "FAIL: kế hoạch phải thấy 1 người đã vào kèo"; exit 1; }
+
+echo "11) Bình góp kỳ 1 qua /pay; tua 35 ngày → worker mở kỳ 2"
+BPAY=$(jq -r .mine.pay_code <<<"$f")
+curl -sf -X POST -H 'Content-Type: application/json' "$API/pay/$BPAY" -d "{\"amount\":$EXPECT,\"idempotency_key\":\"trip-$RANDOM-$RANDOM\"}" >/dev/null
+target1=$(as "$A" "$API/funds/$TRIP" | jq .target)
+as "$A" -X POST "$API/sandbox/clock" -d '{"hours":840}' >/dev/null
+if [ "$MONTHS" -ge 2 ]; then
+  for _ in $(seq 1 15); do
+    target2=$(as "$A" "$API/funds/$TRIP" | jq .target); [ "$target2" -gt "$target1" ] && break; sleep 1
+  done
+  [ "$target2" = $((target1 * 2)) ] || { echo "FAIL: kỳ 2 phải nhân đôi mục tiêu: $target1 → $target2"; exit 1; }
+fi
+
 echo "OK"

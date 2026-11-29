@@ -16,6 +16,20 @@ pub fn monthly_amount(total: i64, people: u32, months: u32) -> Option<i64> {
     Some(ceil_div(ceil_div(total, parts), 10_000) * 10_000)
 }
 
+/// Tiền một hạng mục theo đơn vị giá ở `migrations/0004_seed_dalat.sql`:
+/// chỗ ở tính theo đêm cho cả nhóm (đêm = ngày − 1, ít nhất 1); vé tính theo người cho cả chuyến.
+pub fn line_cost(kind: &str, price: i64, people: u32, days: u32) -> i64 {
+    match kind {
+        "stay" => price * i64::from(days.saturating_sub(1).max(1)),
+        _ => price * i64::from(people),
+    }
+}
+
+/// Ăn uống ước tính: giá mỗi người mỗi ngày.
+pub fn per_day_cost(per_person_per_day: i64, people: u32, days: u32) -> i64 {
+    per_person_per_day * i64::from(people) * i64::from(days)
+}
+
 /// `i64::div_ceil` chưa ổn định; số tiền ở đây không âm nên dùng công thức thường.
 fn ceil_div(a: i64, b: i64) -> i64 {
     (a + b - 1) / b
@@ -32,6 +46,19 @@ mod tests {
         assert_eq!(total, 13_750_000);
         // 13.750.000 ÷ 5 ÷ 3 = 916.667 → 920.000.
         assert_eq!(monthly_amount(total, 5, 3), Some(920_000));
+    }
+
+    #[test]
+    fn seed_units_give_bl_7_4_example() {
+        // Seed Đà Lạt (0004), 5 người, 3 ngày 2 đêm.
+        let items = [
+            line_cost("bus", 500_000, 5, 3),
+            line_cost("stay", 1_500_000, 5, 3),
+            per_day_cost(300_000, 5, 3),
+            line_cost("ticket", 500_000, 5, 3),
+        ];
+        assert_eq!(items, [2_500_000, 3_000_000, 4_500_000, 2_500_000]);
+        assert_eq!(estimate(&items, 10), 13_750_000);
     }
 
     #[test]

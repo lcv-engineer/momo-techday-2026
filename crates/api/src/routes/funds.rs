@@ -56,7 +56,7 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
     let rows: Vec<ObRow> = store::sqlx::query_as(&format!(
         "SELECT o.id, o.user_id, u.display_name, o.amount_due, o.arrangement, o.pay_code, {PAID_SQL}
            FROM obligations o JOIN periods pe ON pe.id = o.period_id JOIN users u ON u.id = o.user_id
-          WHERE pe.fund_id = $1 ORDER BY u.display_name"
+          WHERE pe.fund_id = $1 ORDER BY u.display_name, pe.no"
     ))
     .bind(id)
     .fetch_all(&mut *conn)

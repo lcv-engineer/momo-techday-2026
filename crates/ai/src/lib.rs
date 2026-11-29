@@ -7,6 +7,8 @@
 //! - LLM không có tool nào ghi dữ liệu. Không route nào chạm vào tiền.
 
 pub mod client;
+pub mod planner;
+pub mod router;
 mod structured;
 
 pub use client::{build_client_from_env, Effort, LlmClient, LlmError, LlmRequest};

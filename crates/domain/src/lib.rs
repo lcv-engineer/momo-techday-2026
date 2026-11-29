@@ -5,6 +5,7 @@
 //! - [`ledger::transfer_postings`] luôn có tổng delta = 0.
 
 pub mod confirm;
+pub mod guard;
 pub mod ledger;
 pub mod money;
 pub mod obligation;

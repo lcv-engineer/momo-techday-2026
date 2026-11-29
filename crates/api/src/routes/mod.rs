@@ -1,9 +1,11 @@
+pub mod agent;
 pub mod funds;
 pub mod pay;
 pub mod payments;
 pub mod proposals;
 pub mod sandbox;
 pub mod transfers;
+pub mod trips;
 pub mod votes;
 
 use axum::{
@@ -32,6 +34,10 @@ pub fn router(state: AppState) -> Router {
         .route("/payments/{id}/assign", post(payments::assign))
         .route("/sim/bank-transfer", post(payments::sim_bank_transfer))
         .route("/votes/{id}/ballot", post(votes::ballot))
+        .route("/agent/message", post(agent::message))
+        .route("/trips", post(trips::create))
+        .route("/trips/{id}/plan", get(trips::get_plan))
+        .route("/funds/{id}/pact/accept", post(trips::accept_pact))
         .route("/obligations/{id}/pay", post(funds::pay_obligation))
         .route("/pay/{code}", get(pay::show).post(pay::submit))
         .with_state(state)
