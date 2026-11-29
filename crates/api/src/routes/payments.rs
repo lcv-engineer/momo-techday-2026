@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     ctx::{Ctx, Session},
     error::{ApiError, ApiResult},
+    routes::access::member_role,
     state::AppState,
 };
 
@@ -165,18 +166,8 @@ pub async fn record_cash(
 ) -> ApiResult<Json<Value>> {
     let mut tx = state.pool.begin().await?;
     let fund = fund_in_session(&mut tx, fund_id, ctx.session.id).await?;
-    let role: Option<(String,)> =
-        store::sqlx::query_as("SELECT role FROM fund_members WHERE fund_id = $1 AND user_id = $2 AND left_at IS NULL")
-            .bind(fund_id)
-            .bind(ctx.user.0)
-            .fetch_optional(&mut *tx)
-            .await?;
-    match role {
-        None => return Err(ApiError::NotFound("không tìm thấy quỹ")),
-        Some((r,)) if r == "member" => {
-            return Err(ApiError::Unprocessable("chỉ chủ quỹ hoặc đồng quản lý được ghi tiền mặt".into()))
-        }
-        _ => {}
+    if member_role(&mut tx, &ctx, fund_id).await? == "member" {
+        return Err(ApiError::Unprocessable("chỉ chủ quỹ hoặc đồng quản lý được ghi tiền mặt".into()));
     }
     ensure_collecting(&fund)?;
     if req.user_id == ctx.user.0 {

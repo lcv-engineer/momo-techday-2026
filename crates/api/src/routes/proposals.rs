@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::{
     ctx::Ctx,
     error::{ApiError, ApiResult},
+    routes::access::{insert_fund, NewFund},
     state::AppState,
 };
 
@@ -187,47 +188,21 @@ fn new_pay_code() -> String {
 
 async fn execute_create_fund(conn: &mut PgConnection, ctx: &Ctx, p: CreateFund) -> ApiResult<Uuid> {
     let now = ctx.session.now();
-    let fund_id = Uuid::new_v4();
-    let account_id = Uuid::new_v4();
-    store::sqlx::query(
-        "INSERT INTO accounts (id, user_id, session_id, type, number, holder_name) VALUES ($1,$2,$3,'fund',$4,$5)",
+    let fund_id = insert_fund(
+        conn,
+        ctx,
+        NewFund {
+            kind: "one_off",
+            title: &p.title,
+            occasion: p.occasion.as_str(),
+            split_mode: "equal",
+            status: "collecting",
+            deadline_sim: p.deadline_sim,
+            honoree_id: p.honoree_id,
+            members: &p.payer_ids,
+        },
     )
-    .bind(account_id)
-    .bind(ctx.user.0)
-    .bind(ctx.session.id)
-    .bind(format!("QUY-{}", fund_id.simple().to_string()[..8].to_uppercase()))
-    .bind(&p.title)
-    .execute(&mut *conn)
     .await?;
-    store::sqlx::query(
-        "INSERT INTO funds (id, session_id, owner_id, account_id, kind, title, occasion, deadline_sim, honoree_id,
-                            status, created_at_sim)
-         VALUES ($1,$2,$3,$4,'one_off',$5,$6,$7,$8,'collecting',$9)",
-    )
-    .bind(fund_id)
-    .bind(ctx.session.id)
-    .bind(ctx.user.0)
-    .bind(account_id)
-    .bind(&p.title)
-    .bind(p.occasion.as_str())
-    .bind(p.deadline_sim)
-    .bind(p.honoree_id)
-    .bind(now)
-    .execute(&mut *conn)
-    .await?;
-
-    store::sqlx::query("INSERT INTO fund_members (fund_id, user_id, role) VALUES ($1,$2,'owner')")
-        .bind(fund_id)
-        .bind(ctx.user.0)
-        .execute(&mut *conn)
-        .await?;
-    for m in p.payer_ids.iter().filter(|m| **m != ctx.user.0) {
-        store::sqlx::query("INSERT INTO fund_members (fund_id, user_id, role) VALUES ($1,$2,'member')")
-            .bind(fund_id)
-            .bind(m)
-            .execute(&mut *conn)
-            .await?;
-    }
 
     let period_id = Uuid::new_v4();
     store::sqlx::query("INSERT INTO periods (id, fund_id, no, due_at_sim) VALUES ($1,$2,1,$3)")

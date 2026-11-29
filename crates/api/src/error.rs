@@ -17,6 +17,8 @@ pub enum ApiError {
     Unprocessable(String),
     #[error("{0}")]
     Conflict(&'static str),
+    #[error("thử lại sau ít phút")]
+    TooManyRequests,
     #[error(transparent)]
     Store(#[from] store::StoreError),
     #[error(transparent)]
@@ -43,6 +45,7 @@ impl IntoResponse for ApiError {
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
             ApiError::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ApiError::Conflict(_) => StatusCode::CONFLICT,
+            ApiError::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             ApiError::Store(store::StoreError::Ledger(_)) => StatusCode::UNPROCESSABLE_ENTITY,
             ApiError::Store(store::StoreError::Money(_)) => StatusCode::BAD_REQUEST,
             ApiError::Store(_) | ApiError::Db(_) => StatusCode::INTERNAL_SERVER_ERROR,

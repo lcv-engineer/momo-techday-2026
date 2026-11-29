@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
-
 import { TripMap } from "@/components/TripMap";
 import { dateVn, Fund, funds, Sandbox, TripPlan, vnd } from "@/lib/api";
+import { ActionNote, useAction } from "@/lib/useAction";
 
 const voteLabel: Record<string, string> = {
   open: "đang mở",
@@ -14,15 +13,7 @@ const voteLabel: Record<string, string> = {
 
 /** Màn Kế hoạch + Du lịch (TS §8): lịch trình, dự toán "ước tính", vote, bản đồ, giao kèo. */
 export function PlanView({ plan, fund, sandbox, as }: { plan: TripPlan; fund: Fund | null; sandbox: Sandbox; as: string }) {
-  const [msg, setMsg] = useState<string | null>(null);
-  const act = async (fn: () => Promise<unknown>, done: string) => {
-    try {
-      await fn();
-      setMsg(done);
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Lỗi");
-    }
-  };
+  const { run: act, message } = useAction();
 
   return (
     <div className="space-y-4 text-sm">
@@ -119,7 +110,7 @@ export function PlanView({ plan, fund, sandbox, as }: { plan: TripPlan; fund: Fu
           )}
         </div>
       )}
-      {msg && <p className="text-xs text-neutral-600">{msg}</p>}
+      <ActionNote message={message} />
     </div>
   );
 }

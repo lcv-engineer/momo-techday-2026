@@ -482,7 +482,7 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 | `TURNSTILE_SECRET` | Cùng widget | Có, chỉ ở server | Chưa |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Zero Trust → Networks → Tunnels, named tunnel (prod) | Có | Chưa (container `cloudflared` dùng) |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | My Profile → API Tokens, token chỉ quyền sửa Workers | Có (token) | Chưa (chỉ khi deploy web) |
-| `RATE_LIMIT_TABLE` | Tên bảng DynamoDB đếm tần suất | Không | Chưa |
+| `RATE_LIMIT_TABLE` | Tên bảng DynamoDB đếm tần suất (khóa chính `key` kiểu chuỗi, bật TTL trên cột `ttl`) | Không | Có (`crates/api/src/rate_limit.rs`) |
 | `RECEIPTS_BUCKET` | Tên bucket S3 ảnh hóa đơn | Không | Chưa |
 | `RECEIPT_LAMBDA` | Tên hàm Lambda đọc bill | Không | Chưa |
 | Quyền AWS | Local: `aws configure sso` hoặc profile có các quyền ở trên. Prod: **instance profile** của EC2 (quyền liệt kê ở mục Dịch vụ AWS khác); Lambda có role riêng | Không có key dài hạn | SDK tự lấy |

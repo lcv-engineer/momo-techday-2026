@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
-
 import { QrCode } from "@/components/QrCode";
 import { Fund, funds, Sandbox, vnd } from "@/lib/api";
+import { ActionNote, useAction } from "@/lib/useAction";
 
 const statusLabel: Record<string, string> = {
   unpaid: "chưa góp",
@@ -15,16 +14,8 @@ const statusLabel: Record<string, string> = {
 
 /** Màn Quỹ (TS §8): tiến độ không nêu tên người chưa đóng; chủ quỹ thấy thêm ai chưa đóng và hộp "chưa rõ". */
 export function FundView({ fund, sandbox, as }: { fund: Fund; sandbox: Sandbox; as: string }) {
-  const [msg, setMsg] = useState<string | null>(null);
+  const { run: act, message } = useAction();
   const pct = fund.target > 0 ? Math.min(100, Math.round((fund.collected / fund.target) * 100)) : 0;
-  const act = async (fn: () => Promise<unknown>, done: string) => {
-    try {
-      await fn();
-      setMsg(done);
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Lỗi");
-    }
-  };
   const payUrl = fund.mine && typeof window !== "undefined" ? `${window.location.origin}/pay/${fund.mine.pay_code}` : "";
 
   return (
@@ -129,7 +120,7 @@ export function FundView({ fund, sandbox, as }: { fund: Fund; sandbox: Sandbox; 
           )}
         </div>
       )}
-      {msg && <p className="text-xs text-neutral-600">{msg}</p>}
+      <ActionNote message={message} />
     </div>
   );
 }

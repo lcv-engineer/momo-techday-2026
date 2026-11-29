@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
-
 import { Card, dateVn, funds, Sandbox, vnd } from "@/lib/api";
+import { ActionNote, useAction } from "@/lib/useAction";
 
 const subjectLabel: Record<string, string> = {
   plan: "kế hoạch",
@@ -12,28 +11,9 @@ const subjectLabel: Record<string, string> = {
   shortfall: "phần còn thiếu",
 };
 
-/** Nút trên thẻ: gọi API một lần, hiện kết quả hoặc lỗi ngay dưới thẻ. */
-function useAction() {
-  const [state, setState] = useState<{ busy: boolean; done?: string; error?: string }>({ busy: false });
-  const run = async (fn: () => Promise<unknown>, done: string) => {
-    setState({ busy: true });
-    try {
-      await fn();
-      setState({ busy: false, done });
-    } catch (e) {
-      setState({ busy: false, error: e instanceof Error ? e.message : "Lỗi" });
-    }
-  };
-  return { ...state, run };
-}
-
 export function FeedCard({ card, sandbox, as }: { card: Card; sandbox: Sandbox; as: string }) {
   const a = useAction();
-  const note = a.done ? (
-    <p className="mt-2 text-xs text-emerald-700">{a.done}</p>
-  ) : a.error ? (
-    <p className="mt-2 text-xs text-rose-700">{a.error}</p>
-  ) : null;
+  const note = <ActionNote message={a.message} />;
 
   switch (card.type) {
     case "vote":

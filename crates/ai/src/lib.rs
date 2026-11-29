@@ -11,5 +11,5 @@ pub mod planner;
 pub mod router;
 mod structured;
 
-pub use client::{build_client_from_env, Effort, LlmClient, LlmError, LlmRequest};
+pub use client::{build_client_from_env, Effort, LlmClient, LlmError, LlmRequest, OverQuota};
 pub use structured::{call_structured, Outcome};

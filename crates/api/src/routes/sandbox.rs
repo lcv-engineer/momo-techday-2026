@@ -121,12 +121,54 @@ pub async fn create(State(state): State<AppState>) -> ApiResult<Json<CreatedSand
 
     // Nhóm 5 người giống ví dụ chuyến đi trong business-logic-thu-quy-ai.md §7.7.
     let seeds = [
-        Seed { name: "Quỹ hệ thống", kind: "system", role: "system", is_bot: true, number: "SYS-0000", account_type: "system" },
-        Seed { name: "An", kind: "personal", role: "member", is_bot: false, number: "0901000001", account_type: "wallet" },
-        Seed { name: "Bình", kind: "personal", role: "member", is_bot: false, number: "0901000002", account_type: "wallet" },
-        Seed { name: "Chi", kind: "personal", role: "member", is_bot: false, number: "0901000003", account_type: "wallet" },
-        Seed { name: "Dũng", kind: "personal", role: "member", is_bot: false, number: "0901000004", account_type: "wallet" },
-        Seed { name: "Én", kind: "personal", role: "member", is_bot: false, number: "0901000005", account_type: "wallet" },
+        Seed {
+            name: "Quỹ hệ thống",
+            kind: "system",
+            role: "system",
+            is_bot: true,
+            number: "SYS-0000",
+            account_type: "system",
+        },
+        Seed {
+            name: "An",
+            kind: "personal",
+            role: "member",
+            is_bot: false,
+            number: "0901000001",
+            account_type: "wallet",
+        },
+        Seed {
+            name: "Bình",
+            kind: "personal",
+            role: "member",
+            is_bot: false,
+            number: "0901000002",
+            account_type: "wallet",
+        },
+        Seed {
+            name: "Chi",
+            kind: "personal",
+            role: "member",
+            is_bot: false,
+            number: "0901000003",
+            account_type: "wallet",
+        },
+        Seed {
+            name: "Dũng",
+            kind: "personal",
+            role: "member",
+            is_bot: false,
+            number: "0901000004",
+            account_type: "wallet",
+        },
+        Seed {
+            name: "Én",
+            kind: "personal",
+            role: "member",
+            is_bot: false,
+            number: "0901000005",
+            account_type: "wallet",
+        },
     ];
     let mut ids = Vec::with_capacity(seeds.len());
     for s in &seeds {
@@ -134,7 +176,8 @@ pub async fn create(State(state): State<AppState>) -> ApiResult<Json<CreatedSand
     }
     let (_, sys) = ids[0];
     for &(_, member) in &ids[1..] {
-        seed_transfer(&mut tx, session_id, sys, member, 10_000_000, "Nạp tiền", "topup", now - Duration::days(30)).await?;
+        seed_transfer(&mut tx, session_id, sys, member, 10_000_000, "Nạp tiền", "topup", now - Duration::days(30))
+            .await?;
     }
 
     tx.commit().await?;
@@ -143,7 +186,12 @@ pub async fn create(State(state): State<AppState>) -> ApiResult<Json<CreatedSand
         .iter()
         .zip(ids.iter())
         .filter(|(s, _)| s.role == "member")
-        .map(|(s, (u, _))| SeededUser { id: u.0, name: s.name.to_string(), role: s.role, account_number: s.number.to_string() })
+        .map(|(s, (u, _))| SeededUser {
+            id: u.0,
+            name: s.name.to_string(),
+            role: s.role,
+            account_number: s.number.to_string(),
+        })
         .collect();
     Ok(Json(CreatedSandbox { token, session_id, users }))
 }

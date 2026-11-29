@@ -76,6 +76,7 @@ export default function Home() {
 
   const start = async () => {
     setBusy(true);
+    setError(null);
     try {
       const sb = await api.createSandbox();
       saveSandbox(sb);

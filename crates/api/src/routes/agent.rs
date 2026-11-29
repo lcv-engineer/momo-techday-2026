@@ -15,6 +15,7 @@ use crate::{
     ctx::Ctx,
     error::{ApiError, ApiResult},
     routes::{
+        access::member_role,
         proposals::{create_fund_proposal, CreateFundForm, Occasion},
         trips::{kickoff, KickoffForm},
     },
@@ -60,16 +61,7 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     }
     let mut conn = state.pool.acquire().await?;
     if let Some(fund_id) = req.fund_id {
-        let member: Option<(i32,)> = store::sqlx::query_as(
-            "SELECT 1 FROM fund_members m JOIN funds f ON f.id = m.fund_id
-              WHERE m.fund_id = $1 AND m.user_id = $2 AND f.session_id = $3",
-        )
-        .bind(fund_id)
-        .bind(ctx.user.0)
-        .bind(ctx.session.id)
-        .fetch_optional(&mut *conn)
-        .await?;
-        member.ok_or(ApiError::NotFound("không tìm thấy quỹ"))?;
+        member_role(&mut conn, &ctx, fund_id).await?;
     }
     // Lưu câu trước khi gọi LLM; lỗi lưu thì dừng ở đây (TS §5).
     let now = ctx.session.now();
@@ -95,17 +87,9 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     let names: Vec<String> = names.into_iter().map(|n| n.0).collect();
     drop(conn);
     let today = store::vn_time(now).format("%Y-%m-%d").to_string();
-    let out = ai::router::route(state.llm.as_ref(), &text, &today, &names).await;
-    store::log_llm_call(
-        &state.pool,
-        Some(ctx.session.id),
-        ai::router::ROUTE,
-        state.llm.model(),
-        out.latency_ms,
-        out.fallback_used,
-        out.error.as_deref(),
-    )
-    .await;
+    let llm = state.llm_for(ctx.session.id).await;
+    let out = ai::router::route(llm.as_ref(), &text, &today, &names).await;
+    state.log_llm(ctx.session.id, ai::router::ROUTE, llm.as_ref(), &out).await;
     if out.fallback_used {
         return Ok(Json(json!({
             "intent": "other", "fallback": true,

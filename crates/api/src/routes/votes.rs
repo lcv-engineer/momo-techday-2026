@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{
     ctx::Ctx,
     error::{ApiError, ApiResult},
+    routes::access::member_role,
     state::AppState,
 };
 
@@ -38,13 +39,7 @@ pub async fn ballot(
     .fetch_optional(&mut *tx)
     .await?;
     let (fund_id, subject, status) = row.ok_or(ApiError::NotFound("không tìm thấy biểu quyết"))?;
-    let member: Option<(i32,)> =
-        store::sqlx::query_as("SELECT 1 FROM fund_members WHERE fund_id = $1 AND user_id = $2")
-            .bind(fund_id)
-            .bind(ctx.user.0)
-            .fetch_optional(&mut *tx)
-            .await?;
-    member.ok_or(ApiError::NotFound("không tìm thấy biểu quyết"))?;
+    member_role(&mut tx, &ctx, fund_id).await?;
     if status != "open" {
         return Err(ApiError::Conflict("biểu quyết đã đóng"));
     }

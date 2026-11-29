@@ -1,3 +1,4 @@
+mod access;
 pub mod agent;
 pub mod funds;
 pub mod pay;

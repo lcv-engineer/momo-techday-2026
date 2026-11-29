@@ -31,25 +31,32 @@ momo-techday-2026/
 │   │   │                        Disabled (LLM_PROVIDER=none: câu mẫu)   │
 │   │   ├── src/structured.rs    structured output: schema từ struct,    │
 │   │   │                        timeout, lỗi/sai khuôn → câu mẫu        │
-│   │   ├── 6 agent (chưa code)  Router, Planner, Treasurer, Bill,       │
-│   │   │                        Messenger, Reporter: ai-agents-*.md     │
-│   │   ├── Orchestrator, Guard  code điều phối agent và kiểm kết quả    │
-│   │   │   (chưa code)          (khuôn, số tiền, quyền) trước khi dùng  │
+│   │   ├── src/router.rs        agent Router (intent.route)             │
+│   │   ├── src/planner.rs       agent Planner (trip.plan), chỉ chọn mục │
+│   │   ├── 4 agent (chưa code)  Treasurer, Bill, Messenger, Reporter    │
+│   │   ├── Guard                domain::guard (số tiền phải có trong    │
+│   │   │                        câu); điều phối nằm ở api/routes/agent  │
 │   │   └── tests/fixtures/      bộ thử từng agent, chạy tay (chưa có)   │
-│   ├── store/                   truy cập Postgres dùng chung, sổ cái,   │
-│   │                            job, tin nhắn, đếm phiếu                │
-│   ├── api/                     HTTP API (Axum): sandbox, quỹ, góp,     │
-│   │   └── src/routes/          proposal, /pay, tiền mặt, vote, feed    │
-│   └── worker/                  việc theo lịch (SKIP LOCKED): nhắc góp, │
-│                                nhắc tiền mặt, đóng biểu quyết          ┘
+│   ├── store/                   truy cập Postgres dùng chung            │
+│   │   └── src/                 ledger, periods, votes, messages, jobs, │
+│   │                            schedule (lịch giờ VN), llm             │
+│   ├── api/                     HTTP API (Axum)                         │
+│   │   ├── src/routes/          mỗi nhóm route một file: trips, funds,  │
+│   │   │                        payments, votes, agent, pay, proposals  │
+│   │   └── src/rate_limit.rs    đếm tần suất bằng DynamoDB (/pay, AI)   │
+│   └── worker/                  việc theo lịch (SKIP LOCKED)            │
+│       └── src/jobs/            mỗi loại việc một file: remind, cash,   │
+│                                period; mod.rs chọn theo jobs.kind      ┘
 ├── migrations/                  schema Postgres (sqlx), chạy khi api khởi động
 │
 ├── web/                                                                 ┐
 │   ├── src/app/                 Next.js App Router: màn demo            │ Frontend
 │   ├── src/components/          khung điện thoại thành viên             │
-│   └── src/lib/api.ts           client gọi API                          ┘
+│   ├── src/lib/api.ts           client gọi API, kiểu dữ liệu            │
+│   └── src/lib/useAction.tsx    nút gọi API dùng chung                  ┘
 │
 ├── scripts/smoke.sh             kịch bản E2E gọi API, dùng cho CI
+├── scripts/staging.sh           staging: Compose + Cloudflare Quick Tunnel
 │
 ├── idea-thu-quy-ai.md           ý tưởng: vấn đề, giải pháp              ┐
 ├── business-logic-thu-quy-ai.md luật nghiệp vụ (BL)                     │
@@ -77,6 +84,13 @@ export DATABASE_URL=postgres://app:app@localhost:5432/thuquy
 cargo run --bin api      # cổng 8080, tự chạy migration
 cargo run --bin worker
 cd web && npm install && npm run dev
+```
+
+Staging cho điện thoại thật mở `/pay` (Cloudflare Quick Tunnel, không cần tài khoản, địa chỉ đổi mỗi lần chạy):
+
+```bash
+bash scripts/staging.sh
+docker compose -p thuquy-staging --profile staging down   # dừng
 ```
 
 `LLM_PROVIDER=none` (mặc định) không gọi LLM, mọi câu chữ dùng câu mẫu. Để bật Claude: `LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`, hoặc `LLM_PROVIDER=bedrock` với credential AWS.

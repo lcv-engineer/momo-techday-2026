@@ -30,11 +30,25 @@ services:
     depends_on: { db: { condition: service_healthy } }
 
   web:
-    build: { context: ./web }
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8080
+    # NEXT_PUBLIC_API_URL được nhúng lúc build (web/Dockerfile); staging truyền địa chỉ tunnel của api.
+    build:
+      context: ./web
+      args: { NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:8080}" }
     ports: ["3000:3000"]
     depends_on: [api]
+
+  # Staging (TS §13): Cloudflare Quick Tunnel, không cần tài khoản; chỉ chạy khi gọi scripts/staging.sh.
+  tunnel-api:
+    image: cloudflare/cloudflared:2025.11.1
+    command: tunnel --no-autoupdate --url http://api:8080
+    profiles: [staging]
+    depends_on: [api]
+
+  tunnel-web:
+    image: cloudflare/cloudflared:2025.11.1
+    command: tunnel --no-autoupdate --url http://web:3000
+    profiles: [staging]
+    depends_on: [web]
 
 volumes:
   pgdata:

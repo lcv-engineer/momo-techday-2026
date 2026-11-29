@@ -16,7 +16,10 @@ use uuid::Uuid;
 use crate::{
     ctx::Ctx,
     error::{ApiError, ApiResult},
-    routes::proposals::session_people,
+    routes::{
+        access::{insert_fund, NewFund},
+        proposals::session_people,
+    },
     state::AppState,
 };
 
@@ -45,6 +48,53 @@ pub async fn create(State(state): State<AppState>, ctx: Ctx, Json(f): Json<Kicko
     Ok(Json(kickoff(&state, &ctx, f).await?))
 }
 
+/// Một dòng danh mục seed (`service_catalog`).
+struct CatalogRow {
+    id: Uuid,
+    kind: String,
+    name: String,
+    price: i64,
+    destination: String,
+}
+
+/// Giá seed của một điểm đến: danh mục đặt được và giá ước tính theo người theo ngày.
+struct Pricing {
+    destination: String,
+    catalog: Vec<CatalogRow>,
+    per_day: Vec<(String, i64)>,
+}
+
+/// Một dòng dự toán.
+struct Line {
+    category: String,
+    name: String,
+    catalog_id: Option<Uuid>,
+    amount: i64,
+}
+
+async fn load_pricing(conn: &mut PgConnection, destination: &str) -> ApiResult<Pricing> {
+    let rows: Vec<(Uuid, String, String, i64, String)> = store::sqlx::query_as(
+        "SELECT id, kind, name, price, destination FROM service_catalog WHERE lower(destination) = lower($1) ORDER BY name",
+    )
+    .bind(destination)
+    .fetch_all(&mut *conn)
+    .await?;
+    let catalog: Vec<CatalogRow> = rows
+        .into_iter()
+        .map(|(id, kind, name, price, destination)| CatalogRow { id, kind, name, price, destination })
+        .collect();
+    let per_day: Vec<(String, i64)> = store::sqlx::query_as(
+        "SELECT category, per_person_per_day FROM price_estimates WHERE lower(destination) = lower($1) ORDER BY category",
+    )
+    .bind(destination)
+    .fetch_all(&mut *conn)
+    .await?;
+    let Some(canonical) = catalog.first().map(|c| c.destination.clone()) else {
+        return Err(ApiError::Unprocessable(format!("chưa có dữ liệu giá cho {destination}")));
+    };
+    Ok(Pricing { destination: canonical, catalog, per_day })
+}
+
 fn category_of(kind: &str) -> &'static str {
     match kind {
         "stay" => "stay",
@@ -62,6 +112,35 @@ fn category_label(category: &str, days: u32) -> String {
     }
 }
 
+/// Dòng dự toán: hạng mục Planner chọn (id lạ bị bỏ; không chọn được gì thì lấy cả danh mục),
+/// rồi giá ước tính theo ngày cho hạng mục nào danh mục chưa có.
+fn price_lines(p: &Pricing, picked_ids: &[String], people: u32, days: u32) -> Vec<Line> {
+    let mut picked: Vec<&CatalogRow> = p.catalog.iter().filter(|c| picked_ids.contains(&c.id.to_string())).collect();
+    if picked.is_empty() {
+        picked = p.catalog.iter().collect();
+    }
+    let mut lines: Vec<Line> = picked
+        .iter()
+        .map(|c| Line {
+            category: category_of(&c.kind).into(),
+            name: c.name.clone(),
+            catalog_id: Some(c.id),
+            amount: plan::line_cost(&c.kind, c.price, people, days),
+        })
+        .collect();
+    for (category, per_day) in &p.per_day {
+        if !lines.iter().any(|l| &l.category == category) {
+            lines.push(Line {
+                category: category.clone(),
+                name: category_label(category, days),
+                catalog_id: None,
+                amount: plan::per_day_cost(*per_day, people, days),
+            });
+        }
+    }
+    lines
+}
+
 /// Lên kèo: dựng kế hoạch, dự toán, quỹ nháp và mở vote kế hoạch. Không đụng tới tiền.
 pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<Value> {
     if !(1..=14).contains(&f.days) {
@@ -76,67 +155,36 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
         Some(_) => return Err(ApiError::BadRequest("split_mode là equal hoặc items".into())),
     };
     let origin: String = f.origin.unwrap_or_default().trim().chars().take(100).collect();
+
     let mut conn = state.pool.acquire().await?;
     let members = session_people(&mut conn, ctx.session.id).await?;
     let people = members.len() as u32;
+    let pricing = load_pricing(&mut conn, f.destination.trim()).await?;
+    drop(conn);
 
-    let catalog: Vec<(Uuid, String, String, i64, String)> = store::sqlx::query_as(
-        "SELECT id, kind, name, price, destination FROM service_catalog WHERE lower(destination) = lower($1) ORDER BY name",
-    )
-    .bind(f.destination.trim())
-    .fetch_all(&mut *conn)
-    .await?;
-    let estimates: Vec<(String, i64)> = store::sqlx::query_as(
-        "SELECT category, per_person_per_day FROM price_estimates WHERE lower(destination) = lower($1) ORDER BY category",
-    )
-    .bind(f.destination.trim())
-    .fetch_all(&mut *conn)
-    .await?;
-    let Some(destination) = catalog.first().map(|c| c.4.clone()) else {
-        return Err(ApiError::Unprocessable(format!("chưa có dữ liệu giá cho {}", f.destination.trim())));
-    };
-
-    // Planner chọn hạng mục; id lạ bị bỏ, không chọn được gì thì lấy cả danh mục.
-    let entries: Vec<ai::planner::CatalogEntry> = catalog
+    let entries: Vec<ai::planner::CatalogEntry> = pricing
+        .catalog
         .iter()
-        .map(|c| ai::planner::CatalogEntry { id: c.0.to_string(), kind: c.1.clone(), name: c.2.clone() })
+        .map(|c| ai::planner::CatalogEntry { id: c.id.to_string(), kind: c.kind.clone(), name: c.name.clone() })
         .collect();
+    let llm = state.llm_for(ctx.session.id).await;
     let out =
-        ai::planner::plan(state.llm.as_ref(), &destination, people, f.days, f.budget_per_person.vnd(), &entries).await;
-    store::log_llm_call(
-        &state.pool,
-        Some(ctx.session.id),
-        ai::planner::ROUTE,
-        state.llm.model(),
-        out.latency_ms,
-        out.fallback_used,
-        out.error.as_deref(),
-    )
-    .await;
-    let mut picked: Vec<&(Uuid, String, String, i64, String)> =
-        catalog.iter().filter(|c| out.value.catalog_ids.contains(&c.0.to_string())).collect();
-    if picked.is_empty() {
-        picked = catalog.iter().collect();
-    }
+        ai::planner::plan(llm.as_ref(), &pricing.destination, people, f.days, f.budget_per_person.vnd(), &entries)
+            .await;
+    state.log_llm(ctx.session.id, ai::planner::ROUTE, llm.as_ref(), &out).await;
 
-    // (category, name, catalog_id, est_amount)
-    let mut lines: Vec<(String, String, Option<Uuid>, i64)> = picked
-        .iter()
-        .map(|c| (category_of(&c.1).to_string(), c.2.clone(), Some(c.0), plan::line_cost(&c.1, c.3, people, f.days)))
-        .collect();
-    for (category, per_day) in &estimates {
-        if !lines.iter().any(|l| &l.0 == category) {
-            lines.push((
-                category.clone(),
-                category_label(category, f.days),
-                None,
-                plan::per_day_cost(*per_day, people, f.days),
-            ));
-        }
+    let mut lines = price_lines(&pricing, &out.value.catalog_ids, people, f.days);
+    let subtotal: Vec<i64> = lines.iter().map(|l| l.amount).collect();
+    let total = plan::estimate(&subtotal, BUFFER_PCT);
+    let buffer = total - subtotal.iter().sum::<i64>();
+    if buffer > 0 {
+        lines.push(Line {
+            category: "buffer".into(),
+            name: format!("Dự phòng {BUFFER_PCT}%"),
+            catalog_id: None,
+            amount: buffer,
+        });
     }
-    let amounts: Vec<i64> = lines.iter().map(|l| l.3).collect();
-    let total = plan::estimate(&amounts, BUFFER_PCT);
-    let buffer = total - amounts.iter().sum::<i64>();
 
     let now = ctx.session.now();
     let depart = now
@@ -144,52 +192,32 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
         .ok_or(ApiError::BadRequest("ngày đi không hợp lệ".into()))?;
     let lock = depart - Duration::days(LOCK_DAYS);
     let dates = store::collect_dates(now, lock);
-    if dates.is_empty() {
+    let Some(first_due) = dates.first().copied() else {
         return Err(ApiError::Unprocessable("ngày đi quá gần, không còn kỳ góp nào trước hạn chốt".into()));
-    }
+    };
     let months = dates.len() as u32;
     let monthly =
         plan::monthly_amount(total, people, months).ok_or(ApiError::Unprocessable("nhóm không có ai".into()))?;
-    let over_budget = total > f.budget_per_person.vnd() * i64::from(people);
+    let destination = pricing.destination;
+    let plan_days = serde_json::to_value(&out.value.days).expect("plan serializes");
 
     let mut tx = state.pool.begin().await?;
-    let fund_id = Uuid::new_v4();
-    let account_id = Uuid::new_v4();
     let title = format!("Đi {destination}");
-    store::sqlx::query(
-        "INSERT INTO accounts (id, user_id, session_id, type, number, holder_name) VALUES ($1,$2,$3,'fund',$4,$5)",
+    let fund_id = insert_fund(
+        &mut tx,
+        ctx,
+        NewFund {
+            kind: "trip",
+            title: &title,
+            occasion: "happy",
+            split_mode,
+            status: "draft",
+            deadline_sim: lock,
+            honoree_id: None,
+            members: &members,
+        },
     )
-    .bind(account_id)
-    .bind(ctx.user.0)
-    .bind(ctx.session.id)
-    .bind(format!("QUY-{}", fund_id.simple().to_string()[..8].to_uppercase()))
-    .bind(&title)
-    .execute(&mut *tx)
     .await?;
-    store::sqlx::query(
-        "INSERT INTO funds (id, session_id, owner_id, account_id, kind, title, occasion, split_mode, deadline_sim,
-                            status, created_at_sim)
-         VALUES ($1,$2,$3,$4,'trip',$5,'happy',$6,$7,'draft',$8)",
-    )
-    .bind(fund_id)
-    .bind(ctx.session.id)
-    .bind(ctx.user.0)
-    .bind(account_id)
-    .bind(&title)
-    .bind(split_mode)
-    .bind(lock)
-    .bind(now)
-    .execute(&mut *tx)
-    .await?;
-    for m in &members {
-        store::sqlx::query("INSERT INTO fund_members (fund_id, user_id, role) VALUES ($1,$2,$3)")
-            .bind(fund_id)
-            .bind(m)
-            .bind(if *m == ctx.user.0 { "owner" } else { "member" })
-            .execute(&mut *tx)
-            .await?;
-    }
-    let plan_days = serde_json::to_value(&out.value.days).expect("plan serializes");
     store::sqlx::query(
         "INSERT INTO trips (fund_id, phase, origin, destination, people, days, budget_per_person, depart_sim,
                             collect_day, monthly_amount, lock_days, buffer_pct, plan)
@@ -209,27 +237,18 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     .bind(&plan_days)
     .execute(&mut *tx)
     .await?;
-    let mut items = vec![];
-    for (category, name, catalog_id, amount) in
-        lines.iter().chain(std::iter::once(&("buffer".to_string(), format!("Dự phòng {BUFFER_PCT}%"), None, buffer)))
-    {
-        if *amount <= 0 {
-            continue;
-        }
+    for l in &lines {
         store::sqlx::query(
             "INSERT INTO plan_items (id, fund_id, category, name, est_amount, catalog_id) VALUES ($1,$2,$3,$4,$5,$6)",
         )
         .bind(Uuid::new_v4())
         .bind(fund_id)
-        .bind(category)
-        .bind(name)
-        .bind(amount)
-        .bind(catalog_id)
+        .bind(&l.category)
+        .bind(&l.name)
+        .bind(l.amount)
+        .bind(l.catalog_id)
         .execute(&mut *tx)
         .await?;
-        items.push(
-            json!({ "category": category, "name": name, "est_amount": amount, "bookable": catalog_id.is_some() }),
-        );
     }
     let question = format!(
         "Kế hoạch {destination} {} ngày: dự toán {} (ước tính), mỗi người góp {}/tháng trong {months} tháng. Cả nhóm vote nhé!",
@@ -237,29 +256,25 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
         fmt_vnd(total),
         fmt_vnd(monthly)
     );
-    let vote_id = store::open_vote(
-        &mut tx,
-        ctx.session.id,
-        fund_id,
-        "plan",
-        Some(fund_id),
-        ctx.user.0,
-        &question,
-        now + Duration::hours(VOTE_HOURS),
-        now,
-    )
-    .await?;
+    let closes = now + Duration::hours(VOTE_HOURS);
+    let vote_id =
+        store::open_vote(&mut tx, ctx.session.id, fund_id, "plan", Some(fund_id), ctx.user.0, &question, closes, now)
+            .await?;
     tx.commit().await?;
 
+    let items: Vec<Value> = lines
+        .iter()
+        .map(|l| json!({ "category": l.category, "name": l.name, "est_amount": l.amount, "bookable": l.catalog_id.is_some() }))
+        .collect();
     Ok(json!({
         "fund_id": fund_id,
         "vote_id": vote_id,
         "card": {
             "type": "trip_plan", "destination": destination, "origin": origin, "people": people, "days": f.days,
             "plan_days": plan_days, "items": items, "total": total, "monthly_amount": monthly, "months": months,
-            "depart_sim": depart, "lock_sim": lock, "first_due_sim": dates[0],
-            "over_budget": over_budget, "over_cap": total > FUND_CAP, "estimated": true,
-            "plan_fallback": out.fallback_used,
+            "depart_sim": depart, "lock_sim": lock, "first_due_sim": first_due,
+            "over_budget": total > f.budget_per_person.vnd() * i64::from(people), "over_cap": total > FUND_CAP,
+            "estimated": true, "plan_fallback": out.fallback_used,
         }
     }))
 }

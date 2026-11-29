@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::{
     ctx::Ctx,
     error::{ApiError, ApiResult},
+    routes::access::member_role,
     state::AppState,
 };
 
@@ -235,16 +236,7 @@ pub async fn feed(
     Query(q): Query<FeedQuery>,
 ) -> ApiResult<Json<Value>> {
     let mut conn = state.pool.acquire().await?;
-    let owner: Option<(Uuid,)> = store::sqlx::query_as(
-        "SELECT f.owner_id FROM funds f JOIN fund_members m ON m.fund_id = f.id AND m.user_id = $3
-          WHERE f.id = $1 AND f.session_id = $2",
-    )
-    .bind(id)
-    .bind(ctx.session.id)
-    .bind(ctx.user.0)
-    .fetch_optional(&mut *conn)
-    .await?;
-    let (owner,) = owner.ok_or(ApiError::NotFound("không tìm thấy quỹ"))?;
+    let is_owner = member_role(&mut conn, &ctx, id).await? == "owner";
     let rows: Vec<FeedRow> = store::sqlx::query_as(
         "SELECT id, to_user, text, card, status, created_at_sim FROM messages
           WHERE fund_id = $1 AND ($3::timestamptz IS NULL OR created_at_sim > $3)
@@ -254,7 +246,7 @@ pub async fn feed(
     .bind(id)
     .bind(ctx.user.0)
     .bind(q.since)
-    .bind(owner == ctx.user.0)
+    .bind(is_owner)
     .fetch_all(&mut *conn)
     .await?;
     let items: Vec<Value> = rows

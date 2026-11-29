@@ -32,6 +32,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 
 aws-config = { version = "1", features = ["behavior-version-latest"] }
 aws-sdk-bedrockruntime = "1"
+aws-sdk-dynamodb = "1"
 
 [profile.release]
 lto = "thin"

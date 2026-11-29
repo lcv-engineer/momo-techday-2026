@@ -37,6 +37,8 @@ pub struct LlmRequest {
 pub enum LlmError {
     #[error("LLM đang tắt (LLM_PROVIDER=none)")]
     Disabled,
+    #[error("vượt hạn mức gọi LLM của sandbox")]
+    OverQuota,
     #[error("lỗi kết nối: {0}")]
     Transport(String),
     #[error("API trả lỗi {status}: {body}")]
@@ -99,10 +101,7 @@ pub struct AnthropicHttp {
 
 impl AnthropicHttp {
     pub fn new(api_key: String, model: String) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("reqwest client");
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().expect("reqwest client");
         Self { http, api_key, base_url: "https://api.anthropic.com".into(), model }
     }
 }
@@ -171,8 +170,7 @@ impl LlmClient for Bedrock {
             .send()
             .await
             .map_err(|e| LlmError::Transport(format!("{e:?}")))?;
-        let v: Value =
-            serde_json::from_slice(out.body().as_ref()).map_err(|e| LlmError::BadJson(e.to_string()))?;
+        let v: Value = serde_json::from_slice(out.body().as_ref()).map_err(|e| LlmError::BadJson(e.to_string()))?;
         extract_text(&v)
     }
 
@@ -191,6 +189,19 @@ impl LlmClient for Disabled {
     }
     fn model(&self) -> &str {
         "none"
+    }
+}
+
+/// Client dùng khi sandbox đã gọi LLM quá hạn mức (TS §5): mọi route rơi về câu mẫu.
+pub struct OverQuota;
+
+#[async_trait]
+impl LlmClient for OverQuota {
+    async fn complete_json(&self, _req: &LlmRequest) -> Result<String, LlmError> {
+        Err(LlmError::OverQuota)
+    }
+    fn model(&self) -> &str {
+        "over-quota"
     }
 }
 
