@@ -400,6 +400,7 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 **Chỗ chạy**
 - **Prod:** AWS, vùng `ap-southeast-2` (Sydney, `.env.example`). Tài khoản nằm trong một AWS Organization; SCP chỉ cho dùng vùng này (kiểm 29/11: ở `ap-southeast-1` bị chặn EC2, RDS, DynamoDB, S3, Lambda, Secrets Manager; ở `us-east-1`, `us-west-2`, `ap-northeast-1` bị chặn EC2 và DynamoDB (chỉ thử hai dịch vụ này); ở `ap-southeast-2` được tạo/xóa DynamoDB, S3, Secrets Manager, EC2 dry-run, xem RDS và Lambda. Chưa thử tạo RDS, chạy EC2 thật, tạo Lambda). Service Quotas cũng bị SCP chặn.
   - **Một máy EC2** chạy Docker Compose giống hệt lúc chạy local: `api`, `worker`, `cloudflared`. `cloudflared` mở `api` ra ngoài qua Cloudflare Tunnel, nên security group không mở cổng vào nào.
+  - **Quyết định 29/11:** chưa có domain nên prod dùng Quick Tunnel (như staging) và `web` cũng chạy trên EC2, chưa lên Workers; EC2 lấy code bằng deploy key chỉ đọc rồi build ngay trên máy. Cách làm: `scripts/prod.sh`, README mục "Deploy prod".
   - Không dùng ALB, không dùng NAT gateway; máy có 1 địa chỉ public IPv4 để gọi ra ngoài.
   - Postgres trên RDS `db.t4g.micro`, một AZ, không mở ra internet. **Tiền chỉ nằm ở đây.**
   - Chỉ có một máy, máy chết thì app dừng. Chấp nhận được vì hệ thống chỉ chạy khoảng 1 tháng. Đường scale (chạy thêm bản `api`) trình bày trên slide.
