@@ -398,9 +398,12 @@ Khối lượng code là rủi ro lớn nhất của lịch, nhất là ngày 01
 Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy scale được. Ngân sách: $100 credit AWS.
 
 **Chỗ chạy**
-- **Prod:** AWS, vùng `ap-southeast-2` (Sydney, `.env.example`). Tài khoản nằm trong một AWS Organization; SCP chỉ cho dùng vùng này (kiểm 29/11: ở `ap-southeast-1` bị chặn EC2, RDS, DynamoDB, S3, Lambda, Secrets Manager; ở `us-east-1`, `us-west-2`, `ap-northeast-1` bị chặn EC2 và DynamoDB (chỉ thử hai dịch vụ này); ở `ap-southeast-2` được tạo/xóa DynamoDB, S3, Secrets Manager, EC2 dry-run, xem RDS và Lambda. Chưa thử tạo RDS, chạy EC2 thật, tạo Lambda). Service Quotas cũng bị SCP chặn.
+- **Prod:** AWS, vùng `ap-southeast-2` (Sydney, `.env.example`). Tài khoản nằm trong một AWS Organization; SCP chỉ cho dùng vùng này (kiểm 29/11: ở `ap-southeast-1` bị chặn EC2, RDS, DynamoDB, S3, Lambda, Secrets Manager; ở `us-east-1`, `us-west-2`, `ap-northeast-1` bị chặn EC2 và DynamoDB (chỉ thử hai dịch vụ này); ở `ap-southeast-2` được tạo/xóa DynamoDB, S3, Secrets Manager, EC2 dry-run, xem RDS và Lambda. Chưa thử tạo Lambda). Service Quotas cũng bị SCP chặn.
+  - **Đã dựng thật 29/11** (account `788575282767`): DynamoDB `thuquy-rate-limit`, S3 `thuquy-receipts-788575282767` (code chưa dùng), RDS `thuquy-prod`, Secrets Manager `thuquy/prod`, IAM role + instance profile `thuquy-ec2`, EC2 `t4g.small` `thuquy-prod`. Prod đã chạy: `/healthz` báo `claude-haiku-5-5`, `llm_calls` có lượt gọi thật (`fallback_used = f`, có token), DynamoDB có khóa `llm#…`.
+  - **Account đang ở Free plan của AWS:** tạo RDS với giữ sao lưu 7 ngày bị từ chối (`FreeTierRestrictionError`), 1 ngày thì được. Mức tối đa Free plan cho phép chưa tìm thấy trong tài liệu AWS. Các giới hạn khác của Free plan chưa biết; gặp thì ghi thêm vào đây.
   - **Một máy EC2** chạy Docker Compose giống hệt lúc chạy local: `api`, `worker`, `cloudflared`. `cloudflared` mở `api` ra ngoài qua Cloudflare Tunnel, nên security group không mở cổng vào nào.
   - **Quyết định 29/11:** chưa có domain nên prod dùng Quick Tunnel (như staging) và `web` cũng chạy trên EC2, chưa lên Workers; EC2 lấy code bằng deploy key chỉ đọc rồi build ngay trên máy. Cách làm: `scripts/prod.sh`, README mục "Deploy prod".
+  - Vào máy bằng **SSM Session Manager** (security group không mở cổng 22, nên EC2 Instance Connect không dùng được). Build lần đầu trên `t4g.small` (2 GB RAM + 4 GB swap), đo 29/11: thư viện Rust 6 phút 04 giây, code Rust 2 phút 41 giây, web khoảng 1 phút.
   - Không dùng ALB, không dùng NAT gateway; máy có 1 địa chỉ public IPv4 để gọi ra ngoài.
   - Postgres trên RDS `db.t4g.micro`, một AZ, không mở ra internet. **Tiền chỉ nằm ở đây.**
   - Chỉ có một máy, máy chết thì app dừng. Chấp nhận được vì hệ thống chỉ chạy khoảng 1 tháng. Đường scale (chạy thêm bản `api`) trình bày trên slide.
@@ -434,14 +437,14 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 | EC2 loại nhỏ (ví dụ `t4g.small`) | Chưa tra | Thay 2 task Fargate (trước ước tính ~$15) |
 | 1 địa chỉ public IPv4 | ~$3,6 | $0,005/giờ (bài Re:Post trích bảng giá AWS) |
 | DynamoDB on-demand, Lambda, S3 | Chưa tra; lượng dùng của demo rất nhỏ | |
-| Claude (Anthropic API, trả ngoài credit AWS) | Theo lượt dùng | Chưa ước tính |
+| Claude (Anthropic API, trả ngoài credit AWS) | Theo lượt dùng | **Ngân sách $5** (quyết định 29/11), đặt giới hạn chi tiêu trên console Anthropic |
 
-Đặt cảnh báo ngân sách AWS ở mức $50 và $80.
+AWS trả bằng $100 credit. Đặt cảnh báo ngân sách AWS ở mức $50 và $80.
 
 **Sao lưu và khôi phục (RDS)** (tài liệu AWS, tra ngày 28/11/2026):
-- **Sao lưu tự động: đặt giữ 7 ngày, ghi rõ khi tạo DB.** Giới hạn cho phép 0–35 ngày; 0 là tắt. Tạo qua CLI/API mà không ghi thì mặc định chỉ 1 ngày, tạo qua console thì mặc định 7 ngày.
-- **Khôi phục theo thời điểm:** khôi phục được về bất kỳ thời điểm nào trong 7 ngày đó, ra một instance RDS mới. Thời điểm gần nhất khôi phục được thường chỉ cách hiện tại khoảng 5 phút, nên mất tối đa khoảng 5 phút dữ liệu.
-- **Snapshot thủ công** ngay sau khi deploy prod (01/12) và trước buổi TechDay 11/12. Snapshot thủ công không tự hết hạn: xóa sau cuộc thi để khỏi tốn tiền.
+- **Sao lưu tự động: giữ 1 ngày** (29/11: Free plan từ chối 7 ngày, xem mục Chỗ chạy). Giới hạn chung của RDS là 0–35 ngày; 0 là tắt. Nâng lên Paid plan thì đặt lại 7 ngày bằng `aws rds modify-db-instance --backup-retention-period 7 --apply-immediately`.
+- **Khôi phục theo thời điểm:** khôi phục được về bất kỳ thời điểm nào trong 1 ngày đó, ra một instance RDS mới. Thời điểm gần nhất khôi phục được thường chỉ cách hiện tại khoảng 5 phút, nên mất tối đa khoảng 5 phút dữ liệu.
+- **Snapshot thủ công** ngay sau khi deploy prod (đã chụp 29/11: `thuquy-prod-after-deploy`) và trước buổi TechDay 11/12. Vì sao lưu tự động chỉ giữ 1 ngày, snapshot thủ công là đường lùi chính. Snapshot thủ công không tự hết hạn: xóa sau cuộc thi để khỏi tốn tiền.
 - **Diễn tập khôi phục một lần** (01/12, sau khi deploy):
   1. Khôi phục theo thời điểm ra một instance mới.
   2. Đổi `DATABASE_URL` trong Secrets Manager sang instance mới, khởi động lại Docker Compose trên EC2.

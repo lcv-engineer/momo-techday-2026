@@ -121,14 +121,14 @@ RDS_SG=$(aws ec2 create-security-group --group-name thuquy-rds --description "th
   --vpc-id "$VPC" --query GroupId --output text)
 aws ec2 authorize-security-group-ingress --group-id "$RDS_SG" --protocol tcp --port 5432 --source-group "$EC2_SG"
 
-# 3. RDS Postgres 16, một AZ, không public, giữ sao lưu 7 ngày (TS §13)
+# 3. RDS Postgres 16, một AZ, không public. Giữ sao lưu 1 ngày: Free plan của AWS từ chối 7 ngày (TS §13)
 DB_PASS=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')   # 48 ký tự hex, không cần escape trong URL
 aws rds create-db-subnet-group --db-subnet-group-name thuquy --db-subnet-group-description "thuquy default VPC" \
   --subnet-ids $(aws ec2 describe-subnets --filters Name=vpc-id,Values="$VPC" --query 'Subnets[].SubnetId' --output text)
 aws rds create-db-instance --db-instance-identifier thuquy-prod --engine postgres --engine-version 16 \
   --db-instance-class db.t4g.micro --allocated-storage 20 --storage-type gp3 --storage-encrypted \
   --master-username app --master-user-password "$DB_PASS" --db-name thuquy --db-subnet-group-name thuquy \
-  --vpc-security-group-ids "$RDS_SG" --no-publicly-accessible --no-multi-az --backup-retention-period 7
+  --vpc-security-group-ids "$RDS_SG" --no-publicly-accessible --no-multi-az --backup-retention-period 1
 aws rds wait db-instance-available --db-instance-identifier thuquy-prod   # vài phút
 DB_HOST=$(aws rds describe-db-instances --db-instance-identifier thuquy-prod \
   --query 'DBInstances[0].Endpoint.Address' --output text)
@@ -173,7 +173,7 @@ aws ec2 run-instances --image-id "$AMI" --instance-type t4g.small \
   --query 'Instances[0].InstanceId' --output text
 ```
 
-**Lần đầu trên EC2:** EC2 → chọn `thuquy-prod` → Connect → Session Manager (đợi vài phút sau khi máy chạy để user-data cài xong).
+**Lần đầu trên EC2:** EC2 → chọn `thuquy-prod` → Connect → chọn **SSM Session Manager** → Connect (đợi vài phút sau khi máy chạy để user-data cài xong). Đừng chọn EC2 Instance Connect: cách đó cần cổng 22 mà security group cố ý không mở.
 
 ```bash
 sudo -iu ubuntu
@@ -188,10 +188,20 @@ AWS_REGION=ap-southeast-2
 RUST_LOG=info
 RATE_LIMIT_TABLE=thuquy-rate-limit
 EOF
-bash scripts/prod.sh   # in ra địa chỉ api và web
+# Build lần đầu khoảng 10 phút (đo 29/11). Chạy nền để tab Session Manager có ngắt cũng không dừng build.
+nohup bash scripts/prod.sh > ~/deploy.log 2>&1 &
+tail -f ~/deploy.log   # thấy dòng "api: …" và "web: …" thì Ctrl+C (app vẫn chạy)
 ```
 
-**Mỗi lần deploy:** Session Manager → `sudo -iu ubuntu`, rồi `cd momo-techday-2026 && bash scripts/prod.sh` (tự `git pull` nhánh `main`). Kiểm tra từ máy mình: `bash scripts/smoke.sh <địa chỉ api>`.
+**Mỗi lần deploy:** Session Manager → `sudo -iu ubuntu`, rồi `cd momo-techday-2026 && nohup bash scripts/prod.sh > ~/deploy.log 2>&1 & tail -f ~/deploy.log` (tự `git pull` nhánh `main`). Kiểm tra từ máy mình: `bash scripts/smoke.sh <địa chỉ api>`.
+
+**Kiểm tra prod có gọi Claude và DynamoDB thật không:**
+- `curl <địa chỉ api>/healthz` trả `"model":"claude-haiku-5-5"` (không phải `none`).
+- Trên EC2: `DB=$(aws secretsmanager get-secret-value --secret-id thuquy/prod --region ap-southeast-2 --query SecretString --output text | jq -r .DATABASE_URL); docker run --rm postgres:16 psql "$DB" -c "select route, model, fallback_used, error, input_tokens, output_tokens from llm_calls order by id desc limit 5;"; unset DB`. Gọi thật thì `fallback_used = f` và có token.
+- Trong CloudShell: `aws dynamodb scan --table-name thuquy-rate-limit --query 'Items[].[key.S,n.N]' --output text` có khóa `llm#…` hoặc `pay#…`.
+
+**Snapshot RDS thủ công** (sao lưu tự động chỉ giữ 1 ngày), chạy trước các mốc quan trọng như buổi TechDay:
+`aws rds create-db-snapshot --db-instance-identifier thuquy-prod --db-snapshot-identifier thuquy-prod-<tên-mốc>`.
 
 Quick Tunnel đổi địa chỉ mỗi khi container `cloudflared` khởi động lại (kể cả khi reboot EC2): chạy lại `scripts/prod.sh` để build lại web với địa chỉ mới, và cập nhật QR/link đã gửi.
 
