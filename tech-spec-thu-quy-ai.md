@@ -165,7 +165,7 @@ proposals(id, session_id, fund_id NULL, user_id, intent, payload jsonb,
 jobs(id, session_id, fund_id, kind, run_at_sim, payload jsonb, done_at NULL)
 ```
 
-`0003_vote_proposer.sql` **[Có]**: `votes.proposer_id` (phiếu người đề xuất một mình không đủ thông qua sớm). P1 thêm ở migration sau nếu cần: `users.birthday`.
+`0005_purchase_ready.sql` **[Có]**: `plan_items.ready_notified_at`. Chia đợt: dòng gốc giữ số phải góp và nhận tiền, mỗi đợt là dòng con (`parent_id`) chỉ để lên lịch nhắc; mọi truy vấn tổng chỉ lấy dòng gốc. `0003_vote_proposer.sql` **[Có]**: `votes.proposer_id` (phiếu người đề xuất một mình không đủ thông qua sớm). P1 thêm ở migration sau nếu cần: `users.birthday`.
 
 **Không lưu:** lý do kẹt tiền của thành viên (chỉ lưu lựa chọn, BL §8.3). **Không lộ:** `payments.source = 'bnpl_sim'` và `obligations.arrangement` chỉ trả về cho chính người đó; chủ quỹ thấy `arrangement` (chia đợt / lùi hạn) nhưng không thấy `bnpl_sim`; người khác chỉ thấy "đang hoàn thành phần góp".
 
@@ -230,7 +230,7 @@ Quỹ và góp
 POST /funds/:id/pact/accept
 POST /funds/:id/cash {user_id, amount}        POST /payments/:id/cash-confirm {ok}   (chỉ người góp)
 POST /payments/:id/assign {obligation_id}     (chủ quỹ gán khoản "chưa rõ")
-POST /obligations/:id/need-time {option: installment|defer|bnpl}
+POST /obligations/:id/need-time {option: installment|defer|bnpl, parts?: 2|3}   (bnpl chưa làm)
 POST /funds/:id/leave
 
 Du lịch

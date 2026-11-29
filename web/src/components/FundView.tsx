@@ -1,7 +1,8 @@
 "use client";
 
+import { NeedTime } from "@/components/NeedTime";
 import { QrCode } from "@/components/QrCode";
-import { Fund, funds, Sandbox, vnd } from "@/lib/api";
+import { dateVn, Fund, funds, Sandbox, vnd } from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
 
 const statusLabel: Record<string, string> = {
@@ -15,6 +16,7 @@ const statusLabel: Record<string, string> = {
 /** Màn Quỹ (TS §8): tiến độ không nêu tên người chưa đóng; chủ quỹ thấy thêm ai chưa đóng và hộp "chưa rõ". */
 export function FundView({ fund, sandbox, as }: { fund: Fund; sandbox: Sandbox; as: string }) {
   const { run: act, message } = useAction();
+  const next = fund.mine?.next_installment ?? null;
   const pct = fund.target > 0 ? Math.min(100, Math.round((fund.collected / fund.target) * 100)) : 0;
   const payUrl = fund.mine && typeof window !== "undefined" ? `${window.location.origin}/pay/${fund.mine.pay_code}` : "";
 
@@ -39,13 +41,27 @@ export function FundView({ fund, sandbox, as }: { fund: Fund; sandbox: Sandbox; 
             <span className="text-xs font-normal text-neutral-500">{statusLabel[fund.mine.status]}</span>
           </p>
           {fund.mine.credit > 0 && <p className="text-xs text-emerald-700">Tín dụng {vnd(fund.mine.credit)}</p>}
+          {fund.mine.arrangement === "deferred" && <p className="text-xs text-neutral-600">Đã lùi hạn</p>}
+          {fund.mine.installments && (
+            <ul className="mt-1 text-xs text-neutral-600">
+              {fund.mine.installments.map((p, i) => (
+                <li key={p.due_at_sim}>
+                  Đợt {i + 1}: {vnd(p.amount)}, hạn {dateVn(p.due_at_sim)}
+                </li>
+              ))}
+            </ul>
+          )}
           {fund.mine.amount_due > fund.mine.paid && (
             <div className="mt-2 flex items-center gap-3">
               <QrCode value={payUrl} size={112} />
               <div className="space-y-2">
-                <button className="btn-primary" onClick={() => act(() => funds.pay(sandbox, as, fund.mine!.obligation_id), "Đã góp từ ví")}>
-                  Góp 1 chạm
+                <button
+                  className="btn-primary"
+                  onClick={() => act(() => funds.pay(sandbox, as, fund.mine!.obligation_id, next?.amount), "Đã góp từ ví")}
+                >
+                  {next ? `Góp đợt này ${vnd(next.amount)}` : "Góp 1 chạm"}
                 </button>
+                {!fund.mine.arrangement && <NeedTime sandbox={sandbox} as={as} obligationId={fund.mine.obligation_id} />}
                 <p className="break-all text-[11px] text-neutral-500">Mã góp: {fund.mine.pay_code}</p>
               </div>
             </div>

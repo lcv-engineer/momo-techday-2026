@@ -66,8 +66,17 @@ export type Card =
   | { type: "vote"; vote_id: string; subject: string; closes_at_sim: string }
   | { type: "vote_result"; vote_id: string; subject: string; status: string }
   | { type: "proposal"; proposal_id: string; intent: string }
+  | { type: "purchase_ready"; plan_item_id: string; name: string; amount: number }
+  | { type: "purchased"; plan_item_id: string; name: string; amount: number }
   | { type: "pact"; fund_id: string; destination: string; pact: Pact }
-  | { type: "remind"; obligation_id: string; remaining: number; due_at_sim: string }
+  | {
+      type: "remind";
+      obligation_id: string;
+      remaining: number;
+      due_at_sim: string;
+      installment?: boolean;
+      actions?: ("pay" | "need_time")[];
+    }
   | { type: "cash_confirm"; payment_id: string; amount: number }
   | { type: "cash_disputed"; payment_id: string; amount: number }
   | { type: "unclear_payment"; payment_id: string; amount: number; memo: string; payer_name: string }
@@ -116,6 +125,9 @@ export type Fund = {
     status: ObligationStatus;
     credit: number;
     pay_code: string;
+    arrangement: "installment" | "deferred" | null;
+    installments?: { amount: number; due_at_sim: string }[];
+    next_installment?: { amount: number; due_at_sim: string } | null;
   } | null;
   unpaid?: { obligation_id: string; name: string; status: ObligationStatus; remaining: number }[];
   unclear?: { payment_id: string; amount: number; memo: string; payer_name: string }[];
@@ -134,7 +146,14 @@ export type TripPlan = {
   monthly_amount: number | null;
   plan_days: { title: string; activities: string[] }[] | null;
   total: number;
-  items: { category: string; name: string; est_amount: number; bookable: boolean; status: string }[];
+  items: {
+    id: string;
+    category: string;
+    name: string;
+    est_amount: number;
+    bookable: boolean;
+    status: "planned" | "purchased" | "cancelled";
+  }[];
   vote: { vote_id: string; status: string; closes_at_sim: string; yes: number; no: number; my_choice: string | null } | null;
   pact: Pact | null;
   pact_accepted: number;
@@ -172,8 +191,13 @@ export const funds = {
   confirm: (sb: Sandbox, as: string, proposalId: string) => post(`/proposals/${proposalId}/confirm`, sb, as),
   cancel: (sb: Sandbox, as: string, proposalId: string) => post(`/proposals/${proposalId}/cancel`, sb, as),
   acceptPact: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/pact/accept`, sb, as),
-  pay: (sb: Sandbox, as: string, obligationId: string) =>
-    post(`/obligations/${obligationId}/pay`, sb, as, { idempotency_key: crypto.randomUUID() }),
+  /** Góp từ ví; bỏ `amount` = góp hết phần còn thiếu. */
+  pay: (sb: Sandbox, as: string, obligationId: string, amount?: number) =>
+    post(`/obligations/${obligationId}/pay`, sb, as, { idempotency_key: crypto.randomUUID(), amount }),
+  needTime: (sb: Sandbox, as: string, obligationId: string, option: "installment" | "defer", parts?: 2 | 3) =>
+    post(`/obligations/${obligationId}/need-time`, sb, as, { option, parts }),
+  /** Trả `{ proposal_id }` (chủ quỹ bấm xác nhận) hoặc `{ vote_id }` (vượt ngưỡng, cả nhóm biểu quyết). */
+  purchase: (sb: Sandbox, as: string, planItemId: string) => post(`/plan-items/${planItemId}/purchase`, sb, as),
   cashConfirm: (sb: Sandbox, as: string, paymentId: string, ok: boolean) =>
     post(`/payments/${paymentId}/cash-confirm`, sb, as, { ok }),
   recordCash: (sb: Sandbox, as: string, fundId: string, userId: string, amount: number) =>

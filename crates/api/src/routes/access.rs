@@ -28,6 +28,8 @@ pub struct NewFund<'a> {
     pub title: &'a str,
     pub occasion: &'a str,
     pub split_mode: &'a str,
+    /// Quỹ minh bạch (BL D2): khoản chi vượt ngưỡng phải biểu quyết.
+    pub transparent: bool,
     pub status: &'a str,
     pub deadline_sim: chrono::DateTime<chrono::Utc>,
     pub honoree_id: Option<Uuid>,
@@ -51,8 +53,8 @@ pub async fn insert_fund(conn: &mut PgConnection, ctx: &Ctx, f: NewFund<'_>) -> 
     .await?;
     store::sqlx::query(
         "INSERT INTO funds (id, session_id, owner_id, account_id, kind, title, occasion, split_mode, deadline_sim,
-                            honoree_id, status, created_at_sim)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                            honoree_id, status, created_at_sim, transparent)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
     )
     .bind(fund_id)
     .bind(ctx.session.id)
@@ -66,6 +68,7 @@ pub async fn insert_fund(conn: &mut PgConnection, ctx: &Ctx, f: NewFund<'_>) -> 
     .bind(f.honoree_id)
     .bind(f.status)
     .bind(ctx.session.now())
+    .bind(f.transparent)
     .execute(&mut *conn)
     .await?;
     let others = f.members.iter().filter(|m| **m != ctx.user.0);

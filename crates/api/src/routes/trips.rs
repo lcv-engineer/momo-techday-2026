@@ -211,6 +211,8 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
             title: &title,
             occasion: "happy",
             split_mode,
+            // Quỹ du lịch bật minh bạch sẵn (quyết định 30/11): mua vượt ngưỡng phải vote.
+            transparent: true,
             status: "draft",
             deadline_sim: lock,
             honoree_id: None,
@@ -348,6 +350,8 @@ pub async fn execute_create_trip_fund(conn: &mut PgConnection, ctx: &Ctx, payloa
         .execute(&mut *conn)
         .await?;
     store::open_trip_period(conn, ctx.session.id, fund_id, 1, dates[0], monthly, now).await?;
+    // Hạn chốt tiền: kiểm phần còn thiếu (BL §7.5).
+    store::schedule_job(conn, ctx.session.id, Some(fund_id), "lock_check", lock, json!({ "fund_id": fund_id })).await?;
     if let Some(next) = dates.get(1) {
         let payload = json!({ "fund_id": fund_id, "no": 2, "due_at": next, "monthly": monthly });
         store::schedule_job(conn, ctx.session.id, Some(fund_id), "period_open", dates[0], payload).await?;
@@ -393,8 +397,8 @@ pub async fn get_plan(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pa
     .await?;
     let (phase, origin, destination, people, days, budget, depart, monthly, plan_days, pact, status) =
         row.ok_or(ApiError::NotFound("không tìm thấy chuyến đi"))?;
-    let items: Vec<(String, String, i64, Option<Uuid>, String)> = store::sqlx::query_as(
-        "SELECT category, name, est_amount, catalog_id, status FROM plan_items WHERE fund_id = $1
+    let items: Vec<(String, String, i64, Option<Uuid>, String, Uuid)> = store::sqlx::query_as(
+        "SELECT category, name, est_amount, catalog_id, status, id FROM plan_items WHERE fund_id = $1
           ORDER BY category = 'buffer', est_amount DESC",
     )
     .bind(fund_id)
@@ -433,7 +437,7 @@ pub async fn get_plan(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pa
         "people": people, "days": days, "budget_per_person": budget, "depart_sim": depart,
         "monthly_amount": monthly, "plan_days": plan_days, "total": total, "estimated": true,
         "items": items.iter().map(|i| json!({ "category": i.0, "name": i.1, "est_amount": i.2,
-                                              "bookable": i.3.is_some(), "status": i.4 })).collect::<Vec<_>>(),
+                                              "bookable": i.3.is_some(), "status": i.4, "id": i.5 })).collect::<Vec<_>>(),
         "vote": vote.map(|v| json!({ "vote_id": v.0, "status": v.1, "closes_at_sim": v.2, "yes": v.3, "no": v.4,
                                      "my_choice": my_ballot.map(|b| b.0) })),
         "pact": pact, "pact_accepted": accepted, "pact_accepted_by_me": mine.is_some(),

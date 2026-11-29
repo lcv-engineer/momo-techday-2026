@@ -76,7 +76,8 @@ pub async fn sim_bank_transfer(
     ensure_collecting(&fund)?;
 
     let obligations: Vec<(Uuid, String)> = store::sqlx::query_as(
-        "SELECT o.id, o.pay_code FROM obligations o JOIN periods pe ON pe.id = o.period_id WHERE pe.fund_id = $1",
+        "SELECT o.id, o.pay_code FROM obligations o JOIN periods pe ON pe.id = o.period_id
+          WHERE pe.fund_id = $1 AND o.parent_id IS NULL",
     )
     .bind(req.fund_id)
     .fetch_all(&mut *tx)
@@ -124,6 +125,7 @@ pub async fn sim_bank_transfer(
     .bind(now)
     .execute(&mut *tx)
     .await?;
+    store::queue_purchase_check(&mut tx, session.id, req.fund_id, now).await?;
     if obligation_id.is_none() {
         let text = format!(
             "Có khoản {} chưa rõ của ai vào quỹ \u{201c}{}\u{201d}. Bạn gán giúp nhé.",
@@ -177,7 +179,7 @@ pub async fn record_cash(
     let ob: Option<(Uuid, String)> = store::sqlx::query_as(
         "SELECT o.id, u.display_name FROM obligations o JOIN periods pe ON pe.id = o.period_id
            JOIN users u ON u.id = o.user_id
-          WHERE pe.fund_id = $1 AND o.user_id = $2 ORDER BY pe.no DESC, o.due_at_sim DESC LIMIT 1",
+          WHERE pe.fund_id = $1 AND o.user_id = $2 AND o.parent_id IS NULL ORDER BY pe.no DESC, o.due_at_sim DESC LIMIT 1",
     )
     .bind(fund_id)
     .bind(req.user_id)
@@ -329,7 +331,8 @@ pub async fn assign(
         return Err(ApiError::Conflict("khoản tiền đã được gán"));
     }
     let ok: Option<(Uuid,)> = store::sqlx::query_as(
-        "SELECT o.id FROM obligations o JOIN periods pe ON pe.id = o.period_id WHERE o.id = $1 AND pe.fund_id = $2",
+        "SELECT o.id FROM obligations o JOIN periods pe ON pe.id = o.period_id
+          WHERE o.id = $1 AND pe.fund_id = $2 AND o.parent_id IS NULL",
     )
     .bind(req.obligation_id)
     .bind(fund_id)

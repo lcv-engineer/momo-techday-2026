@@ -25,15 +25,16 @@ impl AppState {
 
     /// Ghi một lần gọi LLM vào `llm_calls`; lỗi ghi chỉ được log, không làm hỏng route.
     pub async fn log_llm<T>(&self, session_id: Uuid, route: &str, client: &dyn LlmClient, out: &ai::Outcome<T>) {
-        store::log_llm_call(
-            &self.pool,
-            Some(session_id),
+        let call = store::LlmCall {
+            session_id: Some(session_id),
             route,
-            client.model(),
-            out.latency_ms,
-            out.fallback_used,
-            out.error.as_deref(),
-        )
-        .await;
+            model: client.model(),
+            latency_ms: out.latency_ms,
+            fallback_used: out.fallback_used,
+            error: out.error.as_deref(),
+            input_tokens: out.usage.input_tokens,
+            output_tokens: out.usage.output_tokens,
+        };
+        store::log_llm_call(&self.pool, call).await;
     }
 }

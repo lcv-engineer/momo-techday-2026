@@ -53,10 +53,24 @@ pub enum LlmError {
     Timeout,
 }
 
+/// Số token của một lần gọi (từ trường `usage` của Messages API), để tính chi phí LLM mỗi quỹ (TS §13).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+}
+
+/// Kết quả thô của một lần gọi: JSON của khối text đầu tiên và số token đã dùng.
+#[derive(Debug, Clone)]
+pub struct Completion {
+    pub text: String,
+    pub usage: Usage,
+}
+
 #[async_trait]
 pub trait LlmClient: Send + Sync {
-    /// Trả về chuỗi JSON của khối text đầu tiên.
-    async fn complete_json(&self, req: &LlmRequest) -> Result<String, LlmError>;
+    /// Trả về JSON của khối text đầu tiên và số token. Lỗi thì không có token để ghi.
+    async fn complete_json(&self, req: &LlmRequest) -> Result<Completion, LlmError>;
     fn model(&self) -> &str;
 }
 
@@ -71,6 +85,16 @@ fn messages_body(req: &LlmRequest) -> Value {
             "format": { "type": "json_schema", "schema": req.schema },
         },
     })
+}
+
+fn usage_of(resp: &Value) -> Usage {
+    let field = |k: &str| resp.get("usage").and_then(|u| u.get(k)).and_then(Value::as_i64);
+    Usage { input_tokens: field("input_tokens"), output_tokens: field("output_tokens") }
+}
+
+/// Đọc khối text và số token từ phản hồi Messages API.
+fn completion(resp: &Value) -> Result<Completion, LlmError> {
+    Ok(Completion { text: extract_text(resp)?, usage: usage_of(resp) })
 }
 
 /// Đọc khối text từ phản hồi Messages API. Kiểm tra `stop_reason` trước khi đọc nội dung.
@@ -108,7 +132,7 @@ impl AnthropicHttp {
 
 #[async_trait]
 impl LlmClient for AnthropicHttp {
-    async fn complete_json(&self, req: &LlmRequest) -> Result<String, LlmError> {
+    async fn complete_json(&self, req: &LlmRequest) -> Result<Completion, LlmError> {
         let mut body = messages_body(req);
         body["model"] = Value::String(self.model.clone());
         let resp = self
@@ -126,7 +150,7 @@ impl LlmClient for AnthropicHttp {
             return Err(LlmError::Api { status: status.as_u16(), body: text });
         }
         let v: Value = serde_json::from_str(&text).map_err(|e| LlmError::BadJson(e.to_string()))?;
-        extract_text(&v)
+        completion(&v)
     }
 
     fn model(&self) -> &str {
@@ -155,7 +179,7 @@ impl Bedrock {
 #[cfg(feature = "bedrock")]
 #[async_trait]
 impl LlmClient for Bedrock {
-    async fn complete_json(&self, req: &LlmRequest) -> Result<String, LlmError> {
+    async fn complete_json(&self, req: &LlmRequest) -> Result<Completion, LlmError> {
         use aws_sdk_bedrockruntime::primitives::Blob;
         let mut body = messages_body(req);
         body["anthropic_version"] = Value::String("bedrock-2023-05-31".into());
@@ -171,7 +195,7 @@ impl LlmClient for Bedrock {
             .await
             .map_err(|e| LlmError::Transport(format!("{e:?}")))?;
         let v: Value = serde_json::from_slice(out.body().as_ref()).map_err(|e| LlmError::BadJson(e.to_string()))?;
-        extract_text(&v)
+        completion(&v)
     }
 
     fn model(&self) -> &str {
@@ -184,7 +208,7 @@ pub struct Disabled;
 
 #[async_trait]
 impl LlmClient for Disabled {
-    async fn complete_json(&self, _req: &LlmRequest) -> Result<String, LlmError> {
+    async fn complete_json(&self, _req: &LlmRequest) -> Result<Completion, LlmError> {
         Err(LlmError::Disabled)
     }
     fn model(&self) -> &str {
@@ -197,7 +221,7 @@ pub struct OverQuota;
 
 #[async_trait]
 impl LlmClient for OverQuota {
-    async fn complete_json(&self, _req: &LlmRequest) -> Result<String, LlmError> {
+    async fn complete_json(&self, _req: &LlmRequest) -> Result<Completion, LlmError> {
         Err(LlmError::OverQuota)
     }
     fn model(&self) -> &str {
@@ -246,5 +270,19 @@ mod tests {
             {"type": "text", "text": "{\"a\":1}"}
         ]});
         assert_eq!(extract_text(&v).unwrap(), "{\"a\":1}");
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    #[test]
+    fn reads_text_and_usage() {
+        let v = json!({ "stop_reason": "end_turn", "content": [{ "type": "text", "text": "{}" }],
+                        "usage": { "input_tokens": 120, "output_tokens": 30 } });
+        let c = completion(&v).unwrap();
+        assert_eq!(c.text, "{}");
+        assert_eq!(c.usage, Usage { input_tokens: Some(120), output_tokens: Some(30) });
     }
 }

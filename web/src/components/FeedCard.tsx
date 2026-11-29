@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+
+import { NeedTime } from "@/components/NeedTime";
 import { Card, dateVn, funds, Sandbox, vnd } from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
 
@@ -34,19 +37,7 @@ export function FeedCard({ card, sandbox, as }: { card: Card; sandbox: Sandbox; 
         </div>
       );
     case "proposal":
-      return (
-        <div className="mt-2">
-          <div className="flex gap-2">
-            <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => funds.confirm(sandbox, as, card.proposal_id), "Đã xác nhận")}>
-              Xác nhận
-            </button>
-            <button className="btn-ghost" disabled={a.busy} onClick={() => a.run(() => funds.cancel(sandbox, as, card.proposal_id), "Đã hủy")}>
-              Hủy
-            </button>
-          </div>
-          {note}
-        </div>
-      );
+      return <ProposalButtons proposalId={card.proposal_id} sandbox={sandbox} as={as} />;
     case "pact":
       return (
         <div className="mt-2 rounded-lg bg-white p-2 text-xs text-neutral-700">
@@ -70,13 +61,22 @@ export function FeedCard({ card, sandbox, as }: { card: Card; sandbox: Sandbox; 
       );
     case "remind":
       return (
-        <div className="mt-2">
-          <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => funds.pay(sandbox, as, card.obligation_id), "Đã góp từ ví")}>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            className="btn-primary"
+            disabled={a.busy}
+            onClick={() => a.run(() => funds.pay(sandbox, as, card.obligation_id, card.remaining), "Đã góp từ ví")}
+          >
             Góp {vnd(card.remaining)}
           </button>
+          {(card.actions ?? ["pay", "need_time"]).includes("need_time") && (
+            <NeedTime sandbox={sandbox} as={as} obligationId={card.obligation_id} />
+          )}
           {note}
         </div>
       );
+    case "purchase_ready":
+      return <PurchaseReady card={card} sandbox={sandbox} as={as} />;
     case "cash_confirm":
       return (
         <div className="mt-2 flex flex-wrap gap-2">
@@ -92,4 +92,50 @@ export function FeedCard({ card, sandbox, as }: { card: Card; sandbox: Sandbox; 
     default:
       return null;
   }
+}
+
+/** Nút Xác nhận / Hủy của một proposal. */
+function ProposalButtons({ proposalId, sandbox, as }: { proposalId: string; sandbox: Sandbox; as: string }) {
+  const a = useAction();
+  return (
+    <div className="mt-2">
+      <div className="flex gap-2">
+        <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => funds.confirm(sandbox, as, proposalId), "Đã xác nhận")}>
+          Xác nhận
+        </button>
+        <button className="btn-ghost" disabled={a.busy} onClick={() => a.run(() => funds.cancel(sandbox, as, proposalId), "Đã hủy")}>
+          Hủy
+        </button>
+      </div>
+      <ActionNote message={a.message} />
+    </div>
+  );
+}
+
+/** "Đủ tiền đặt X" (BL §7.5): chủ quỹ bấm đặt; vượt ngưỡng thì mở biểu quyết, không thì hiện nút xác nhận mua. */
+function PurchaseReady({
+  card,
+  sandbox,
+  as,
+}: {
+  card: Extract<Card, { type: "purchase_ready" }>;
+  sandbox: Sandbox;
+  as: string;
+}) {
+  const a = useAction();
+  const [proposal, setProposal] = useState<string | null>(null);
+  const book = () =>
+    a.run(async () => {
+      const r = await funds.purchase(sandbox, as, card.plan_item_id);
+      if (typeof r.proposal_id === "string") setProposal(r.proposal_id);
+    }, "Đã gửi yêu cầu đặt");
+  if (proposal) return <ProposalButtons proposalId={proposal} sandbox={sandbox} as={as} />;
+  return (
+    <div className="mt-2">
+      <button className="btn-primary" disabled={a.busy} onClick={book}>
+        Đặt {card.name} · {vnd(card.amount)}
+      </button>
+      <ActionNote message={a.message} />
+    </div>
+  );
 }

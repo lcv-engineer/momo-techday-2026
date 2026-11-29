@@ -8,6 +8,8 @@ mod ledger;
 mod llm;
 mod messages;
 mod periods;
+mod proposals;
+mod purchases;
 mod schedule;
 mod votes;
 
@@ -17,9 +19,11 @@ use sqlx::{postgres::PgPoolOptions, PgPool};
 
 pub use jobs::schedule_job;
 pub use ledger::{balance, execute_transfer, NewTransfer};
-pub use llm::log_llm_call;
+pub use llm::{log_llm_call, LlmCall};
 pub use messages::{post_message, NewMessage};
 pub use periods::{new_pay_code, open_trip_period, PAID_SQL};
+pub use proposals::owner_proposal;
+pub use purchases::{purchase_plan_item, queue_purchase_check, same_payee_24h, PURCHASE_ORDER_SQL};
 pub use schedule::{collect_dates, fmt_vnd, one_off_remind_times, period_remind_times, vn_time, COLLECT_DAY};
 pub use sqlx;
 pub use votes::{eligible_voters, open_vote, settle_vote};
@@ -32,6 +36,9 @@ pub enum StoreError {
     Ledger(#[from] LedgerError),
     #[error(transparent)]
     Money(#[from] domain::money::MoneyError),
+    /// Thao tác không hợp với trạng thái hiện tại (đã mua, đã đóng...): api trả 409.
+    #[error("{0}")]
+    State(&'static str),
 }
 
 pub async fn connect(database_url: &str) -> Result<PgPool, StoreError> {

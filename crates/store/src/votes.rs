@@ -5,7 +5,7 @@ use domain::vote;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{post_message, schedule_job, NewMessage, StoreError};
+use crate::{owner_proposal, post_message, purchase_plan_item, schedule_job, NewMessage, StoreError};
 
 /// Mở biểu quyết: ghi vote, hẹn `vote_close`, gửi thẻ vào nhóm.
 #[allow(clippy::too_many_arguments)]
@@ -69,15 +69,17 @@ pub async fn settle_vote(
     vote_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<Option<&'static str>, StoreError> {
-    type VoteRow = (Uuid, Uuid, String, DateTime<Utc>, String, Option<Uuid>);
+    type VoteRow = (Uuid, Uuid, String, Option<Uuid>, DateTime<Utc>, String, Option<Uuid>, Uuid);
     let row: Option<VoteRow> = sqlx::query_as(
-        "SELECT v.fund_id, f.session_id, v.subject, v.closes_at_sim, v.status, v.proposer_id
+        "SELECT v.fund_id, f.session_id, v.subject, v.subject_id, v.closes_at_sim, v.status, v.proposer_id, f.owner_id
            FROM votes v JOIN funds f ON f.id = v.fund_id WHERE v.id = $1 FOR UPDATE OF v",
     )
     .bind(vote_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((fund_id, session_id, subject, closes_at, status, proposer)) = row else { return Ok(None) };
+    let Some((fund_id, session_id, subject, subject_id, closes_at, status, proposer, owner)) = row else {
+        return Ok(None);
+    };
     if status != "open" {
         return Ok(None);
     }
@@ -103,36 +105,21 @@ pub async fn settle_vote(
         .bind(new_status)
         .execute(&mut *conn)
         .await?;
-    // Kế hoạch chuyến đi đã chốt (hoặc hòa, chủ quỹ quyết) → chủ quỹ nhận thẻ "Lập quỹ" để bấm xác nhận.
-    if subject == "plan" && new_status != "rejected" {
-        let (owner,): (Uuid,) =
-            sqlx::query_as("SELECT owner_id FROM funds WHERE id = $1").bind(fund_id).fetch_one(&mut *conn).await?;
-        let proposal_id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO proposals (id, session_id, fund_id, user_id, intent, payload)
-             VALUES ($1,$2,$3,$4,'create_trip_fund',$5)",
-        )
-        .bind(proposal_id)
-        .bind(session_id)
-        .bind(fund_id)
-        .bind(owner)
-        .bind(serde_json::json!({ "fund_id": fund_id }))
-        .execute(&mut *conn)
-        .await?;
-        let card = serde_json::json!({ "type": "proposal", "proposal_id": proposal_id, "intent": "create_trip_fund" });
-        post_message(
-            conn,
-            NewMessage {
-                session_id,
-                fund_id,
-                to_user: Some(owner),
-                text: "Kế hoạch đã chốt. Bấm xác nhận để lập quỹ và mở kỳ góp đầu tiên.",
-                card: Some(card),
-                draft: false,
-                at_sim: now,
-            },
-        )
-        .await?;
+    let decided = Decided { session_id, fund_id, owner, subject_id, now };
+    match (subject.as_str(), new_status) {
+        // Kế hoạch đã chốt (hoặc hòa, chủ quỹ quyết) → chủ quỹ nhận thẻ "Lập quỹ" để bấm xác nhận.
+        ("plan", "passed" | "owner_decides") => {
+            let text = "Kế hoạch đã chốt. Bấm xác nhận để lập quỹ và mở kỳ góp đầu tiên.";
+            let payload = serde_json::json!({ "fund_id": fund_id });
+            owner_proposal(conn, session_id, fund_id, owner, "create_trip_fund", payload, text, now).await?;
+        }
+        ("purchase", "passed") => purchase_after_vote(conn, &decided).await?,
+        ("purchase", "owner_decides") => {
+            let payload = serde_json::json!({ "plan_item_id": subject_id });
+            let text = "Biểu quyết mua hòa phiếu. Bạn quyết: bấm xác nhận để mua.";
+            owner_proposal(conn, session_id, fund_id, owner, "purchase", payload, text, now).await?;
+        }
+        _ => {}
     }
     let card =
         serde_json::json!({ "type": "vote_result", "vote_id": vote_id, "subject": subject, "status": new_status });
@@ -142,4 +129,38 @@ pub async fn settle_vote(
     )
     .await?;
     Ok(Some(new_status))
+}
+
+struct Decided {
+    session_id: Uuid,
+    fund_id: Uuid,
+    owner: Uuid,
+    subject_id: Option<Uuid>,
+    now: DateTime<Utc>,
+}
+
+/// Vote mua thông qua → mua ngay. Quỹ không còn đủ tiền thì báo chủ quỹ, không làm hỏng việc đóng vote.
+async fn purchase_after_vote(conn: &mut PgConnection, d: &Decided) -> Result<(), StoreError> {
+    let Some(item_id) = d.subject_id else { return Ok(()) };
+    match purchase_plan_item(conn, item_id, d.owner, d.now).await {
+        Ok(_) => Ok(()),
+        Err(StoreError::Ledger(_) | StoreError::State(_)) => {
+            let text = "Biểu quyết mua đã thông qua nhưng quỹ chưa đủ tiền hoặc hạng mục không còn để mua.";
+            post_message(
+                conn,
+                NewMessage {
+                    session_id: d.session_id,
+                    fund_id: d.fund_id,
+                    to_user: Some(d.owner),
+                    text,
+                    card: None,
+                    draft: false,
+                    at_sim: d.now,
+                },
+            )
+            .await?;
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
 }

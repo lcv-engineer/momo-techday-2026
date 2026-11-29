@@ -56,7 +56,7 @@ async fn find(conn: &mut PgConnection, code: &str, lock: bool) -> ApiResult<Targ
            JOIN funds f ON f.id = pe.fund_id
            JOIN sandbox_sessions s ON s.id = f.session_id
            JOIN users u ON u.id = o.user_id
-          WHERE o.pay_code = $1 AND s.expires_at > now()
+          WHERE o.pay_code = $1 AND o.parent_id IS NULL AND s.expires_at > now()
           {}",
         if lock { "FOR UPDATE OF o" } else { "" }
     );
@@ -157,6 +157,7 @@ pub async fn submit(
     .execute(&mut *tx)
     .await?;
 
+    store::queue_purchase_check(&mut tx, t.session_id, t.fund_id, now).await?;
     let after = find(&mut tx, &code, false).await?;
     tx.commit().await?;
     Ok(Json(view(&after)))

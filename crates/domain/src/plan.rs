@@ -16,6 +16,11 @@ pub fn monthly_amount(total: i64, people: u32, months: u32) -> Option<i64> {
     Some(ceil_div(ceil_div(total, parts), 10_000) * 10_000)
 }
 
+/// Phần còn thiếu ở hạn chốt (BL §7.5): dự toán − (đang có trong quỹ + đã mua). Không âm.
+pub fn shortfall(total: i64, in_fund: i64, purchased: i64) -> i64 {
+    (total - in_fund - purchased).max(0)
+}
+
 /// Tiền một hạng mục theo đơn vị giá ở `migrations/0004_seed_dalat.sql`:
 /// chỗ ở tính theo đêm cho cả nhóm (đêm = ngày − 1, ít nhất 1); vé tính theo người cho cả chuyến.
 pub fn line_cost(kind: &str, price: i64, people: u32, days: u32) -> i64 {
@@ -59,6 +64,12 @@ mod tests {
         ];
         assert_eq!(items, [2_500_000, 3_000_000, 4_500_000, 2_500_000]);
         assert_eq!(estimate(&items, 10), 13_750_000);
+    }
+
+    #[test]
+    fn shortfall_counts_money_in_fund_and_purchases() {
+        assert_eq!(shortfall(13_750_000, 8_000_000, 3_000_000), 2_750_000);
+        assert_eq!(shortfall(13_750_000, 11_000_000, 3_000_000), 0);
     }
 
     #[test]

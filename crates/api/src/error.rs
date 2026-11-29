@@ -48,6 +48,7 @@ impl IntoResponse for ApiError {
             ApiError::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             ApiError::Store(store::StoreError::Ledger(_)) => StatusCode::UNPROCESSABLE_ENTITY,
             ApiError::Store(store::StoreError::Money(_)) => StatusCode::BAD_REQUEST,
+            ApiError::Store(store::StoreError::State(_)) => StatusCode::CONFLICT,
             ApiError::Store(_) | ApiError::Db(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         let msg = if status == StatusCode::INTERNAL_SERVER_ERROR {

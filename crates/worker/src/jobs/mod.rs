@@ -1,7 +1,9 @@
 //! Các việc theo lịch (TS §7). Mỗi loại việc một file; `run` chọn theo `jobs.kind`.
 
 mod cash;
+mod lock;
 mod period;
+mod purchase;
 mod remind;
 
 use anyhow::Context;
@@ -30,6 +32,8 @@ pub async fn run(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Next> {
         "remind" => remind::run(conn, job).await,
         "cash_reminder" => cash::run(conn, job).await,
         "period_open" => period::run(conn, job).await,
+        "purchase_ready" => purchase::run(conn, job).await,
+        "lock_check" => lock::run(conn, job).await,
         "vote_close" => {
             let vote_id = uuid_field(&job.payload, "vote_id")?;
             store::settle_vote(conn, vote_id, job.now).await?;

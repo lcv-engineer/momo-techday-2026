@@ -49,7 +49,11 @@ export function PlanView({ plan, fund, sandbox, as }: { plan: TripPlan; fund: Fu
             <tr key={i.name} className="border-t border-neutral-100">
               <td className="py-1">
                 {i.name}
-                {i.bookable && <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800">đặt được trong ví</span>}
+                {i.status === "purchased" ? (
+                  <span className="ml-1 rounded bg-emerald-100 px-1 text-[10px] text-emerald-800">đã mua</span>
+                ) : (
+                  i.bookable && <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800">đặt được trong ví</span>
+                )}
               </td>
               <td className="py-1 text-right">{vnd(i.est_amount)}</td>
             </tr>

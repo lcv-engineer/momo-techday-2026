@@ -196,6 +196,7 @@ async fn execute_create_fund(conn: &mut PgConnection, ctx: &Ctx, p: CreateFund) 
             title: &p.title,
             occasion: p.occasion.as_str(),
             split_mode: "equal",
+            transparent: false,
             status: "collecting",
             deadline_sim: p.deadline_sim,
             honoree_id: p.honoree_id,
@@ -267,6 +268,19 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
             execute_create_fund(&mut tx, &ctx, p).await?
         }
         "create_trip_fund" => crate::routes::trips::execute_create_trip_fund(&mut tx, &ctx, &payload).await?,
+        "purchase" => {
+            let item: Uuid = payload
+                .get("plan_item_id")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse().ok())
+                .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
+            store::purchase_plan_item(&mut tx, item, ctx.user.0, ctx.session.now()).await?;
+            store::sqlx::query_as::<_, (Uuid,)>("SELECT fund_id FROM plan_items WHERE id = $1")
+                .bind(item)
+                .fetch_one(&mut *tx)
+                .await?
+                .0
+        }
         _ => return Err(ApiError::Unprocessable(format!("intent chưa hỗ trợ: {intent}"))),
     };
     store::sqlx::query("UPDATE proposals SET status = 'confirmed', fund_id = $2 WHERE id = $1")
