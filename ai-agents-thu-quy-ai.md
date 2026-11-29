@@ -53,7 +53,7 @@ flowchart TB
     RP["Reporter · report.narrate, wrapped.caption<br/>chỉ viết quanh số code tính<br/>báo cáo tháng chạy theo lô"]
   end
   O --> AG
-  BR["Bedrock · Claude Opus 5.5<br/>structured output<br/>timeout theo từng route"]
+  BR["Anthropic API · Claude Opus 5.5<br/>structured output<br/>timeout theo từng route"]
   AG <--> BR
   EV["Bộ thử từng agent<br/>ngưỡng đạt riêng<br/>ca cài lệnh phải đạt 100%"] -.-> BR
   AG --> G["Guard (code)<br/>đúng khuôn · số tiền, ngày phải có trong đầu vào · bill phải cộng khớp<br/>quyền xem · nội dung chuyển khoản, bill, tin nhắn chỉ là dữ liệu"]
@@ -250,7 +250,7 @@ Theo cách phân loại trong tài liệu Claude API, việc gồm nhiều bư�
 
 | Mục | Giá trị |
 |---|---|
-| Model | Claude, gọi qua **Amazon Bedrock** để dùng credit AWS (TS §13). Tên model đặt bằng `LLM_MODEL`; mặc định trong code là `claude-opus-5-5` **[Có sẵn]**; với Bedrock thì đặt inference profile ID |
+| Model | Claude, gọi thẳng **Anthropic API** (`LLM_PROVIDER=anthropic`); tài khoản AWS chưa gọi được Claude trên Bedrock (kiểm 29/11, TS §13). Tên model đặt bằng `LLM_MODEL`; mặc định trong code là `claude-opus-5-5` **[Có sẵn]** |
 | Effort | Client hiện hỗ trợ `low` và `medium` **[Có sẵn]**. Đề xuất: `low` cho Router, Treasurer, Messenger, Reporter; `medium` cho Planner, Bill **[Đề xuất]** |
 | Giới hạn | Tối đa 200 lần gọi AI mỗi sandbox mỗi giờ; quá thì dùng câu mẫu **[Spec]** |
 | Đo chi phí | `llm_calls` có cột `input_tokens`, `output_tokens` (migration `0002` trên nhánh `feat/fund-core`). Ghi số token là việc của ngày 30/11 **[Spec]** |
@@ -303,8 +303,8 @@ Bộ thử nằm ở `crates/ai/tests/fixtures/` và chạy bằng tay với Cla
 | # | Việc | Ảnh hưởng |
 |---|---|---|
 | 1 | Client AI chưa gửi được ảnh | Bill agent (`receipt.extract`) |
-| 2 | Chưa gửi thử request Bedrock thật; chưa biết Bedrock có nhận `output_config.format` không (TODO trong `crates/ai/src/client.rs`) | Mọi agent khi chạy qua Bedrock |
-| 3 | Credit AWS có trả được tiền Claude trên Bedrock không | Chi phí |
+| 2 | Bedrock: tài khoản chưa gọi được Claude (model bị chặn, hạn mức token/ngày gần 0; kiểm 29/11, TS §13). Chỉ quay lại khi admin của Organization mở quyền | Chi phí: Claude trả ngoài credit AWS |
+| 3 | Lambda đọc bill gọi Claude bằng key nào | Bill agent (`receipt.extract`) |
 | 4 | Cách gom 12 route thành 6 agent, mức effort từng agent, ngưỡng tin cậy của Treasurer | Thiết kế trong file này là đề xuất, team chưa chốt |
 | 5 | Ngày 28/11 tạo quỹ bằng route tạm hay làm luôn Router | Lịch code |
 
@@ -323,7 +323,7 @@ Thiết kế ở trên đã qua hai vòng phản biện. Mọi mục dưới đ�
 | 3 | Router chỉ thấy một câu, không hiểu hội thoại nhiều lượt | Lưu **ý định đang chờ** (intent, các trường đã có, `missing[]`) và đưa vào Router ở lượt sau |
 | 4 | Guard "số phải có trong đầu vào" quá gắt | Chỉ chặn **số tiền** (có đ/k/tr, hoặc từ 1.000 trở lên) và **ngày tháng** bị bịa; có test cả hai chiều |
 | 5 | Có cần AI thứ hai kiểm AI thứ nhất không | **Không.** Kiểm bill bằng phép cộng trong code: Σ món + VAT + phí − giảm giá = tổng |
-| 6 | Bedrock chưa thử | Gửi thử ngay khi tài khoản AWS được xác minh; không chạy được thì demo dùng Anthropic API |
+| 6 | Bedrock chưa thử | Gửi thử ngay khi tài khoản AWS được xác minh; không chạy được thì demo dùng Anthropic API. **29/11:** đã thử, không gọi được, chuyển sang Anthropic API (TS §13) |
 | 7 | Dữ liệu bill bóc sẵn trông như "demo giả" | Giao diện hiện nhãn **"dữ liệu dự phòng"** mỗi khi dùng |
 | 8 | Agent đoán người kẹt tiền muốn được giúp | **Nút bấm làm trước**; AI chỉ được gợi ý hiện các nút, không bao giờ tự nhắc tới vay |
 | 9 | `trip.plan` chậm tới 10 giây | Thẻ hiện "đang lên kế hoạch…"; timeout cho bản demo team chốt |

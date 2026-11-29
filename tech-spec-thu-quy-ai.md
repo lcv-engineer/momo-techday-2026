@@ -398,15 +398,18 @@ Khối lượng code là rủi ro lớn nhất của lịch, nhất là ngày 01
 Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy scale được. Ngân sách: $100 credit AWS.
 
 **Chỗ chạy**
-- **Prod:** AWS, vùng `ap-southeast-1` (`.env.example`).
+- **Prod:** AWS, vùng `ap-southeast-2` (Sydney, `.env.example`). Tài khoản nằm trong một AWS Organization; SCP chỉ cho dùng vùng này (kiểm 29/11: ở `ap-southeast-1` bị chặn EC2, RDS, DynamoDB, S3, Lambda, Secrets Manager; ở `us-east-1`, `us-west-2`, `ap-northeast-1` bị chặn EC2 và DynamoDB (chỉ thử hai dịch vụ này); ở `ap-southeast-2` được tạo/xóa DynamoDB, S3, Secrets Manager, EC2 dry-run, xem RDS và Lambda. Chưa thử tạo RDS, chạy EC2 thật, tạo Lambda). Service Quotas cũng bị SCP chặn.
   - **Một máy EC2** chạy Docker Compose giống hệt lúc chạy local: `api`, `worker`, `cloudflared`. `cloudflared` mở `api` ra ngoài qua Cloudflare Tunnel, nên security group không mở cổng vào nào.
   - Không dùng ALB, không dùng NAT gateway; máy có 1 địa chỉ public IPv4 để gọi ra ngoài.
   - Postgres trên RDS `db.t4g.micro`, một AZ, không mở ra internet. **Tiền chỉ nằm ở đây.**
   - Chỉ có một máy, máy chết thì app dừng. Chấp nhận được vì hệ thống chỉ chạy khoảng 1 tháng. Đường scale (chạy thêm bản `api`) trình bày trên slide.
 - **Staging:** chạy local bằng Docker Compose, mở ra ngoài qua Cloudflare Tunnel. Không tốn credit.
-- **Claude:** gọi qua Bedrock (`LLM_PROVIDER=bedrock`, `LLM_MODEL=global.anthropic.claude-opus-5-5`) để trả bằng credit.
-  - **Chưa kiểm** credit có trả được tiền model Anthropic trên Bedrock hay không: xem điều khoản credit trong Billing console trước khi bật.
-  - Chưa gửi được request thật: tài khoản AWS đang được AWS xác minh (28/11). Còn TODO trong `crates/ai/src/client.rs`.
+- **Claude:** gọi thẳng Anthropic API (`LLM_PROVIDER=anthropic`, `LLM_MODEL=claude-opus-5-5`, `ANTHROPIC_API_KEY`). Không dùng Bedrock vì sát hạn (quyết định 29/11).
+  - Kết quả thử Bedrock ngày 29/11 (`aws bedrock-runtime converse`, đã nộp form use case Anthropic ở Sydney):
+    - Opus 5.5, Sonnet 5.5: `AccessDeniedException` "not available for this account", ở cả `ap-southeast-1` và `ap-southeast-2`. Haiku 5.5, Opus 4.8 (chỉ thử ở Sydney): cùng lỗi.
+    - Sonnet 4.6: `ThrottlingException` "Too many tokens per day" ngay lần gọi đầu (hạn mức token/ngày gần như 0).
+    - Haiku 4.5 (Sydney): vẫn báo chưa nộp use case sau khi nộp form.
+  - Muốn quay lại Bedrock: nhờ admin của Organization mở model và tăng hạn mức token/ngày, rồi đặt `LLM_PROVIDER=bedrock`, `LLM_MODEL=global.anthropic.claude-opus-5-5`, `AWS_REGION=ap-southeast-2`. Không phải sửa code. Credit có trả được tiền Claude trên Bedrock không: **chưa kiểm**.
 
 **Dịch vụ AWS khác** **[Đề xuất, đã chọn 28/11]**:
 
@@ -418,10 +421,11 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 
 - **Lambda viết bằng Rust**, dùng lại crate `ai` (cùng prompt, cùng schema, cùng câu mẫu). Client `ai` phải thêm phần gửi ảnh trước.
 - **Khi Lambda lỗi hoặc chậm:** giữ nguyên câu mẫu cũ của `receipt.extract` (dữ liệu bóc sẵn của bill demo, hoặc người dùng nhập tay), giao diện hiện nhãn "dữ liệu dự phòng".
+- **Lambda gọi Claude thế nào khi không dùng Bedrock:** chưa chốt (cần `ANTHROPIC_API_KEY` trong Lambda).
 - **Local:** không đặt `RATE_LIMIT_TABLE` thì không đếm tần suất (chỉ local). Không đặt `RECEIPTS_BUCKET` thì ảnh lưu `bytea` như `0002`, và `api` gọi `receipt.extract` trực tiếp.
-- **Quyền:** EC2 dùng **instance profile** (IAM role gắn vào máy): `bedrock:InvokeModel`; `dynamodb:UpdateItem`/`GetItem` trên bảng; `s3:PutObject`/`GetObject` trên bucket; `lambda:InvokeFunction` trên hàm; đọc Secrets Manager. Lambda có role riêng: `s3:GetObject`, `bedrock:InvokeModel`, `dynamodb:PutItem`.
+- **Quyền:** EC2 dùng **instance profile** (IAM role gắn vào máy): `bedrock:InvokeModel` (chỉ khi quay lại Bedrock); `dynamodb:UpdateItem`/`GetItem` trên bảng; `s3:PutObject`/`GetObject` trên bucket; `lambda:InvokeFunction` trên hàm; đọc Secrets Manager. Lambda có role riêng: `s3:GetObject`, `bedrock:InvokeModel`, `dynamodb:PutItem`.
 
-**Ước tính chi phí prod mỗi tháng** (suy ra, chưa đo, **chưa tra giá Singapore** cho EC2, DynamoDB, Lambda, S3):
+**Ước tính chi phí prod mỗi tháng** (suy ra, chưa đo; các số dưới tính theo Singapore, **chưa tra giá Sydney**):
 
 | Mục | Ước tính | Ghi chú |
 |---|---|---|
@@ -429,7 +433,7 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 | EC2 loại nhỏ (ví dụ `t4g.small`) | Chưa tra | Thay 2 task Fargate (trước ước tính ~$15) |
 | 1 địa chỉ public IPv4 | ~$3,6 | $0,005/giờ (bài Re:Post trích bảng giá AWS) |
 | DynamoDB on-demand, Lambda, S3 | Chưa tra; lượng dùng của demo rất nhỏ | |
-| Bedrock (Claude) | Theo lượt dùng | Chưa ước tính |
+| Claude (Anthropic API, trả ngoài credit AWS) | Theo lượt dùng | Chưa ước tính |
 
 Đặt cảnh báo ngân sách AWS ở mức $50 và $80.
 
@@ -455,7 +459,7 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 | Workers + static assets | Host web Next.js qua OpenNext | Chưa kiểm OpenNext có chạy với Next.js 15.5.4 không | 100.000 request/ngày; request tới file tĩnh miễn phí |
 | Zero Trust Access | Khóa bảng giả lập (tua giờ, chuyển khoản giả) | Chỉ cấu hình | Tối đa 50 người dùng |
 
-**AI Gateway:** tạm không dùng. Claude đi qua Bedrock, gọi bằng AWS SDK có ký SigV4, và chưa kiểm cách đưa đường gọi này qua gateway. Chi phí LLM mỗi quỹ tính từ hai cột `input_tokens`, `output_tokens` của `llm_calls` (§4).
+**AI Gateway:** tạm không dùng. Với Anthropic API thì đi qua gateway được, nhưng `AnthropicHttp` đang gán cứng `base_url` = `https://api.anthropic.com` (`crates/ai/src/client.rs`), phải thêm biến env mới đổi được. Chi phí LLM mỗi quỹ tính từ hai cột `input_tokens`, `output_tokens` của `llm_calls` (§4).
 
 **Chứng minh scale cho giám khảo** (làm một slide, không xây bản scale):
 - **Kiến trúc đích:** `design-thu-quy-ai.md` mục A7, A8.
@@ -473,10 +477,10 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 | Biến / thông tin | Lấy ở đâu | Bí mật? | Code đọc chưa |
 |---|---|---|---|
 | `DATABASE_URL` | Local: `docker-compose.yml`. Prod: endpoint RDS + user/mật khẩu | Có (prod) | Có |
-| `LLM_PROVIDER` = `bedrock` (dự phòng `anthropic`) | Tự đặt | Không | Có |
-| `LLM_MODEL` | Inference profile ID của Bedrock (`aws bedrock list-inference-profiles`), không phải `claude-opus-5-5` | Không | Có |
-| `AWS_REGION` = `ap-southeast-1` | Tự đặt | Không | AWS SDK đọc |
-| `ANTHROPIC_API_KEY` | console.anthropic.com, chỉ khi quay về Anthropic API | Có | Có |
+| `LLM_PROVIDER` = `anthropic` | Tự đặt | Không | Có |
+| `LLM_MODEL` = `claude-opus-5-5` | Tự đặt. Nếu quay lại Bedrock: inference profile ID (`aws bedrock list-inference-profiles`) | Không | Có |
+| `AWS_REGION` = `ap-southeast-2` | Tự đặt (vùng duy nhất SCP cho dùng) | Không | AWS SDK đọc |
+| `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys | Có | Có |
 | `NEXT_PUBLIC_API_URL` | Hostname của Cloudflare Tunnel cho `api` | Không (lộ ra trình duyệt) | Có |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare → Turnstile → widget cho hostname web | Không | Chưa |
 | `TURNSTILE_SECRET` | Cùng widget | Có, chỉ ở server | Chưa |

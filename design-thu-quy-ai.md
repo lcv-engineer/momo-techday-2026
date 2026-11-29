@@ -121,14 +121,15 @@ POST /proposals/:id/confirm
 
 - Chạy khoảng 1 tháng, ngân sách $100 credit AWS, nhưng phải cho giám khảo thấy scale được (TS §13).
 - Prod: một máy EC2 chạy Docker Compose (`api`, `worker`, `cloudflared`); Postgres trên RDS, chỉ RDS giữ tiền. Không dùng ALB, không dùng NAT gateway. Staging chạy local.
-- DynamoDB đếm tần suất cho `/pay` và hạn mức AI (có TTL). S3 giữ ảnh hóa đơn. Lambda đọc bill bất đồng bộ: đọc ảnh từ S3, gọi Bedrock, ghi kết quả vào DynamoDB để `worker` chép về Postgres (TS §13).
-- Claude gọi qua Bedrock để trả bằng credit (B1). Credit có trả được tiền model Anthropic hay không: **chưa kiểm**.
+- DynamoDB đếm tần suất cho `/pay` và hạn mức AI (có TTL). S3 giữ ảnh hóa đơn. Lambda đọc bill bất đồng bộ: đọc ảnh từ S3, gọi Claude, ghi kết quả vào DynamoDB để `worker` chép về Postgres (TS §13).
+- AWS vùng `ap-southeast-2` (Sydney): SCP của Organization chỉ cho dùng vùng này (kiểm 29/11, TS §13).
+- Claude gọi thẳng Anthropic API (B1), không qua Bedrock: tài khoản AWS chưa gọi được Claude trên Bedrock (kiểm 29/11, TS §13).
 - Cloudflare đứng phía trước, chỉ dùng gói free:
   - Tunnel: mở `api` prod thay cho ALB, mở staging local, cho điện thoại thật mở `/pay` (B10, B13).
   - Turnstile: chống spam `/pay`, `/shop` (B10).
   - Workers: host web (B11).
   - Zero Trust Access: khóa bảng giả lập (B13).
-  - AI Gateway: tạm không dùng, vì chưa kiểm cách đưa đường gọi Bedrock qua gateway.
+  - AI Gateway: tạm không dùng; muốn dùng thì `AnthropicHttp` phải đọc `base_url` từ env (TS §13).
 
 **Lịch hẹn: giữ bảng `jobs`.** Hệ thống chỉ cần chạy khoảng 1 tháng, và bảng `jobs` là thứ duy nhất chạy được với đồng hồ ảo của demo, nên bản chạy không dùng workflow engine. Bảng dưới là đường scale trình bày với giám khảo: đổi bản cài đặt của trait `Scheduler`, không đổi logic. Giá tra ngày 28/11/2026.
 
@@ -159,7 +160,7 @@ flowchart TB
     AGENT["Agent<br/>lưu câu → intent → proposal<br/>confirm 1 lần, lần 2 → 409"]
     GW["AI gateway<br/>call_structured · timeout · câu mẫu"]
   end
-  CLAUDE["Claude qua Bedrock<br/>chỉ trả JSON"]
+  CLAUDE["Claude qua Anthropic API<br/>chỉ trả JSON"]
   subgraph DATA["DỮ LIỆU + EVAL · B12"]
     SEED["Seed Đà Lạt → dự toán 13.750.000đ"]
     BILL["Bill demo · ảnh + JSON bóc sẵn"]
@@ -195,7 +196,7 @@ flowchart TB
 
 Sáu vai agent (Router, Planner, Treasurer, Bill, Messenger, Reporter) nằm trong khối Agent + AI gateway ở trên; sơ đồ riêng ở [ai-agents-thu-quy-ai.md §3](ai-agents-thu-quy-ai.md).
 
-**Sơ đồ triển khai prod (AWS `ap-southeast-1` + Cloudflare free)** (theo TS §13):
+**Sơ đồ triển khai prod (AWS `ap-southeast-2` + Cloudflare free + Anthropic API)** (theo TS §13):
 
 ```mermaid
 flowchart LR
@@ -206,14 +207,14 @@ flowchart LR
     ACC["Access<br/>khóa bảng giả lập"]
     TUN["Tunnel"]
   end
-  subgraph AWS["AWS ap-southeast-1"]
+  CL["Anthropic API<br/>Claude Opus 5.5"]
+  subgraph AWS["AWS ap-southeast-2"]
     subgraph EC2["EC2 · Docker Compose · không mở cổng vào"]
       API["api (Axum)<br/>orchestrator · 6 vai agent · Guard"]
       WRK["worker<br/>job theo lịch · SKIP LOCKED"]
       CFD["cloudflared"]
     end
     RDS[("RDS Postgres<br/>db.t4g.micro · tiền chỉ ở đây<br/>sao lưu 7 ngày")]
-    BR["Bedrock<br/>Claude Opus 5.5"]
     DDB["DynamoDB<br/>đếm tần suất · hạn mức AI<br/>kết quả đọc bill (TTL)"]
     S3["S3<br/>ảnh hóa đơn"]
     LBD["Lambda (Rust)<br/>đọc bill bất đồng bộ"]
@@ -228,12 +229,12 @@ flowchart LR
   TUN --> CFD --> API
   API --> RDS
   WRK --> RDS
-  API --> BR
+  API --> CL
   API --> DDB
   API -->|PutObject| S3
   API -->|Invoke Event| LBD
   LBD --> S3
-  LBD --> BR
+  LBD -.->|chưa chốt| CL
   LBD --> DDB
   WRK -->|chép kết quả bill| DDB
   API -.->|DATABASE_URL| SM
@@ -242,21 +243,21 @@ flowchart LR
 - EC2 và Lambda dùng IAM role, không có key dài hạn. RDS không mở ra internet.
 - Một máy EC2: máy chết thì app dừng, chấp nhận vì chạy khoảng 1 tháng. Đường scale ở A7.
 - Staging: cùng Docker Compose chạy local, mở ra ngoài bằng Tunnel.
-- **Chưa kiểm:** credit AWS có trả được tiền Claude trên Bedrock không; OpenNext có chạy với Next.js 15.5.4 không. Lambda nằm trong thứ tự cắt (TS §10): cắt thì `api` gọi `receipt.extract` trực tiếp, ảnh lưu `bytea`.
+- **Chưa chốt:** Lambda gọi Claude bằng key nào (cần `ANTHROPIC_API_KEY`). **Chưa kiểm:** OpenNext có chạy với Next.js 15.5.4 không. Lambda nằm trong thứ tự cắt (TS §10): cắt thì `api` gọi `receipt.extract` trực tiếp, ảnh lưu `bytea`.
 
 **Tech stack** (phiên bản đọc từ `Cargo.toml` và `web/package.json` ngày 28/11):
 
 | Tầng | Công nghệ |
 |---|---|
 | Backend | Rust · Axum 0.8 · Tokio · SQLx 0.8 · tower-http 0.6 |
-| AI | Claude qua Bedrock (`aws-sdk-bedrockruntime`) · schemars 1 · reqwest 0.12 (dự phòng: Anthropic API) |
-| Model | Theo `LLM_MODEL` (inference profile ID của Bedrock) · effort low / medium |
+| AI | Claude qua Anthropic API (reqwest 0.12) · schemars 1 · Bedrock (`aws-sdk-bedrockruntime`) còn trong code nhưng chưa dùng được |
+| Model | Theo `LLM_MODEL` (`claude-opus-5-5`) · effort low / medium |
 | Dữ liệu | PostgreSQL 16 · migration bằng SQLx |
 | Frontend | Next.js 15.5.4 · React 19.1 · TypeScript 5 · Tailwind 4 |
 | Test | `cargo test` · proptest · clippy · `scripts/smoke.sh` (curl + jq) |
 | Hạ tầng | Docker distroless · Docker Compose · GitHub Actions |
 | Deploy | Prod: AWS EC2 (Docker Compose) + RDS ($100 credit) · staging: local · web: Cloudflare Workers |
-| AWS khác | Bedrock (Claude) · DynamoDB (đếm tần suất, TTL) · S3 (ảnh hóa đơn) · Lambda viết bằng Rust, dùng lại crate `ai` (đọc bill bất đồng bộ) · Secrets Manager · IAM role cho EC2 và Lambda |
+| AWS khác | DynamoDB (đếm tần suất, TTL) · S3 (ảnh hóa đơn) · Lambda viết bằng Rust, dùng lại crate `ai` (đọc bill bất đồng bộ) · Secrets Manager · IAM role cho EC2 và Lambda |
 | Cloudflare | Tunnel (thay ALB) · Turnstile · Workers · Access (gói free) |
 
 **Giao tiếp giữa các khối:**
@@ -268,8 +269,8 @@ flowchart LR
 | Điện thoại thật → `/pay`, `/shop` | HTTP qua Cloudflare; Tunnel khi demo local | Turnstile + 30 request/phút; mã ≥ 16 ký tự |
 | api ↔ Postgres | SQLx, transaction | `confirm` khóa dòng bằng `FOR UPDATE` |
 | worker ↔ Postgres | SQLx, `SKIP LOCKED` | api và worker không gọi nhau |
-| api → Claude | Bedrock InvokeModel (AWS SDK, ký SigV4) | Trả bằng credit; chưa gửi thử request thật |
-| api → Anthropic API | HTTPS `POST /v1/messages` | Dự phòng: `LLM_PROVIDER=anthropic` |
+| api → Claude | Anthropic API, HTTPS `POST /v1/messages` | `LLM_PROVIDER=anthropic`; trả ngoài credit AWS |
+| api → Bedrock | InvokeModel (AWS SDK, ký SigV4) | Chưa dùng: tài khoản chưa gọi được Claude (TS §13) |
 | Hệ thống con ↔ hệ thống con | Gọi hàm Rust trong cùng binary | Mỗi bảng chỉ một chủ ghi |
 
 **Claude trong sản phẩm:**
