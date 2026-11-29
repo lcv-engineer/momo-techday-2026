@@ -33,7 +33,9 @@ pub(crate) fn schema_of<T: JsonSchema>() -> Value {
 fn sanitize(v: &mut Value) {
     match v {
         Value::Object(obj) => {
-            for k in ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength"] {
+            for k in
+                ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength"]
+            {
                 obj.remove(k);
             }
             // `format` chỉ hợp lệ cho chuỗi (date, uuid…); schemars gắn `uint32`, `double`… cho số.
