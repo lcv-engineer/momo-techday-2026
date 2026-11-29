@@ -39,22 +39,30 @@ Vì vậy, AI có hiểu sai thì chỉ sinh ra một thẻ đề xuất sai. Ng
 
 ```mermaid
 flowchart TB
-  U["Tin nhắn người dùng"] --> O
-  E["Sự kiện: job đến hạn, tiền vào, ảnh bill"] --> O
-  O["Orchestrator (code)<br/>chọn agent · nạp dữ liệu · áp quyền"]
-  subgraph AG["6 agent: mỗi agent = 1 lần gọi Claude, không có quyền ghi"]
-    R["Router<br/>hiểu ý định"]
-    P["Planner<br/>kế hoạch, điểm đến"]
-    T["Treasurer<br/>khớp tiền, người kẹt"]
-    B["Bill<br/>đọc bill, ngoại lệ"]
-    M["Messenger<br/>nhắc theo dịp"]
-    RP["Reporter<br/>báo cáo, Wrapped"]
+  U["Tin nhắn người dùng<br/>“Nhóm 5 người đi Đà Lạt…”"] --> O
+  E["Sự kiện hệ thống<br/>job đến hạn · tiền vào · ảnh bill"] --> O
+  O["Orchestrator (code)<br/>lưu câu trước khi gọi AI · chọn agent · nạp dữ liệu theo quyền<br/>nhớ ý định đang chờ cho hội thoại nhiều lượt"]
+  DB[("Postgres<br/>bộ nhớ chung<br/>ý định đang chờ")]
+  O <--> DB
+  subgraph AG["6 agent: mỗi agent một việc hẹp, gọi Claude 1 lần, trả JSON đúng khuôn, không có quyền ghi"]
+    R["Router · intent.route (4s)<br/>7 ý định cố định<br/>hỏi lại tối đa 2 lần · không đưa số tiền"]
+    P["Planner · trip.plan, plan.edit, trip.suggest<br/>chọn hạng mục, không ghi giá<br/>code tra giá seed"]
+    T["Treasurer · reconcile.match, hardship.reply<br/>chỉ gọi khi code không khớp mã<br/>không chắc → hộp “chưa rõ”"]
+    B["Bill · receipt.extract, bill.exception<br/>đọc ảnh qua Lambda · chỉ đề xuất<br/>mơ hồ → hỏi lại trong nhóm"]
+    M["Messenger · remind.compose, gift.suggest<br/>không nêu tên người chưa đóng<br/>dịp tang: chờ chủ quỹ duyệt"]
+    RP["Reporter · report.narrate, wrapped.caption<br/>chỉ viết quanh số code tính<br/>báo cáo tháng chạy theo lô"]
   end
   O --> AG
-  AG --> G["Guard (code)<br/>schema · số phải có trong đầu vào · quyền · riêng tư"]
-  G --> PR["Proposal → người bấm xác nhận → code thực thi"]
-  G --> MS["Tin nhắn, gợi ý → gửi ngay<br/>(dịp tang: chờ chủ quỹ duyệt)"]
+  BR["Bedrock · Claude Opus 5.5<br/>structured output<br/>timeout theo từng route"]
+  AG <--> BR
+  EV["Bộ thử từng agent<br/>ngưỡng đạt riêng<br/>ca cài lệnh phải đạt 100%"] -.-> BR
+  AG --> G["Guard (code)<br/>đúng khuôn · số tiền, ngày phải có trong đầu vào · bill phải cộng khớp<br/>quyền xem · nội dung chuyển khoản, bill, tin nhắn chỉ là dữ liệu"]
+  G -.->|"AI lỗi"| F["Câu mẫu dự phòng<br/>lỗi · refusal · quá giờ · sai khuôn"]
+  G --> PR["Proposal<br/>đổi tiền → người bấm xác nhận<br/>→ code thực thi đúng 1 lần"]
+  G --> MS["Tin nhắn, gợi ý<br/>không đổi tiền → gửi ngay<br/>dịp tang: chờ chủ quỹ duyệt"]
 ```
+
+Nét đứt: khi AI lỗi (câu mẫu dự phòng) và bộ thử chạy offline, không nằm trên đường chạy thật. Cùng nội dung với bảng vẽ Multi-agent.
 
 Đọc từ trên xuống:
 1. Có việc cần làm: người dùng nhắn, hoặc hệ thống có sự kiện.
