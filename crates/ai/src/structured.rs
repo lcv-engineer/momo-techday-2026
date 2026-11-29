@@ -56,36 +56,6 @@ fn sanitize(v: &mut Value) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(JsonSchema)]
-    #[allow(dead_code)]
-    struct Sample {
-        people: u32,
-        budget: Option<u64>,
-        note: String,
-        items: Vec<Inner>,
-    }
-
-    #[derive(JsonSchema)]
-    #[allow(dead_code)]
-    struct Inner {
-        qty: u8,
-    }
-
-    #[test]
-    fn schema_has_no_unsupported_keywords() {
-        let s = schema_of::<Sample>().to_string();
-        for bad in ["\"minimum\"", "\"maximum\"", "\"uint32\"", "\"uint64\"", "\"uint8\""] {
-            assert!(!s.contains(bad), "{bad} còn trong schema: {s}");
-        }
-        let v = schema_of::<Sample>();
-        assert_eq!(v["additionalProperties"], Value::Bool(false));
-    }
-}
-
 /// Gọi LLM với structured output; lỗi, timeout hay JSON sai schema đều trả về `fallback`.
 pub async fn call_structured<T>(
     client: &dyn LlmClient,
@@ -117,5 +87,35 @@ where
             tracing::warn!(error = %e, model = client.model(), "LLM route fell back to template");
             Outcome { value: fallback(), fallback_used: true, latency_ms, error: Some(e.to_string()), usage }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Sample {
+        people: u32,
+        budget: Option<u64>,
+        note: String,
+        items: Vec<Inner>,
+    }
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Inner {
+        qty: u8,
+    }
+
+    #[test]
+    fn schema_has_no_unsupported_keywords() {
+        let s = schema_of::<Sample>().to_string();
+        for bad in ["\"minimum\"", "\"maximum\"", "\"uint32\"", "\"uint64\"", "\"uint8\""] {
+            assert!(!s.contains(bad), "{bad} còn trong schema: {s}");
+        }
+        let v = schema_of::<Sample>();
+        assert_eq!(v["additionalProperties"], Value::Bool(false));
     }
 }
