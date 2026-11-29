@@ -2,7 +2,7 @@
 # Deploy prod (TS §13): chạy trên EC2, trong thư mục repo. Lấy code mới nhất, đọc bí mật từ Secrets Manager
 # (quyền qua instance profile), build và chạy api, worker, web; mở ra ngoài bằng Cloudflare Quick Tunnel.
 # Postgres là RDS nên không chạy service db. Cách dựng hạ tầng một lần: README, mục "Deploy prod".
-# Dừng: docker compose -p thuquy-prod -f docker-compose.yml -f docker-compose.prod.yml --profile staging down
+# Dừng (DATABASE_URL chỉ để compose đọc được file, không dùng): DATABASE_URL=x docker compose -p thuquy-prod -f docker-compose.yml -f docker-compose.prod.yml --profile staging down
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export AWS_REGION="${AWS_REGION:-ap-southeast-2}"
