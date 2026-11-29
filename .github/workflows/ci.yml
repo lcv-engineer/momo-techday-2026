@@ -41,9 +41,11 @@ jobs:
         if: success() || failure()
       - name: Smoke test API against Postgres
         run: |
-          cargo build --bin api
+          cargo build --bin api --bin worker
           ./target/debug/api &
           for i in $(seq 1 30); do curl -sf localhost:8080/healthz && break; sleep 1; done
+          # Bước nhắc góp trong smoke cần worker; bật sau api để migration đã chạy xong.
+          ./target/debug/worker &
           bash ./scripts/smoke.sh http://localhost:8080
 
   web:
