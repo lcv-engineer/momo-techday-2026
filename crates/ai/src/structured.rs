@@ -24,7 +24,66 @@ pub(crate) fn schema_of<T: JsonSchema>() -> Value {
         obj.remove("$schema");
         obj.remove("title");
     }
+    sanitize(&mut v);
     v
+}
+
+/// Structured output không nhận ràng buộc số/chuỗi (vd. `minimum` schemars sinh cho số không âm) và
+/// đòi `additionalProperties: false` ở mọi object. Bỏ ràng buộc ở đây; serde vẫn kiểm kiểu khi parse.
+fn sanitize(v: &mut Value) {
+    match v {
+        Value::Object(obj) => {
+            for k in ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength"] {
+                obj.remove(k);
+            }
+            // `format` chỉ hợp lệ cho chuỗi (date, uuid…); schemars gắn `uint32`, `double`… cho số.
+            let numeric = |t: &Value| matches!(t.as_str(), Some("integer" | "number"));
+            let is_number = match obj.get("type") {
+                Some(Value::Array(ts)) => ts.iter().any(numeric), // Option<u64> → ["integer", "null"]
+                Some(t) => numeric(t),
+                None => false,
+            };
+            if is_number {
+                obj.remove("format");
+            }
+            if obj.contains_key("properties") {
+                obj.insert("additionalProperties".into(), Value::Bool(false));
+            }
+            obj.values_mut().for_each(sanitize);
+        }
+        Value::Array(items) => items.iter_mut().for_each(sanitize),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Sample {
+        people: u32,
+        budget: Option<u64>,
+        note: String,
+        items: Vec<Inner>,
+    }
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Inner {
+        qty: u8,
+    }
+
+    #[test]
+    fn schema_has_no_unsupported_keywords() {
+        let s = schema_of::<Sample>().to_string();
+        for bad in ["\"minimum\"", "\"maximum\"", "\"uint32\"", "\"uint64\"", "\"uint8\""] {
+            assert!(!s.contains(bad), "{bad} còn trong schema: {s}");
+        }
+        let v = schema_of::<Sample>();
+        assert_eq!(v["additionalProperties"], Value::Bool(false));
+    }
 }
 
 /// Gọi LLM với structured output; lỗi, timeout hay JSON sai schema đều trả về `fallback`.

@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::{call_structured, Effort, LlmClient, Outcome};
 
 pub const ROUTE: &str = "intent.route";
-const TIMEOUT: Duration = Duration::from_secs(4);
+const TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

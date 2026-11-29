@@ -303,7 +303,7 @@ Khung chung cho mỗi hệ thống con: Trách nhiệm · Giao diện · Dữ li
 - Rust: `ai::call_structured<T>(client, system, user, max_tokens, effort, timeout, fallback) -> Outcome<T>` **[Code]**. `Outcome` gồm `value`, `fallback_used`, `latency_ms`, `error`.
 - Schema đầu ra sinh từ struct Rust bằng `schemars` (`schema_of::<T>()`) **[Code]**.
 
-**Danh sách route** (TS §5) **[Spec]**: `intent.route` (4s), `trip.plan` (10s), `plan.edit` (5s), `trip.suggest` (8s), `remind.compose` (3s), `reconcile.match` (3s), `receipt.extract` (10s), `bill.exception` (4s), `hardship.reply` (3s), `report.narrate` (5s), `wrapped.caption` (5s), `gift.suggest` (P1, 5s).
+**Danh sách route** (TS §5) **[Spec]**: `intent.route` (8s), `trip.plan` (10s), `plan.edit` (5s), `trip.suggest` (8s), `remind.compose` (3s), `reconcile.match` (3s), `receipt.extract` (10s), `bill.exception` (4s), `hardship.reply` (3s), `report.narrate` (5s), `wrapped.caption` (5s), `gift.suggest` (P1, 5s).
 
 **Hợp đồng route** **[Đề xuất, chờ chốt]**. Mỗi route có 4 phần:
 

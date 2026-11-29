@@ -193,7 +193,7 @@ Không dùng vòng lặp tool-use: một lần gọi structured output mỗi lư
 ### Danh sách route
 | Route | Vào | Ra (schema) | Timeout | Câu mẫu khi lỗi |
 |---|---|---|---|---|
-| `intent.route` | câu người dùng, tên thành viên, quỹ đang mở | `{intent, occasion, title, amount_per_member, deadline_days, destination, origin, people, days, budget_per_person, depart_in_months, split_mode, missing[]}` **[Có, 29/11]**; hạn và ngày đi tính tương đối từ `today` trong đầu vào. Chưa có: `total`, `honoree`, `members[]` | 4s | Form thủ công |
+| `intent.route` | câu người dùng, tên thành viên, quỹ đang mở | `{intent, occasion, title, amount_per_member, deadline_days, destination, origin, people, days, budget_per_person, depart_in_months, split_mode, missing[]}` **[Có, 29/11]**; hạn và ngày đi tính tương đối từ `today` trong đầu vào. Chưa có: `total`, `honoree`, `members[]` | 8s (4s quá ngắn với Haiku 5.5: 2/5 lần quá giờ, đo 29/11) | Form thủ công |
 | `trip.plan` | điểm đến, số người, số ngày, budget, **danh sách `service_catalog` + `price_estimates` của điểm đến** | `{days[{title, activities[]}], items[{catalog_id?, category, qty}]}`. Giá do code tra từ danh mục, LLM không ghi giá | 10s | Kế hoạch mẫu theo điểm đến |
 | `plan.edit` | kế hoạch hiện tại, câu sửa ("bỏ canyoning, thêm BBQ") | `{remove[], add[{catalog_id?, category}]}` | 5s | Sửa tay trên màn kế hoạch |
 | `trip.suggest` | số người, budget, số ngày, mùa, nơi đi, **danh sách điểm đến seed** | `{options[3]{destination, reason}}`; chi phí ước tính do code tính | 8s | 3 điểm đầu trong seed |

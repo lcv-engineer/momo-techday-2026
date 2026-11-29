@@ -45,7 +45,7 @@ flowchart TB
   DB[("Postgres<br/>bộ nhớ chung<br/>ý định đang chờ")]
   O <--> DB
   subgraph AG["6 agent: mỗi agent một việc hẹp, gọi Claude 1 lần, trả JSON đúng khuôn, không có quyền ghi"]
-    R["Router · intent.route (4s)<br/>7 ý định cố định<br/>hỏi lại tối đa 2 lần · không đưa số tiền"]
+    R["Router · intent.route (8s)<br/>7 ý định cố định<br/>hỏi lại tối đa 2 lần · không đưa số tiền"]
     P["Planner · trip.plan, plan.edit, trip.suggest<br/>chọn hạng mục, không ghi giá<br/>code tra giá seed"]
     T["Treasurer · reconcile.match, hardship.reply<br/>chỉ gọi khi code không khớp mã<br/>không chắc → hộp “chưa rõ”"]
     B["Bill · receipt.extract, bill.exception<br/>đọc ảnh qua Lambda · chỉ đề xuất<br/>mơ hồ → hỏi lại trong nhóm"]
@@ -97,7 +97,7 @@ Khuôn kết quả sinh tự động từ struct Rust (`schemars`), và kết qu
 12 route AI trong TS §5 được gom thành 6 agent theo loại việc **[Đề xuất]**. Timeout lấy từ TS §5 **[Spec]**.
 
 ### 5.1 Router: "người này muốn gì?"
-- **Route:** `intent.route` (4 giây).
+- **Route:** `intent.route` (8 giây).
 - **Đầu vào:** câu người dùng, tên các thành viên, quỹ đang mở.
 - **Đầu ra:** một trong 7 ý định cố định: `create_fund`, `kickoff_trip`, `edit_plan`, `bill_exception`, `need_time`, `query_status`, `other`; cộng các thông tin đã hiểu và danh sách thông tin còn thiếu (`missing[]`).
 - **Không được:** đưa ra số tiền cuối cùng, hay chọn ý định ngoài danh sách.
