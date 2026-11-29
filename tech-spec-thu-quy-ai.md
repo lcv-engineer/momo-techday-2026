@@ -165,7 +165,7 @@ proposals(id, session_id, fund_id NULL, user_id, intent, payload jsonb,
 jobs(id, session_id, fund_id, kind, run_at_sim, payload jsonb, done_at NULL)
 ```
 
-P1 thêm ở `0003` nếu cần: `users.birthday`.
+`0003_vote_proposer.sql` **[Có]**: `votes.proposer_id` (phiếu người đề xuất một mình không đủ thông qua sớm). P1 thêm ở migration sau nếu cần: `users.birthday`.
 
 **Không lưu:** lý do kẹt tiền của thành viên (chỉ lưu lựa chọn, BL §8.3). **Không lộ:** `payments.source = 'bnpl_sim'` và `obligations.arrangement` chỉ trả về cho chính người đó; chủ quỹ thấy `arrangement` (chia đợt / lùi hạn) nhưng không thấy `bnpl_sim`; người khác chỉ thấy "đang hoàn thành phần góp".
 

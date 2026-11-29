@@ -232,12 +232,15 @@ async fn execute_create_fund(conn: &mut PgConnection, ctx: &Ctx, p: CreateFund) 
         .bind(p.deadline_sim)
         .execute(&mut *conn)
         .await?;
+    let sensitive = matches!(p.occasion, Occasion::Sensitive);
+    let remind_at = store::one_off_remind_times(p.deadline_sim, now, sensitive);
     for m in &p.payer_ids {
+        let ob_id = Uuid::new_v4();
         store::sqlx::query(
             "INSERT INTO obligations (id, period_id, user_id, amount_due, due_at_sim, pay_code)
              VALUES ($1,$2,$3,$4,$5,$6)",
         )
-        .bind(Uuid::new_v4())
+        .bind(ob_id)
         .bind(period_id)
         .bind(m)
         .bind(p.amount_per_member)
@@ -245,7 +248,32 @@ async fn execute_create_fund(conn: &mut PgConnection, ctx: &Ctx, p: CreateFund) 
         .bind(new_pay_code())
         .execute(&mut *conn)
         .await?;
+        for (i, at) in remind_at.iter().enumerate() {
+            let payload = json!({ "obligation_id": ob_id, "n": i + 1 });
+            store::schedule_job(conn, ctx.session.id, Some(fund_id), "remind", *at, payload).await?;
+        }
     }
+
+    // Tin mời chung khi mở quỹ (BL §6.4). Dịp tang: nháp, chủ quỹ duyệt rồi mới gửi.
+    let text = format!(
+        "Quỹ \u{201c}{}\u{201d} đã mở: mỗi người góp {}, hạn {}.",
+        p.title,
+        store::fmt_vnd(p.amount_per_member),
+        store::vn_time(p.deadline_sim).format("%d/%m")
+    );
+    store::post_message(
+        conn,
+        store::NewMessage {
+            session_id: ctx.session.id,
+            fund_id,
+            to_user: None,
+            text: &text,
+            card: Some(json!({ "type": "fund_open", "fund_id": fund_id })),
+            draft: sensitive,
+            at_sim: now,
+        },
+    )
+    .await?;
     Ok(fund_id)
 }
 

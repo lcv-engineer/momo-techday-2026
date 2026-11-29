@@ -270,7 +270,7 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 
 | Mục | Quy tắc |
 |---|---|
-| Ai được bầu | Thành viên MoMo đã góp ít nhất một phần. Người được tặng không bầu |
+| Ai được bầu | Thành viên MoMo đã góp ít nhất một phần. **Riêng vote kế hoạch và điểm đến** (trước khi có ai góp): mọi thành viên còn trong quỹ. Người được tặng không bầu |
 | Hạn | 24h ⚙; khi đang đi có thể chọn 1h |
 | Thông qua / bác sớm | Khi Đồng ý (hoặc Không) > 50% số người có quyền bầu |
 | **Hết hạn** | **Không ai phản đối → coi như đồng ý.** Có phản đối → theo đa số phiếu đã bỏ; hòa → chủ quỹ quyết (cùng cách xử lý hòa ở §7.4) |

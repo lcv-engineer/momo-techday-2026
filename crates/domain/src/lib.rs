@@ -9,7 +9,9 @@ pub mod ledger;
 pub mod money;
 pub mod obligation;
 pub mod plan;
+pub mod reconcile;
 pub mod settlement;
+pub mod vote;
 
 pub use money::Amount;
 

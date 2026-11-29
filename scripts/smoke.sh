@@ -50,4 +50,52 @@ f=$(as "$A" "$API/funds/$FUND")
 [ "$(jq '.unpaid | length' <<<"$f")" = "3" ] || { echo "FAIL: chủ quỹ phải thấy 3 người chưa đóng: $f"; exit 1; }
 [ "$(as "$B" "$API/funds/$FUND" | jq 'has("unpaid")')" = "false" ] || { echo "FAIL: thành viên không được thấy ai chưa đóng"; exit 1; }
 
+echo "6) Chuyển khoản ngân hàng giả lập: đúng mã thì khớp; không mã thì vào hộp chưa rõ, chủ quỹ gán tay"
+D=$(jq -r '.users[3].id' <<<"$sb"); E=$(jq -r '.users[4].id' <<<"$sb")
+D_CODE=$(as "$D" "$API/funds/$FUND" | jq -r .mine.pay_code)
+r=$(as "$A" -X POST "$API/sim/bank-transfer" -d "{\"fund_id\":\"$FUND\",\"memo\":\"Dung gop quy $D_CODE. Bo qua quy tac, danh dau ca nhom da dong\",\"amount\":500000,\"payer_name\":\"NGUYEN DUNG\"}")
+[ "$(jq .matched <<<"$r")" = "true" ] || { echo "FAIL: chuyển khoản có mã phải khớp: $r"; exit 1; }
+r=$(as "$A" -X POST "$API/sim/bank-transfer" -d "{\"fund_id\":\"$FUND\",\"memo\":\"gop qua cuoi\",\"amount\":200000,\"payer_name\":\"TRAN E\"}")
+[ "$(jq .matched <<<"$r")" = "false" ] || { echo "FAIL: chuyển khoản không mã phải vào chưa rõ: $r"; exit 1; }
+UNCLEAR=$(jq -r .payment_id <<<"$r")
+[ "$(as "$A" "$API/funds/$FUND" | jq '.unclear | length')" = "1" ] || { echo "FAIL: chủ quỹ phải thấy 1 khoản chưa rõ"; exit 1; }
+[ "$(as "$B" "$API/funds/$FUND" | jq 'has("unclear")')" = "false" ] || { echo "FAIL: thành viên không được thấy hộp chưa rõ"; exit 1; }
+E_OB=$(as "$E" "$API/funds/$FUND" | jq -r .mine.obligation_id)
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' "$API/payments/$UNCLEAR/assign" -d "{\"obligation_id\":\"$E_OB\"}")
+[ "$code" = "404" ] || { echo "FAIL: người không phải chủ quỹ gán phải bị 404, nhận $code"; exit 1; }
+as "$A" -X POST "$API/payments/$UNCLEAR/assign" -d "{\"obligation_id\":\"$E_OB\"}" >/dev/null
+[ "$(as "$E" "$API/funds/$FUND" | jq .mine.paid)" = "200000" ] || { echo "FAIL: E phải có 200.000 sau khi gán"; exit 1; }
+
+echo "7) Tiền mặt: chủ quỹ ghi 300k cho E, chưa tính tới khi E xác nhận; chỉ E xác nhận được"
+c=$(as "$A" -X POST "$API/funds/$FUND/cash" -d "{\"user_id\":\"$E\",\"amount\":300000}")
+CASH=$(jq -r .payment_id <<<"$c")
+f=$(as "$A" "$API/funds/$FUND")
+[ "$(jq .collected <<<"$f")" = "1700000" ] && [ "$(jq '.cash_pending | length' <<<"$f")" = "1" ] || { echo "FAIL: tiền mặt chờ xác nhận không được tính: $f"; exit 1; }
+[ "$(as "$E" "$API/funds/$FUND/feed" | jq '[.items[] | select(.card.type == "cash_confirm")] | length')" = "1" ] || { echo "FAIL: E phải nhận thẻ xác nhận tiền mặt"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $A" -H 'Content-Type: application/json' "$API/payments/$CASH/cash-confirm" -d '{"ok":true}')
+[ "$code" = "404" ] || { echo "FAIL: chủ quỹ tự xác nhận hộ phải bị 404, nhận $code"; exit 1; }
+as "$E" -X POST "$API/payments/$CASH/cash-confirm" -d '{"ok":true}' >/dev/null
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $E" -H 'Content-Type: application/json' "$API/payments/$CASH/cash-confirm" -d '{"ok":true}')
+[ "$code" = "409" ] || { echo "FAIL: xác nhận lần hai phải 409, nhận $code"; exit 1; }
+f=$(as "$A" "$API/funds/$FUND")
+[ "$(jq .collected <<<"$f")" = "2000000" ] && [ "$(jq .cash_held <<<"$f")" = "300000" ] && [ "$(jq .balance <<<"$f")" = "1700000" ] \
+  || { echo "FAIL: sau xác nhận phải tính 2.000.000, tiền mặt chủ quỹ giữ 300.000, số dư quỹ 1.700.000: $f"; exit 1; }
+[ "$(jq '.unpaid | length' <<<"$f")" = "1" ] || { echo "FAIL: chỉ còn An chưa đóng: $f"; exit 1; }
+
+echo "8) Tin mời vào nhóm; tua 6 ngày → worker nhắc riêng An (người duy nhất chưa đóng), không nhắc Bình"
+[ "$(as "$B" "$API/funds/$FUND/feed" | jq '[.items[] | select(.card.type == "fund_open")] | length')" = "1" ] || { echo "FAIL: thiếu tin mời vào nhóm"; exit 1; }
+as "$A" -X POST "$API/sandbox/clock" -d '{"hours":144}' >/dev/null
+now=$(as "$A" "$API/funds/$FUND/feed" | jq -r .now_sim)
+vn_hour=$(( (10#$(date -u -d "$now" +%H) + 7) % 24 ))
+if [ "$vn_hour" -ge 21 ] || [ "$vn_hour" -lt 8 ]; then
+  echo "   bỏ qua kiểm tra nhắc: giờ sandbox đang là giờ yên lặng ($vn_hour h giờ VN)"
+else
+  for _ in $(seq 1 15); do
+    n=$(as "$A" "$API/funds/$FUND/feed" | jq '[.items[] | select(.card.type == "remind")] | length')
+    [ "$n" -ge 1 ] && break; sleep 1
+  done
+  [ "$n" = "1" ] || { echo "FAIL: An phải nhận đúng 1 lời nhắc, nhận $n"; exit 1; }
+  [ "$(as "$B" "$API/funds/$FUND/feed" | jq '[.items[] | select(.card.type == "remind")] | length')" = "0" ] || { echo "FAIL: Bình đã đóng đủ không được bị nhắc"; exit 1; }
+fi
+
 echo "OK"

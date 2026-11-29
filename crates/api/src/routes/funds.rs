@@ -4,7 +4,7 @@
 //! người khác chỉ thấy tiến độ, danh sách đã đóng và "đang hoàn thành phần góp".
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     Json,
 };
 use domain::{
@@ -22,9 +22,7 @@ use crate::{
     state::AppState,
 };
 
-/// Tiền đã được tính cho một nghĩa vụ: tiền mặt chỉ tính khi người góp đã xác nhận (BL §6.3).
-pub const PAID_SQL: &str = "COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.obligation_id = o.id
-                                AND (p.source <> 'cash' OR p.cash_state = 'confirmed')), 0)::BIGINT";
+pub use store::PAID_SQL;
 
 fn arrangement(s: Option<&str>) -> Option<Arrangement> {
     match s {
@@ -91,13 +89,40 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
         }
     }
 
+    // Tiền mặt: chờ xác nhận thì chưa tính; đã xác nhận do chủ quỹ giữ, không nằm trong số dư quỹ (BL §6.3).
+    let cash: Vec<(Uuid, String, i64, String)> = store::sqlx::query_as(
+        "SELECT id, payer_name, amount, cash_state FROM payments
+          WHERE fund_id = $1 AND source = 'cash' AND cash_state IN ('pending', 'confirmed') ORDER BY created_at_sim",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let cash_pending: Vec<Value> = cash
+        .iter()
+        .filter(|c| c.3 == "pending")
+        .map(|c| json!({ "payment_id": c.0, "name": c.1, "amount": c.2 }))
+        .collect();
+    let cash_held: i64 = cash.iter().filter(|c| c.3 == "confirmed").map(|c| c.2).sum();
+
     let mut out = json!({
         "id": id, "title": title, "occasion": occasion, "status": status, "deadline_sim": deadline,
         "my_role": my_role, "balance": balance, "target": target, "collected": collected,
         "paid": paid_names, "in_progress": in_progress, "mine": mine,
+        "cash_pending": cash_pending, "cash_held": cash_held,
     });
     if is_owner {
         out["unpaid"] = Value::Array(unpaid);
+        let unclear: Vec<(Uuid, i64, String, String)> = store::sqlx::query_as(
+            "SELECT id, amount, memo, payer_name FROM payments
+              WHERE fund_id = $1 AND obligation_id IS NULL ORDER BY created_at_sim",
+        )
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+        out["unclear"] = unclear
+            .into_iter()
+            .map(|u| json!({ "payment_id": u.0, "amount": u.1, "memo": u.2, "payer_name": u.3 }))
+            .collect();
     }
     Ok(Json(out))
 }
@@ -192,4 +217,52 @@ pub async fn pay_obligation(
     Ok(Json(json!({
         "obligation_id": id, "paid": paid_now, "status": obligation::status(due, paid_now, None), "balance": balance,
     })))
+}
+
+#[derive(Deserialize)]
+pub struct FeedQuery {
+    since: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+type FeedRow = (Uuid, Option<Uuid>, String, Option<Value>, String, chrono::DateTime<chrono::Utc>);
+
+/// `GET /funds/:id/feed?since=`: tin nhóm + tin riêng của người xem + thẻ, cho polling.
+/// Tin nháp (dịp tang, chờ duyệt) chỉ chủ quỹ thấy; người nhận chỉ thấy khi đã gửi.
+pub async fn feed(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(id): Path<Uuid>,
+    Query(q): Query<FeedQuery>,
+) -> ApiResult<Json<Value>> {
+    let mut conn = state.pool.acquire().await?;
+    let owner: Option<(Uuid,)> = store::sqlx::query_as(
+        "SELECT f.owner_id FROM funds f JOIN fund_members m ON m.fund_id = f.id AND m.user_id = $3
+          WHERE f.id = $1 AND f.session_id = $2",
+    )
+    .bind(id)
+    .bind(ctx.session.id)
+    .bind(ctx.user.0)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (owner,) = owner.ok_or(ApiError::NotFound("không tìm thấy quỹ"))?;
+    let rows: Vec<FeedRow> = store::sqlx::query_as(
+        "SELECT id, to_user, text, card, status, created_at_sim FROM messages
+          WHERE fund_id = $1 AND ($3::timestamptz IS NULL OR created_at_sim > $3)
+            AND ((status = 'sent' AND (to_user IS NULL OR to_user = $2)) OR (status = 'draft' AND $4))
+          ORDER BY created_at_sim, id LIMIT 200",
+    )
+    .bind(id)
+    .bind(ctx.user.0)
+    .bind(q.since)
+    .bind(owner == ctx.user.0)
+    .fetch_all(&mut *conn)
+    .await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(mid, to, text, card, status, at)| {
+            json!({ "id": mid, "private": to.is_some(), "to_user": to, "text": text, "card": card,
+                    "status": status, "created_at_sim": at })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items, "now_sim": ctx.session.now() })))
 }

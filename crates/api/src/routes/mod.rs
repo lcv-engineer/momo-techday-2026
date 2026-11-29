@@ -1,8 +1,10 @@
 pub mod funds;
 pub mod pay;
+pub mod payments;
 pub mod proposals;
 pub mod sandbox;
 pub mod transfers;
+pub mod votes;
 
 use axum::{
     extract::State,
@@ -24,6 +26,12 @@ pub fn router(state: AppState) -> Router {
         .route("/proposals/{id}/confirm", post(proposals::confirm))
         .route("/proposals/{id}/cancel", post(proposals::cancel))
         .route("/funds/{id}", get(funds::get))
+        .route("/funds/{id}/feed", get(funds::feed))
+        .route("/funds/{id}/cash", post(payments::record_cash))
+        .route("/payments/{id}/cash-confirm", post(payments::cash_confirm))
+        .route("/payments/{id}/assign", post(payments::assign))
+        .route("/sim/bank-transfer", post(payments::sim_bank_transfer))
+        .route("/votes/{id}/ballot", post(votes::ballot))
         .route("/obligations/{id}/pay", post(funds::pay_obligation))
         .route("/pay/{code}", get(pay::show).post(pay::submit))
         .with_state(state)
