@@ -12,15 +12,43 @@ Bài dự thi MoMo Tech Contest 2026. Agent lo trọn phần việc của ngư�
 ## Cấu trúc
 
 ```
-crates/
-  domain/   lõi nghiệp vụ, không có IO: Amount, sổ cái
-  ai/       AI gateway: trait LlmClient (Claude API / Amazon Bedrock), structured output, timeout, câu mẫu dự phòng
-  store/    truy cập Postgres dùng chung cho api và worker
-  api/      HTTP API (Axum): sandbox nhóm 5 người, đồng hồ ảo, chuyển tiền
-  worker/   chạy các việc theo lịch theo đồng hồ sandbox (chưa có việc nào)
-migrations/ schema Postgres (sqlx)
-web/        Next.js: màn demo
-scripts/    smoke.sh: kịch bản E2E dùng cho CI
+momo-techday-2026/
+├── README.md
+├── Cargo.toml                   Rust workspace: 5 crate, dependency dùng chung
+├── rustfmt.toml                 định dạng code (max_width 120)
+├── docker-compose.yml           chạy local: db (Postgres 16), api, worker, web
+├── Dockerfile                   image distroless cho api và worker
+├── .env.example                 biến môi trường mẫu (LLM, AWS, Cloudflare); .env không commit
+├── .github/workflows/ci.yml     CI: fmt, test, clippy, smoke test với Postgres
+├── CLAUDE.md, .claude/          quy tắc và cấu hình cho Claude Code
+│
+├── crates/                                                              ┐
+│   ├── domain/                  lõi nghiệp vụ, hàm thuần, không IO:     │
+│   │                            tiền, sổ cái, nghĩa vụ góp, dự toán,    │
+│   │                            khớp mã, biểu quyết, xác nhận, tất toán │
+│   ├── ai/                      AI gateway: LlmClient (Claude API /     │ Backend
+│   │                            Bedrock), structured output, câu mẫu    │ (Rust)
+│   ├── store/                   truy cập Postgres dùng chung, sổ cái,   │
+│   │                            job, tin nhắn, đếm phiếu                │
+│   ├── api/                     HTTP API (Axum): sandbox, quỹ, góp,     │
+│   │   └── src/routes/          proposal, /pay, tiền mặt, vote, feed    │
+│   └── worker/                  việc theo lịch (SKIP LOCKED): nhắc góp, │
+│                                nhắc tiền mặt, đóng biểu quyết          ┘
+├── migrations/                  schema Postgres (sqlx), chạy khi api khởi động
+│
+├── web/                                                                 ┐
+│   ├── src/app/                 Next.js App Router: màn demo            │ Frontend
+│   ├── src/components/          khung điện thoại thành viên             │
+│   └── src/lib/api.ts           client gọi API                          ┘
+│
+├── scripts/smoke.sh             kịch bản E2E gọi API, dùng cho CI
+│
+├── idea-thu-quy-ai.md           ý tưởng: vấn đề, giải pháp                ┐
+├── business-logic-thu-quy-ai.md luật nghiệp vụ (BL)                      │
+├── tech-spec-thu-quy-ai.md      tech spec (TS): dữ liệu, API, lịch làm   │ Tài liệu
+├── design-thu-quy-ai.md         kiến trúc, triển khai AWS + Cloudflare   │
+├── ai-agents-thu-quy-ai.md      hệ thống 6 agent, Orchestrator, Guard    │
+└── momo-techday-2026-research.md thể lệ cuộc thi                         ┘
 ```
 
 ## Chạy local
