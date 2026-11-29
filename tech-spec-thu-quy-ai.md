@@ -404,12 +404,12 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
   - Postgres trên RDS `db.t4g.micro`, một AZ, không mở ra internet. **Tiền chỉ nằm ở đây.**
   - Chỉ có một máy, máy chết thì app dừng. Chấp nhận được vì hệ thống chỉ chạy khoảng 1 tháng. Đường scale (chạy thêm bản `api`) trình bày trên slide.
 - **Staging:** chạy local bằng Docker Compose, mở ra ngoài qua Cloudflare Tunnel. Không tốn credit.
-- **Claude:** gọi thẳng Anthropic API (`LLM_PROVIDER=anthropic`, `LLM_MODEL=claude-opus-5-5`, `ANTHROPIC_API_KEY`). Không dùng Bedrock vì sát hạn (quyết định 29/11).
+- **Claude:** gọi thẳng Anthropic API (`LLM_PROVIDER=anthropic`, `LLM_MODEL=claude-haiku-5-5`, `ANTHROPIC_API_KEY`). Không dùng Bedrock vì sát hạn (quyết định 29/11). Chọn Haiku 5.5 vì giá (khoảng 1/40 Opus 5.5, bảng giá ngày 03/11); chất lượng chưa đo, kém thì đổi `LLM_MODEL` sang Sonnet 5.5 hoặc Opus 5.5.
   - Kết quả thử Bedrock ngày 29/11 (`aws bedrock-runtime converse`, đã nộp form use case Anthropic ở Sydney):
     - Opus 5.5, Sonnet 5.5: `AccessDeniedException` "not available for this account", ở cả `ap-southeast-1` và `ap-southeast-2`. Haiku 5.5, Opus 4.8 (chỉ thử ở Sydney): cùng lỗi.
     - Sonnet 4.6: `ThrottlingException` "Too many tokens per day" ngay lần gọi đầu (hạn mức token/ngày gần như 0).
     - Haiku 4.5 (Sydney): vẫn báo chưa nộp use case sau khi nộp form.
-  - Muốn quay lại Bedrock: nhờ admin của Organization mở model và tăng hạn mức token/ngày, rồi đặt `LLM_PROVIDER=bedrock`, `LLM_MODEL=global.anthropic.claude-opus-5-5`, `AWS_REGION=ap-southeast-2`. Không phải sửa code. Credit có trả được tiền Claude trên Bedrock không: **chưa kiểm**.
+  - Muốn quay lại Bedrock: nhờ admin của Organization mở model và tăng hạn mức token/ngày, rồi đặt `LLM_PROVIDER=bedrock`, `LLM_MODEL=global.anthropic.claude-haiku-5-5`, `AWS_REGION=ap-southeast-2`. Không phải sửa code. Credit có trả được tiền Claude trên Bedrock không: **chưa kiểm**.
 
 **Dịch vụ AWS khác** **[Đề xuất, đã chọn 28/11]**:
 
@@ -478,7 +478,7 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 |---|---|---|---|
 | `DATABASE_URL` | Local: `docker-compose.yml`. Prod: endpoint RDS + user/mật khẩu | Có (prod) | Có |
 | `LLM_PROVIDER` = `anthropic` | Tự đặt | Không | Có |
-| `LLM_MODEL` = `claude-opus-5-5` | Tự đặt. Nếu quay lại Bedrock: inference profile ID (`aws bedrock list-inference-profiles`) | Không | Có |
+| `LLM_MODEL` = `claude-haiku-5-5` | Tự đặt. Nếu quay lại Bedrock: inference profile ID (`aws bedrock list-inference-profiles`) | Không | Có |
 | `AWS_REGION` = `ap-southeast-2` | Tự đặt (vùng duy nhất SCP cho dùng) | Không | AWS SDK đọc |
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys | Có | Có |
 | `NEXT_PUBLIC_API_URL` | Hostname của Cloudflare Tunnel cho `api` | Không (lộ ra trình duyệt) | Có |

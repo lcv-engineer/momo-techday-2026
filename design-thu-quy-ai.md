@@ -207,7 +207,7 @@ flowchart LR
     ACC["Access<br/>khóa bảng giả lập"]
     TUN["Tunnel"]
   end
-  CL["Anthropic API<br/>Claude Opus 5.5"]
+  CL["Anthropic API<br/>Claude Haiku 5.5"]
   subgraph AWS["AWS ap-southeast-2"]
     subgraph EC2["EC2 · Docker Compose · không mở cổng vào"]
       API["api (Axum)<br/>orchestrator · 6 vai agent · Guard"]
@@ -251,7 +251,7 @@ flowchart LR
 |---|---|
 | Backend | Rust · Axum 0.8 · Tokio · SQLx 0.8 · tower-http 0.6 |
 | AI | Claude qua Anthropic API (reqwest 0.12) · schemars 1 · Bedrock (`aws-sdk-bedrockruntime`) còn trong code nhưng chưa dùng được |
-| Model | Theo `LLM_MODEL` (`claude-opus-5-5`) · effort low / medium |
+| Model | Theo `LLM_MODEL` (`claude-haiku-5-5`) · effort low / medium |
 | Dữ liệu | PostgreSQL 16 · migration bằng SQLx |
 | Frontend | Next.js 15.5.4 · React 19.1 · TypeScript 5 · Tailwind 4 |
 | Test | `cargo test` · proptest · clippy · `scripts/smoke.sh` (curl + jq) |
@@ -619,8 +619,8 @@ Trên giao diện mọi giả lập đều ghi "giả lập"; không dùng logo,
 - `docker-compose.yml`: `db` (postgres:16), `api` (:8080), `worker`, `web` (:3000).
 - `Dockerfile` có các target `api` và `worker`; `web/Dockerfile`.
 - CI (`.github/workflows/ci.yml`): `cargo fmt --check`, `cargo test --workspace`, `cargo clippy -D warnings`, smoke API trên Postgres, `npm ci`, `npm run lint`, `npm run build`.
-- Cấu hình qua env (`.env.example`): `LLM_PROVIDER` (`anthropic|bedrock|none`, mặc định `none`), `LLM_MODEL` (mặc định `claude-opus-5-5`), `ANTHROPIC_API_KEY`, `AWS_REGION`, `RUST_LOG`.
-- `crates/ai/src/client.rs` cố định `DEFAULT_MODEL = "claude-opus-5-5"`, `ANTHROPIC_VERSION = "2026-10-21"`.
+- Cấu hình qua env (`.env.example`): `LLM_PROVIDER` (`anthropic|bedrock|none`, mặc định `none`), `LLM_MODEL` (mặc định `claude-haiku-5-5`), `ANTHROPIC_API_KEY`, `AWS_REGION`, `RUST_LOG`.
+- `crates/ai/src/client.rs` cố định `DEFAULT_MODEL = "claude-haiku-5-5"`, `ANTHROPIC_VERSION = "2026-10-21"`.
 - Log dạng JSON qua `tracing_subscriber` (worker).
 - README ghi hạ tầng AWS (EC2, RDS, Bedrock, DynamoDB, S3, Lambda) và Cloudflare (TS §13). Trong repo **chưa có** file hạ tầng như Terraform hay CDK (kiểm tra bằng `git ls-files` ngày 28/11).
 

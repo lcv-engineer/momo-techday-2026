@@ -53,7 +53,7 @@ flowchart TB
     RP["Reporter · report.narrate, wrapped.caption<br/>chỉ viết quanh số code tính<br/>báo cáo tháng chạy theo lô"]
   end
   O --> AG
-  BR["Anthropic API · Claude Opus 5.5<br/>structured output<br/>timeout theo từng route"]
+  BR["Anthropic API · Claude Haiku 5.5<br/>structured output<br/>timeout theo từng route"]
   AG <--> BR
   EV["Bộ thử từng agent<br/>ngưỡng đạt riêng<br/>ca cài lệnh phải đạt 100%"] -.-> BR
   AG --> G["Guard (code)<br/>đúng khuôn · số tiền, ngày phải có trong đầu vào · bill phải cộng khớp<br/>quyền xem · nội dung chuyển khoản, bill, tin nhắn chỉ là dữ liệu"]
@@ -250,7 +250,7 @@ Theo cách phân loại trong tài liệu Claude API, việc gồm nhiều bư�
 
 | Mục | Giá trị |
 |---|---|
-| Model | Claude, gọi thẳng **Anthropic API** (`LLM_PROVIDER=anthropic`); tài khoản AWS chưa gọi được Claude trên Bedrock (kiểm 29/11, TS §13). Tên model đặt bằng `LLM_MODEL`; mặc định trong code là `claude-opus-5-5` **[Có sẵn]** |
+| Model | Claude, gọi thẳng **Anthropic API** (`LLM_PROVIDER=anthropic`); tài khoản AWS chưa gọi được Claude trên Bedrock (kiểm 29/11, TS §13). Tên model đặt bằng `LLM_MODEL`; mặc định trong code là `claude-haiku-5-5` (chọn 29/11 vì giá; chưa đo chất lượng) **[Có sẵn]** |
 | Effort | Client hiện hỗ trợ `low` và `medium` **[Có sẵn]**. Đề xuất: `low` cho Router, Treasurer, Messenger, Reporter; `medium` cho Planner, Bill **[Đề xuất]** |
 | Giới hạn | Tối đa 200 lần gọi AI mỗi sandbox mỗi giờ; quá thì dùng câu mẫu **[Spec]** |
 | Đo chi phí | `llm_calls` có cột `input_tokens`, `output_tokens` (migration `0002` trên nhánh `feat/fund-core`). Ghi số token là việc của ngày 30/11 **[Spec]** |

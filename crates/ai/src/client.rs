@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 /// Model cố định: sau 03/12 không được sửa sản phẩm, nên không dùng alias.
-pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
+pub const DEFAULT_MODEL: &str = "claude-haiku-5-5";
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 
 #[derive(Debug, Clone, Copy)]
