@@ -26,8 +26,16 @@ momo-techday-2026/
 │   ├── domain/                  lõi nghiệp vụ, hàm thuần, không IO:     │
 │   │                            tiền, sổ cái, nghĩa vụ góp, dự toán,    │
 │   │                            khớp mã, biểu quyết, xác nhận, tất toán │
-│   ├── ai/                      AI gateway: LlmClient (Claude API /     │ Backend
-│   │                            Bedrock), structured output, câu mẫu    │ (Rust)
+│   ├── ai/                      AI gateway, AI không có quyền ghi       │ Backend
+│   │   ├── src/client.rs        LlmClient: Claude API / Bedrock /       │ (Rust)
+│   │   │                        Disabled (LLM_PROVIDER=none: câu mẫu)   │
+│   │   ├── src/structured.rs    structured output: schema từ struct,    │
+│   │   │                        timeout, lỗi/sai khuôn → câu mẫu        │
+│   │   ├── 6 agent (chưa code)  Router, Planner, Treasurer, Bill,       │
+│   │   │                        Messenger, Reporter: ai-agents-*.md     │
+│   │   ├── Orchestrator, Guard  code điều phối agent và kiểm kết quả    │
+│   │   │   (chưa code)          (khuôn, số tiền, quyền) trước khi dùng  │
+│   │   └── tests/fixtures/      bộ thử từng agent, chạy tay (chưa có)   │
 │   ├── store/                   truy cập Postgres dùng chung, sổ cái,   │
 │   │                            job, tin nhắn, đếm phiếu                │
 │   ├── api/                     HTTP API (Axum): sandbox, quỹ, góp,     │
@@ -43,12 +51,12 @@ momo-techday-2026/
 │
 ├── scripts/smoke.sh             kịch bản E2E gọi API, dùng cho CI
 │
-├── idea-thu-quy-ai.md           ý tưởng: vấn đề, giải pháp                ┐
-├── business-logic-thu-quy-ai.md luật nghiệp vụ (BL)                      │
-├── tech-spec-thu-quy-ai.md      tech spec (TS): dữ liệu, API, lịch làm   │ Tài liệu
-├── design-thu-quy-ai.md         kiến trúc, triển khai AWS + Cloudflare   │
-├── ai-agents-thu-quy-ai.md      hệ thống 6 agent, Orchestrator, Guard    │
-└── momo-techday-2026-research.md thể lệ cuộc thi                         ┘
+├── idea-thu-quy-ai.md           ý tưởng: vấn đề, giải pháp              ┐
+├── business-logic-thu-quy-ai.md luật nghiệp vụ (BL)                     │
+├── tech-spec-thu-quy-ai.md      tech spec (TS): dữ liệu, API, lịch làm  │ Tài liệu
+├── design-thu-quy-ai.md         kiến trúc, triển khai AWS + Cloudflare  │
+├── ai-agents-thu-quy-ai.md      hệ thống 6 agent, Orchestrator, Guard   │
+└── momo-techday-2026-research.md thể lệ cuộc thi                        ┘
 ```
 
 ## Chạy local
