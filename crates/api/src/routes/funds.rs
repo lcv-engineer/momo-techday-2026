@@ -77,7 +77,7 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
             Status::InProgress => in_progress.push(json!(name)),
             Status::Unpaid | Status::Partial => {
                 if is_owner {
-                    unpaid.push(json!({ "name": name, "status": st, "remaining": due - paid }))
+                    unpaid.push(json!({ "obligation_id": ob_id, "name": name, "status": st, "remaining": due - paid }))
                 }
             }
         }
@@ -265,4 +265,25 @@ pub async fn feed(
         })
         .collect();
     Ok(Json(json!({ "items": items, "now_sim": ctx.session.now() })))
+}
+
+/// `GET /funds`: các quỹ người xem là thành viên, mới nhất trước.
+pub async fn list(State(state): State<AppState>, ctx: Ctx) -> ApiResult<Json<Value>> {
+    let rows: Vec<(Uuid, String, String, String, Uuid, chrono::DateTime<chrono::Utc>)> = store::sqlx::query_as(
+        "SELECT f.id, f.title, f.kind, f.status, f.owner_id, f.created_at_sim
+           FROM funds f JOIN fund_members m ON m.fund_id = f.id AND m.user_id = $2
+          WHERE f.session_id = $1 ORDER BY f.created_at_sim DESC, f.id",
+    )
+    .bind(ctx.session.id)
+    .bind(ctx.user.0)
+    .fetch_all(&state.pool)
+    .await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, title, kind, status, owner, at)| {
+            json!({ "id": id, "title": title, "kind": kind, "status": status, "is_owner": owner == ctx.user.0,
+                    "created_at_sim": at })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
 }

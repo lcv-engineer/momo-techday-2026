@@ -27,6 +27,7 @@ pub fn router(state: AppState) -> Router {
         .route("/proposals", post(proposals::create))
         .route("/proposals/{id}/confirm", post(proposals::confirm))
         .route("/proposals/{id}/cancel", post(proposals::cancel))
+        .route("/funds", get(funds::list))
         .route("/funds/{id}", get(funds::get))
         .route("/funds/{id}/feed", get(funds::feed))
         .route("/funds/{id}/cash", post(payments::record_cash))
