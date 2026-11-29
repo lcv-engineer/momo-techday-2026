@@ -1,0 +1,22 @@
+# Prod trên EC2 (TS §13), chỉ dùng qua scripts/prod.sh: chồng lên docker-compose.yml.
+# Postgres ở RDS nên không chạy service db (prod.sh dùng --no-deps). Bí mật lấy từ Secrets Manager
+# vào biến môi trường của shell, không nằm trong .env.
+services:
+  api:
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?thiếu DATABASE_URL}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    restart: unless-stopped
+  worker:
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?thiếu DATABASE_URL}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    restart: unless-stopped
+  web:
+    restart: unless-stopped
+  # shortcut: Quick Tunnel đổi địa chỉ mỗi lần container khởi động lại (kể cả reboot EC2), khi đó phải chạy lại
+  # scripts/prod.sh để build lại web; có domain trên Cloudflare thì chuyển sang named tunnel.
+  tunnel-api:
+    restart: unless-stopped
+  tunnel-web:
+    restart: unless-stopped

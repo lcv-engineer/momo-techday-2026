@@ -33,7 +33,9 @@ pub(crate) fn schema_of<T: JsonSchema>() -> Value {
 fn sanitize(v: &mut Value) {
     match v {
         Value::Object(obj) => {
-            for k in ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength"] {
+            for k in
+                ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength"]
+            {
                 obj.remove(k);
             }
             // `format` chỉ hợp lệ cho chuỗi (date, uuid…); schemars gắn `uint32`, `double`… cho số.
@@ -53,36 +55,6 @@ fn sanitize(v: &mut Value) {
         }
         Value::Array(items) => items.iter_mut().for_each(sanitize),
         _ => {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(JsonSchema)]
-    #[allow(dead_code)]
-    struct Sample {
-        people: u32,
-        budget: Option<u64>,
-        note: String,
-        items: Vec<Inner>,
-    }
-
-    #[derive(JsonSchema)]
-    #[allow(dead_code)]
-    struct Inner {
-        qty: u8,
-    }
-
-    #[test]
-    fn schema_has_no_unsupported_keywords() {
-        let s = schema_of::<Sample>().to_string();
-        for bad in ["\"minimum\"", "\"maximum\"", "\"uint32\"", "\"uint64\"", "\"uint8\""] {
-            assert!(!s.contains(bad), "{bad} còn trong schema: {s}");
-        }
-        let v = schema_of::<Sample>();
-        assert_eq!(v["additionalProperties"], Value::Bool(false));
     }
 }
 
@@ -117,5 +89,35 @@ where
             tracing::warn!(error = %e, model = client.model(), "LLM route fell back to template");
             Outcome { value: fallback(), fallback_used: true, latency_ms, error: Some(e.to_string()), usage }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Sample {
+        people: u32,
+        budget: Option<u64>,
+        note: String,
+        items: Vec<Inner>,
+    }
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Inner {
+        qty: u8,
+    }
+
+    #[test]
+    fn schema_has_no_unsupported_keywords() {
+        let s = schema_of::<Sample>().to_string();
+        for bad in ["\"minimum\"", "\"maximum\"", "\"uint32\"", "\"uint64\"", "\"uint8\""] {
+            assert!(!s.contains(bad), "{bad} còn trong schema: {s}");
+        }
+        let v = schema_of::<Sample>();
+        assert_eq!(v["additionalProperties"], Value::Bool(false));
     }
 }

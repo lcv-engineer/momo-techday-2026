@@ -95,6 +95,106 @@ docker compose -p thuquy-staging --profile staging down   # dừng
 
 `LLM_PROVIDER=none` (mặc định) không gọi LLM, mọi câu chữ dùng câu mẫu. Để bật Claude: `LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`, hoặc `LLM_PROVIDER=bedrock` với credential AWS.
 
+## Deploy prod
+
+Một máy EC2 (`ap-southeast-2`) chạy Docker Compose: `api`, `worker`, `web` và Cloudflare Quick Tunnel. Postgres ở RDS, bí mật ở Secrets Manager, quyền AWS qua instance profile (không có access key). Security group của EC2 không mở cổng vào; vào máy bằng Session Manager.
+
+**Dựng hạ tầng một lần**, chạy trong AWS CloudShell. Biến shell mất khi CloudShell hết phiên, nên chạy liền một lượt.
+
+```bash
+export AWS_REGION=ap-southeast-2
+VPC=$(aws ec2 describe-vpcs --filters Name=is-default,Values=true --query 'Vpcs[0].VpcId' --output text)
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+
+# 1. DynamoDB đếm tần suất (TS §13). Đã tạo ngày 29/11; bảng đã có thì bỏ qua bước này.
+aws dynamodb create-table --table-name thuquy-rate-limit \
+  --attribute-definitions AttributeName=key,AttributeType=S --key-schema AttributeName=key,KeyType=HASH \
+  --billing-mode PAY_PER_REQUEST
+aws dynamodb wait table-exists --table-name thuquy-rate-limit
+aws dynamodb update-time-to-live --table-name thuquy-rate-limit \
+  --time-to-live-specification Enabled=true,AttributeName=ttl
+
+# 2. Security group: EC2 không mở cổng vào; RDS chỉ nhận 5432 từ EC2
+EC2_SG=$(aws ec2 create-security-group --group-name thuquy-ec2 --description "thuquy EC2 no inbound" \
+  --vpc-id "$VPC" --query GroupId --output text)
+RDS_SG=$(aws ec2 create-security-group --group-name thuquy-rds --description "thuquy RDS from EC2 only" \
+  --vpc-id "$VPC" --query GroupId --output text)
+aws ec2 authorize-security-group-ingress --group-id "$RDS_SG" --protocol tcp --port 5432 --source-group "$EC2_SG"
+
+# 3. RDS Postgres 16, một AZ, không public, giữ sao lưu 7 ngày (TS §13)
+DB_PASS=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')   # 48 ký tự hex, không cần escape trong URL
+aws rds create-db-subnet-group --db-subnet-group-name thuquy --db-subnet-group-description "thuquy default VPC" \
+  --subnet-ids $(aws ec2 describe-subnets --filters Name=vpc-id,Values="$VPC" --query 'Subnets[].SubnetId' --output text)
+aws rds create-db-instance --db-instance-identifier thuquy-prod --engine postgres --engine-version 16 \
+  --db-instance-class db.t4g.micro --allocated-storage 20 --storage-type gp3 --storage-encrypted \
+  --master-username app --master-user-password "$DB_PASS" --db-name thuquy --db-subnet-group-name thuquy \
+  --vpc-security-group-ids "$RDS_SG" --no-publicly-accessible --no-multi-az --backup-retention-period 7
+aws rds wait db-instance-available --db-instance-identifier thuquy-prod   # vài phút
+DB_HOST=$(aws rds describe-db-instances --db-instance-identifier thuquy-prod \
+  --query 'DBInstances[0].Endpoint.Address' --output text)
+
+# 4. Secrets Manager: DATABASE_URL + ANTHROPIC_API_KEY (dán key khi được hỏi, không hiện ra màn hình)
+read -rsp "ANTHROPIC_API_KEY: " ANTHROPIC_API_KEY; echo
+aws secretsmanager create-secret --name thuquy/prod --secret-string "$(jq -n \
+  --arg db "postgres://app:$DB_PASS@$DB_HOST:5432/thuquy" --arg key "$ANTHROPIC_API_KEY" \
+  '{DATABASE_URL: $db, ANTHROPIC_API_KEY: $key}')"
+unset DB_PASS ANTHROPIC_API_KEY
+
+# 5. IAM role cho EC2: Session Manager + đúng các quyền app dùng (TS §13)
+aws iam create-role --role-name thuquy-ec2 --assume-role-policy-document \
+  '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+aws iam attach-role-policy --role-name thuquy-ec2 --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+aws iam put-role-policy --role-name thuquy-ec2 --policy-name app --policy-document "{\"Version\":\"2012-10-17\",\"Statement\":[
+  {\"Effect\":\"Allow\",\"Action\":[\"dynamodb:UpdateItem\",\"dynamodb:GetItem\"],\"Resource\":\"arn:aws:dynamodb:$AWS_REGION:$ACCOUNT:table/thuquy-rate-limit\"},
+  {\"Effect\":\"Allow\",\"Action\":\"secretsmanager:GetSecretValue\",\"Resource\":\"arn:aws:secretsmanager:$AWS_REGION:$ACCOUNT:secret:thuquy/prod-??????\"}]}"
+aws iam create-instance-profile --instance-profile-name thuquy-ec2
+aws iam add-role-to-instance-profile --instance-profile-name thuquy-ec2 --role-name thuquy-ec2
+sleep 15   # instance profile mới cần vài giây mới dùng được
+
+# 6. EC2 Ubuntu 24.04 ARM. Hop limit 2: container trong Docker cần thêm 1 bước mạng để tới IMDSv2 lấy credential.
+AMI=$(aws ssm get-parameter --name /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id \
+  --query Parameter.Value --output text)
+ROOT_DEV=$(aws ec2 describe-images --image-ids "$AMI" --query 'Images[0].RootDeviceName' --output text)
+cat > user-data.sh <<'EOF'
+#!/bin/bash
+fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab
+apt-get update && apt-get install -y docker.io docker-compose-v2 git jq unzip
+cd /tmp && curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip -o awscliv2.zip \
+  && unzip -q awscliv2.zip && ./aws/install
+usermod -aG docker ubuntu
+EOF
+aws ec2 run-instances --image-id "$AMI" --instance-type t4g.small \
+  --iam-instance-profile Name=thuquy-ec2 --security-group-ids "$EC2_SG" \
+  --metadata-options HttpTokens=required,HttpPutResponseHopLimit=2 \
+  --block-device-mappings "DeviceName=$ROOT_DEV,Ebs={VolumeSize=30,VolumeType=gp3}" \
+  --user-data file://user-data.sh \
+  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=thuquy-prod}]' \
+  --query 'Instances[0].InstanceId' --output text
+```
+
+**Lần đầu trên EC2:** EC2 → chọn `thuquy-prod` → Connect → Session Manager (đợi vài phút sau khi máy chạy để user-data cài xong).
+
+```bash
+sudo -iu ubuntu
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 && cat ~/.ssh/id_ed25519.pub
+# Dán public key vào GitHub → repo → Settings → Deploy keys → Add deploy key (không tick "Allow write access").
+ssh-keyscan github.com >> ~/.ssh/known_hosts
+git clone git@github.com:lcv-engineer/momo-techday-2026.git && cd momo-techday-2026
+cat > .env <<'EOF'
+LLM_PROVIDER=anthropic
+LLM_MODEL=claude-haiku-5-5
+AWS_REGION=ap-southeast-2
+RUST_LOG=info
+RATE_LIMIT_TABLE=thuquy-rate-limit
+EOF
+bash scripts/prod.sh   # in ra địa chỉ api và web
+```
+
+**Mỗi lần deploy:** Session Manager → `sudo -iu ubuntu`, rồi `cd momo-techday-2026 && bash scripts/prod.sh` (tự `git pull` nhánh `main`). Kiểm tra từ máy mình: `bash scripts/smoke.sh <địa chỉ api>`.
+
+Quick Tunnel đổi địa chỉ mỗi khi container `cloudflared` khởi động lại (kể cả khi reboot EC2): chạy lại `scripts/prod.sh` để build lại web với địa chỉ mới, và cập nhật QR/link đã gửi.
+
 ## Kiểm thử
 
 ```bash
