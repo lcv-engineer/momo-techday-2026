@@ -287,6 +287,19 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
                 .and_then(Value::as_str)
                 .and_then(|s| s.parse().ok())
                 .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
+            // Chống chia nhỏ (BL §6.5) cần tên quán; bill đến từ biểu quyết (status voting) đã qua bước đó.
+            let (no_merchant,): (bool,) = store::sqlx::query_as(
+                "SELECT e.status = 'draft' AND f.transparent AND e.merchant = ''
+                   FROM expenses e JOIN funds f ON f.id = e.fund_id WHERE e.id = $1",
+            )
+            .bind(expense)
+            .fetch_one(&mut *tx)
+            .await?;
+            if no_merchant {
+                return Err(ApiError::Unprocessable(
+                    "bill chưa có tên quán: đợi đọc bill xong, hoặc bấm Sửa món để nhập, rồi mới chi được".into(),
+                ));
+            }
             store::pay_expense(&mut tx, expense, ctx.session.now()).await?
         }
         _ => return Err(ApiError::Unprocessable(format!("intent chưa hỗ trợ: {intent}"))),

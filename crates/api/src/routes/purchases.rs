@@ -18,9 +18,6 @@ use crate::{
     state::AppState,
 };
 
-/// Biểu quyết mua: 24h (BL §6.5).
-const VOTE_HOURS: i64 = 24;
-
 type ItemRow = (Uuid, Uuid, Uuid, String, i64, String, bool, i32, i64);
 
 pub async fn purchase(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
@@ -63,7 +60,7 @@ pub async fn purchase(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uu
             "Mua {name} {} bằng tiền quỹ? Khoản này vượt ngưỡng nên cả nhóm biểu quyết.",
             store::fmt_vnd(amount)
         );
-        let closes = now + Duration::hours(VOTE_HOURS);
+        let closes = now + Duration::hours(store::spend_vote_hours(&mut tx, fund_id).await?);
         let vote_id = store::open_vote(
             &mut tx,
             ctx.session.id,

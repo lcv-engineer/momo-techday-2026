@@ -29,9 +29,6 @@ use crate::{
 };
 
 const MAX_IMAGE: usize = 2 * 1024 * 1024;
-/// Biểu quyết chi: 24h (BL §6.5).
-/// shortcut: BL §7.6 cho chọn 1h khi đang đi, nhưng chưa có route chuyển pha chuyến đi; thêm khi làm `/trips/:id/phase`.
-const VOTE_HOURS: i64 = 24;
 /// Chờ Lambda tối đa 60 giây (giờ thật), quá thì nhập tay.
 const LAMBDA_WAIT_SECS: i64 = 60;
 
@@ -166,16 +163,24 @@ pub async fn create(
     .await?;
 
     let mut out = json!({ "expense_id": expense_id, "receipt_id": receipt_id, "reading": receipt_id.is_some() });
+    let over = transparent && threshold::needs_vote(up.amount, balance, i64::from(pct), abs, 0);
+    if member && over {
+        // Khoản ứng trên ngưỡng: nhóm có 24h để phản đối (BL §7.6).
+        store::open_contest(&mut tx, expense_id, now).await?;
+        out["contest_hours"] = json!(store::CONTEST_HOURS);
+    }
     if !member {
         let amount = store::fmt_vnd(up.amount);
-        // shortcut: chống chia nhỏ theo người nhận (BL §6.5) chưa áp cho bill vì lúc gửi chưa biết tên quán.
-        if transparent && threshold::needs_vote(up.amount, balance, i64::from(pct), abs, 0) {
+        // Chưa biết tên quán nên chưa cộng dồn cùng người nhận; `store::recheck_threshold` làm khi có tên quán.
+        if over {
             store::sqlx::query("UPDATE expenses SET status = 'voting' WHERE id = $1")
                 .bind(expense_id)
                 .execute(&mut *tx)
                 .await?;
             let question = format!("Chi {amount} từ quỹ cho bill này? Khoản này vượt ngưỡng nên cả nhóm biểu quyết.");
-            let closes = now + Duration::hours(VOTE_HOURS);
+            let hours = store::spend_vote_hours(&mut tx, fund_id).await?;
+            let closes = now + Duration::hours(hours);
+            out["vote_hours"] = json!(hours);
             let vote_id = store::open_vote(
                 &mut tx,
                 ctx.session.id,
@@ -330,6 +335,7 @@ async fn detail(conn: &mut PgConnection, ctx: &Ctx, id: Uuid) -> ApiResult<Value
         }),
     };
     let (receipt_total, vat, service, discount, duplicate_of, claims_closed) = extra;
+    let contest = contest_view(conn, id, fund_id, advanced_by, &status, ctx).await?;
     Ok(json!({
         "id": id, "fund_id": fund_id, "merchant": merchant, "amount": amount, "payer": payer, "status": status,
         "created_by": name(&by), "advanced_by": advanced_by.map(|u| name(&u)), "split": split,
@@ -346,7 +352,48 @@ async fn detail(conn: &mut PgConnection, ctx: &Ctx, id: Uuid) -> ApiResult<Value
         "can_edit": creator == ctx.user.0 || role == "owner" || role == "co",
         "can_cancel": creator == ctx.user.0 && status != "cancelled" && !(payer == "fund" && status == "paid"),
         "result": result,
+        "contest": contest,
     }))
+}
+
+/// Cửa sổ phản đối khoản ứng (BL §7.6): hạn, số người phản đối / số người có quyền bầu, người gọi bấm được không.
+async fn contest_view(
+    conn: &mut PgConnection,
+    id: Uuid,
+    fund_id: Uuid,
+    advanced_by: Option<Uuid>,
+    status: &str,
+    ctx: &Ctx,
+) -> ApiResult<Value> {
+    let (until,): (Option<chrono::DateTime<chrono::Utc>>,) =
+        store::sqlx::query_as("SELECT contest_until_sim FROM expenses WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let Some(until) = until else { return Ok(Value::Null) };
+    let eligible = store::eligible_voters(conn, fund_id, "expense").await?;
+    let objectors: Vec<(Uuid,)> = store::sqlx::query_as("SELECT user_id FROM expense_objections WHERE expense_id = $1")
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+    let objected = objectors.iter().any(|o| o.0 == ctx.user.0);
+    let open = status == "paid" && ctx.session.now() < until;
+    Ok(json!({
+        "until_sim": until, "open": open,
+        "objections": objectors.iter().filter(|o| eligible.contains(&o.0)).count(), "eligible": eligible.len(),
+        "objected": objected,
+        "can_object": open && !objected && advanced_by != Some(ctx.user.0) && eligible.contains(&ctx.user.0),
+    }))
+}
+
+/// `POST /expenses/:id/object`: phản đối khoản ứng trên ngưỡng trong 24h (BL §7.6).
+pub async fn object(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    expense_access(&mut tx, &ctx, id).await?;
+    store::object_advance(&mut tx, id, ctx.user.0, ctx.session.now()).await?;
+    let out = detail(&mut tx, &ctx, id).await?;
+    tx.commit().await?;
+    Ok(Json(out))
 }
 
 /// `GET /expenses/:id`
@@ -431,6 +478,7 @@ pub async fn edit_items(
     .execute(&mut *tx)
     .await?;
     store::mark_duplicate(&mut tx, id, ctx.session.now()).await?;
+    store::recheck_threshold(&mut tx, id, ctx.session.now()).await?;
     store::announce(&mut tx, id, ctx.session.now()).await?;
     let out = detail(&mut tx, &ctx, id).await?;
     tx.commit().await?;

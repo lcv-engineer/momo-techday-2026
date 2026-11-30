@@ -452,7 +452,8 @@ kickoff → planning → collecting → pre_trip → traveling → settling → 
 **Trách nhiệm:** khoản chi kèm hóa đơn, đọc bill, chia đều hoặc theo món, ngoại lệ qua chat, quẹt chung từ quỹ, ngân sách sống.
 
 **Giao diện** **[Spec]**
-- HTTP: `POST /funds/:id/expenses` (multipart, kèm ảnh), `POST /expenses/:id/claims`, `GET/POST /shop/:merchant_id`.
+- HTTP: `POST /funds/:id/expenses` (multipart, kèm ảnh), `POST /expenses/:id/claims`, `POST /expenses/:id/object` (phản đối khoản ứng trên ngưỡng trong 24h), `GET/POST /shop/:merchant_id`.
+- Đang đi (`trips.phase = traveling`, chủ quỹ bật bằng `POST /trips/:fund_id/phase`): vote chi từ quỹ hết hạn sau 1 giờ.
 - Route AI: `receipt.extract`, `bill.exception`.
 - Hàm `domain`: `bill::split(items, mode, present, exceptions, claims, extras) -> Result<Vec<Share>, Questions>`, `allowance::daily`.
 

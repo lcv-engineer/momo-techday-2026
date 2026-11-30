@@ -478,3 +478,61 @@ pub async fn accept_pact(State(state): State<AppState>, ctx: Ctx, Path(fund_id):
     tx.commit().await?;
     Ok(Json(json!({ "fund_id": fund_id, "accepted": accepted, "members": total })))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseReq {
+    to: String,
+}
+
+/// `POST /trips/:fund_id/phase {to}`: chủ quỹ chuyển chuyến đi sang pha kế tiếp, chỉ đi tới (BL §7.1, quyết định 30/11).
+/// Lên kèo → lập quỹ đi qua luồng vote / xác nhận; ở đây chỉ collecting → pre_trip → traveling → settling.
+pub async fn set_phase(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(fund_id): Path<Uuid>,
+    Json(req): Json<PhaseReq>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    let row: Option<(String, Uuid)> = store::sqlx::query_as(
+        "SELECT t.phase, f.owner_id FROM trips t JOIN funds f ON f.id = t.fund_id
+          WHERE t.fund_id = $1 AND f.session_id = $2 FOR UPDATE OF t",
+    )
+    .bind(fund_id)
+    .bind(ctx.session.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (phase, owner) = row.ok_or(ApiError::NotFound("không tìm thấy chuyến đi"))?;
+    if owner != ctx.user.0 {
+        return Err(ApiError::NotFound("không tìm thấy chuyến đi"));
+    }
+    let (next, text) = match phase.as_str() {
+        "collecting" => ("pre_trip", "Đã chốt tiền, chuẩn bị lên đường."),
+        "pre_trip" => (
+            "traveling",
+            "Chuyến đi bắt đầu! Chụp bill gửi vào quỹ ở tab Bill. Biểu quyết chi từ quỹ giờ hết hạn sau 1 giờ.",
+        ),
+        "traveling" => ("settling", "Chuyến đi đã kết thúc. Biểu quyết chi từ quỹ trở lại hạn 24 giờ."),
+        _ => return Err(ApiError::Conflict("pha này không chuyển tay được")),
+    };
+    if req.to != next {
+        return Err(ApiError::Unprocessable(format!("chỉ chuyển được sang pha kế tiếp: {next}")));
+    }
+    store::sqlx::query("UPDATE trips SET phase = $2 WHERE fund_id = $1")
+        .bind(fund_id)
+        .bind(next)
+        .execute(&mut *tx)
+        .await?;
+    let m = NewMessage {
+        session_id: ctx.session.id,
+        fund_id,
+        to_user: None,
+        text,
+        card: None,
+        draft: false,
+        at_sim: ctx.session.now(),
+    };
+    store::post_message(&mut tx, m).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "fund_id": fund_id, "phase": next })))
+}

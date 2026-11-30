@@ -7,6 +7,17 @@ use uuid::Uuid;
 
 use crate::{owner_proposal, pay_expense, post_message, purchase_plan_item, schedule_job, NewMessage, StoreError};
 
+/// Hạn biểu quyết chi từ quỹ (bill, mua dịch vụ): 1 giờ khi chuyến đi đang đi, còn lại 24 giờ
+/// (BL §6.5; quyết định 30/11: tự động theo `trips.phase`, không có nút chọn).
+pub async fn spend_vote_hours(conn: &mut PgConnection, fund_id: Uuid) -> Result<i64, StoreError> {
+    let (traveling,): (bool,) =
+        sqlx::query_as("SELECT EXISTS (SELECT 1 FROM trips WHERE fund_id = $1 AND phase = 'traveling')")
+            .bind(fund_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    Ok(if traveling { 1 } else { 24 })
+}
+
 /// Mở biểu quyết: ghi vote, hẹn `vote_close`, gửi thẻ vào nhóm.
 #[allow(clippy::too_many_arguments)]
 pub async fn open_vote(

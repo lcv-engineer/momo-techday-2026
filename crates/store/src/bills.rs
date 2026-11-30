@@ -8,13 +8,16 @@ use std::collections::HashMap;
 use chrono::{DateTime, Duration, Utc};
 use domain::{
     bill::{self, Bill, Item, Kind, Mode, Question, Share},
-    AccountId, Amount, UserId,
+    threshold, AccountId, Amount, UserId,
 };
 use serde_json::{json, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{execute_transfer, fmt_vnd, post_message, schedule_job, vn_time, NewMessage, NewTransfer, StoreError};
+use crate::{
+    balance, eligible_voters, execute_transfer, fmt_vnd, open_vote, post_message, same_payee_24h, schedule_job,
+    spend_vote_hours, vn_time, NewMessage, NewTransfer, StoreError,
+};
 
 /// Món riêng chưa ai nhận sau 12 giờ → chia đều cho người có mặt (TS §7 `claim_timeout`).
 pub const CLAIM_HOURS: i64 = 12;
@@ -150,6 +153,7 @@ pub async fn apply_receipt(
                 .await?;
             set_bill_lines(conn, expense_id, v).await?;
             mark_duplicate(conn, expense_id, now).await?;
+            recheck_threshold(conn, expense_id, now).await?;
         }
         None => {
             sqlx::query("UPDATE receipts SET extract_state = 'fallback' WHERE id = $1")
@@ -382,4 +386,155 @@ pub async fn pay_expense(conn: &mut PgConnection, expense_id: Uuid, now: DateTim
     )
     .await?;
     Ok(fund_id)
+}
+
+type RecheckRow = (Uuid, Uuid, Uuid, i64, String, String, String, bool, i32, i64, Uuid);
+
+/// Bill quỹ trả vừa có tên quán (đọc bill hoặc sửa tay): cộng tiền quỹ đã chi cho quán đó trong 24 giờ
+/// (chống chia nhỏ, BL §6.5). Vượt ngưỡng → bỏ proposal đang chờ chủ quỹ, chuyển sang biểu quyết (quyết định 30/11).
+pub async fn recheck_threshold(
+    conn: &mut PgConnection,
+    expense_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let (fund_id, session_id, creator, amount, merchant, payer, status, transparent, pct, abs, account): RecheckRow =
+        sqlx::query_as(
+            "SELECT f.id, f.session_id, e.created_by, e.amount, e.merchant, e.payer, e.status, f.transparent,
+                    f.vote_pct, f.vote_abs, f.account_id
+               FROM expenses e JOIN funds f ON f.id = e.fund_id WHERE e.id = $1 FOR UPDATE OF e",
+        )
+        .bind(expense_id)
+        .fetch_one(&mut *conn)
+        .await?;
+    if payer != "fund" || status != "draft" || !transparent || merchant.is_empty() {
+        return Ok(());
+    }
+    let balance = balance(conn, AccountId(account)).await?;
+    let same = same_payee_24h(conn, fund_id, &merchant, now).await?;
+    if !threshold::needs_vote(amount, balance, i64::from(pct), abs, same) {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE proposals SET status = 'cancelled'
+          WHERE intent = 'pay_expense' AND status = 'pending' AND payload->>'expense_id' = $1",
+    )
+    .bind(expense_id.to_string())
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE expenses SET status = 'voting' WHERE id = $1").bind(expense_id).execute(&mut *conn).await?;
+    let hours = spend_vote_hours(conn, fund_id).await?;
+    let question = format!(
+        "Chi {} từ quỹ cho bill {merchant}? Cộng {} quỹ đã chi cho {merchant} trong 24 giờ qua là vượt ngưỡng, nên cả nhóm biểu quyết.",
+        fmt_vnd(amount),
+        fmt_vnd(same)
+    );
+    let closes = now + Duration::hours(hours);
+    open_vote(conn, session_id, fund_id, "expense", Some(expense_id), creator, &question, closes, now).await?;
+    Ok(())
+}
+
+/// Khoản ứng tiền túi trên ngưỡng: nhóm có 24 giờ để phản đối (BL §7.6).
+pub const CONTEST_HOURS: i64 = 24;
+
+/// Mở cửa sổ phản đối cho khoản ứng `expense_id`: ghi hạn, hẹn `contest_window`, báo nhóm.
+pub async fn open_contest(conn: &mut PgConnection, expense_id: Uuid, now: DateTime<Utc>) -> Result<(), StoreError> {
+    let until = now + Duration::hours(CONTEST_HOURS);
+    let (fund_id, session_id, amount, who): (Uuid, Uuid, i64, String) = sqlx::query_as(
+        "UPDATE expenses e SET contest_until_sim = $2 FROM funds f, users u
+          WHERE e.id = $1 AND f.id = e.fund_id AND u.id = e.advanced_by
+          RETURNING f.id, f.session_id, e.amount, u.display_name",
+    )
+    .bind(expense_id)
+    .bind(until)
+    .fetch_one(&mut *conn)
+    .await?;
+    schedule_job(conn, session_id, Some(fund_id), "contest_window", until, json!({ "expense_id": expense_id })).await?;
+    let text = format!(
+        "{who} ứng {} cho bill này. Khoản này vượt ngưỡng nên nhóm có 24 giờ để phản đối: thấy không đúng thì mở bill, \
+         bấm Phản đối. Quá nửa người có quyền bầu phản đối thì {who} tự chịu khoản này, quỹ không tính.",
+        fmt_vnd(amount)
+    );
+    let card = json!({ "type": "bill", "expense_id": expense_id });
+    post_message(
+        conn,
+        NewMessage { session_id, fund_id, to_user: None, text: &text, card: Some(card), draft: false, at_sim: now },
+    )
+    .await?;
+    Ok(())
+}
+
+/// `user` phản đối khoản ứng: chỉ trong hạn, chỉ người có quyền bầu, không phải người ứng. Trả trạng thái khoản chi.
+pub async fn object_advance(
+    conn: &mut PgConnection,
+    expense_id: Uuid,
+    user: Uuid,
+    now: DateTime<Utc>,
+) -> Result<String, StoreError> {
+    type ContestRow = (Uuid, String, Option<Uuid>, Option<DateTime<Utc>>);
+    let row: Option<ContestRow> =
+        sqlx::query_as("SELECT fund_id, status, advanced_by, contest_until_sim FROM expenses WHERE id = $1 FOR UPDATE")
+            .bind(expense_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let (fund_id, status, by, until) = row.ok_or(StoreError::State("không tìm thấy khoản chi"))?;
+    let Some(until) = until else { return Err(StoreError::State("khoản này không mở phản đối")) };
+    if status != "paid" || now >= until {
+        return Err(StoreError::State("đã hết hạn phản đối"));
+    }
+    if by == Some(user) {
+        return Err(StoreError::State("người ứng không phản đối khoản của chính mình"));
+    }
+    if !eligible_voters(conn, fund_id, "expense").await?.contains(&user) {
+        return Err(StoreError::State("chỉ thành viên đã góp mới được phản đối"));
+    }
+    sqlx::query(
+        "INSERT INTO expense_objections (expense_id, user_id, at_sim) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+    )
+    .bind(expense_id)
+    .bind(user)
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+    settle_contest(conn, expense_id, now).await
+}
+
+/// Đếm phản đối; quá bán người có quyền bầu → `contested` (người ứng tự chịu), báo nhóm.
+/// Gọi khi có phản đối mới và khi hết hạn (`contest_window`). Trả trạng thái khoản chi.
+pub async fn settle_contest(
+    conn: &mut PgConnection,
+    expense_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<String, StoreError> {
+    let row: Option<(Uuid, Uuid, String, i64, String)> = sqlx::query_as(
+        "SELECT e.fund_id, f.session_id, e.status, e.amount, u.display_name
+           FROM expenses e JOIN funds f ON f.id = e.fund_id JOIN users u ON u.id = e.advanced_by
+          WHERE e.id = $1 AND e.contest_until_sim IS NOT NULL FOR UPDATE OF e",
+    )
+    .bind(expense_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((fund_id, session_id, status, amount, who)) = row else { return Ok(String::new()) };
+    if status != "paid" {
+        return Ok(status);
+    }
+    let eligible = eligible_voters(conn, fund_id, "expense").await?;
+    let (objections,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM expense_objections WHERE expense_id = $1 AND user_id = ANY($2)")
+            .bind(expense_id)
+            .bind(&eligible)
+            .fetch_one(&mut *conn)
+            .await?;
+    if objections * 2 <= eligible.len() as i64 {
+        return Ok(status);
+    }
+    sqlx::query("UPDATE expenses SET status = 'contested' WHERE id = $1").bind(expense_id).execute(&mut *conn).await?;
+    let text =
+        format!("Quá nửa nhóm phản đối khoản {who} ứng {}: {who} tự chịu khoản này, quỹ không tính.", fmt_vnd(amount));
+    let card = json!({ "type": "bill", "expense_id": expense_id });
+    post_message(
+        conn,
+        NewMessage { session_id, fund_id, to_user: None, text: &text, card: Some(card), draft: false, at_sim: now },
+    )
+    .await?;
+    Ok("contested".into())
 }

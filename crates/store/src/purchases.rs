@@ -32,7 +32,8 @@ pub async fn queue_purchase_check(
     Ok(())
 }
 
-/// Tổng các khoản chi cùng người nhận trong 24 giờ trước `now` (chống chia nhỏ, BL §6.5).
+/// Tổng tiền quỹ đã chi cho cùng người nhận trong 24 giờ trước `now` (chống chia nhỏ, BL §6.5).
+/// Khoản thành viên ứng tiền túi không tính: tiền đó không đi ra từ quỹ.
 pub async fn same_payee_24h(
     conn: &mut PgConnection,
     fund_id: Uuid,
@@ -41,7 +42,8 @@ pub async fn same_payee_24h(
 ) -> Result<i64, StoreError> {
     let (sum,): (i64,) = sqlx::query_as(
         "SELECT COALESCE(SUM(amount), 0)::BIGINT FROM expenses
-          WHERE fund_id = $1 AND merchant = $2 AND status = 'paid' AND created_at_sim > $3",
+          WHERE fund_id = $1 AND lower(merchant) = lower($2) AND payer = 'fund' AND status = 'paid'
+            AND created_at_sim > $3",
     )
     .bind(fund_id)
     .bind(merchant)

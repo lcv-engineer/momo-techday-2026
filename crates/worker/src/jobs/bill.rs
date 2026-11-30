@@ -77,3 +77,10 @@ pub async fn claim_timeout(conn: &mut PgConnection, job: &Job) -> anyhow::Result
     store::close_claims(conn, expense_id, job.now).await?;
     Ok(Next::Done)
 }
+
+/// `contest_window`: hết 24 giờ phản đối khoản ứng trên ngưỡng → đếm lần cuối (BL §7.6).
+pub async fn contest_window(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Next> {
+    let expense_id = uuid_field(&job.payload, "expense_id")?;
+    store::settle_contest(conn, expense_id, job.now).await?;
+    Ok(Next::Done)
+}

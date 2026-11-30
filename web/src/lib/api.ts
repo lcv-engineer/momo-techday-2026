@@ -195,6 +195,7 @@ export const funds = {
   confirm: (sb: Sandbox, as: string, proposalId: string) => post(`/proposals/${proposalId}/confirm`, sb, as),
   cancel: (sb: Sandbox, as: string, proposalId: string) => post(`/proposals/${proposalId}/cancel`, sb, as),
   acceptPact: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/pact/accept`, sb, as),
+  setPhase: (sb: Sandbox, as: string, fundId: string, to: string) => post(`/trips/${fundId}/phase`, sb, as, { to }),
   /** Góp từ ví; bỏ `amount` = góp hết phần còn thiếu. */
   pay: (sb: Sandbox, as: string, obligationId: string, amount?: number) =>
     post(`/obligations/${obligationId}/pay`, sb, as, { idempotency_key: crypto.randomUUID(), amount }),
@@ -277,6 +278,15 @@ export type Expense = {
   result:
     | { shares: { user_id: string; name: string; amount: number }[] }
     | { questions: { text: string }[] };
+  /** Khoản ứng trên ngưỡng: cửa sổ 24h phản đối (BL §7.6). */
+  contest: {
+    until_sim: string;
+    open: boolean;
+    objections: number;
+    eligible: number;
+    objected: boolean;
+    can_object: boolean;
+  } | null;
 };
 
 /** Món sửa tay: cùng khuôn với kết quả đọc bill (`ai::receipt::Receipt`). */
@@ -312,6 +322,8 @@ export const bills = {
   claims: (sb: Sandbox, as: string, id: string, body: { item_ids: string[]; excluded_item_ids: string[]; present: boolean }) =>
     call<Expense>(`/expenses/${id}/claims`, { method: "POST", sandbox: sb, as, body: JSON.stringify(body) }),
   cancel: (sb: Sandbox, as: string, id: string) => post(`/expenses/${id}/cancel`, sb, as),
+  object: (sb: Sandbox, as: string, id: string) =>
+    call<Expense>(`/expenses/${id}/object`, { method: "POST", sandbox: sb, as }),
 };
 
 export const pay = {

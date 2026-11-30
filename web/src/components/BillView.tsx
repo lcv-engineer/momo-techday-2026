@@ -176,6 +176,29 @@ function BillDetail({ sandbox, as, id, onBack }: { sandbox: Sandbox; as: string;
         )}
         {bill.no_receipt_reason && <p className="mt-1 text-xs text-amber-700">Không hóa đơn: {bill.no_receipt_reason}</p>}
         {bill.duplicate_of && <p className="mt-1 text-xs text-rose-700">Có thể trùng với một bill khác đã gửi.</p>}
+        {bill.status === "voting" && <p className="mt-1 text-xs text-sky-700">Đang chờ cả nhóm biểu quyết chi từ quỹ.</p>}
+        {bill.contest && (
+          <div className="mt-1 text-xs">
+            {bill.status === "contested" ? (
+              <p className="text-rose-700">Quá nửa nhóm phản đối: {bill.advanced_by} tự chịu khoản này, quỹ không tính.</p>
+            ) : (
+              <p className="text-amber-700">
+                Khoản ứng vượt ngưỡng · {bill.contest.objections}/{bill.contest.eligible} người phản đối
+                {bill.contest.open ? ` · hạn ${new Date(bill.contest.until_sim).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}` : " · đã hết hạn phản đối, giữ nguyên"}
+              </p>
+            )}
+            {bill.contest.can_object && (
+              <button
+                className="mt-1 text-rose-700 underline"
+                disabled={a.busy}
+                onClick={() => a.run(async () => setBill(await bills.object(sandbox, as, id)), "Đã ghi phản đối của bạn")}
+              >
+                Phản đối
+              </button>
+            )}
+            {bill.contest.objected && <p className="text-neutral-500">Bạn đã phản đối.</p>}
+          </div>
+        )}
       </div>
       {/* eslint-disable-next-line @next/next/no-img-element -- ảnh là blob URL tải kèm header xác thực, next/image không tối ưu được */}
       {img && <img src={img} alt="Ảnh bill" className="max-h-48 w-full rounded-lg object-contain bg-neutral-100" />}

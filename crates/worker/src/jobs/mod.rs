@@ -45,6 +45,7 @@ pub async fn run(conn: &mut PgConnection, job: &Job, deps: &Deps) -> anyhow::Res
         "lock_check" => lock::run(conn, job).await,
         "receipt_result" => bill::result(conn, job, deps).await,
         "claim_timeout" => bill::claim_timeout(conn, job).await,
+        "contest_window" => bill::contest_window(conn, job).await,
         "vote_close" => {
             let vote_id = uuid_field(&job.payload, "vote_id")?;
             store::settle_vote(conn, vote_id, job.now).await?;

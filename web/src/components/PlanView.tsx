@@ -11,6 +11,23 @@ const voteLabel: Record<string, string> = {
   owner_decides: "hòa, chủ quỹ quyết",
 };
 
+const phaseLabel: Record<string, string> = {
+  kickoff: "lên kèo",
+  planning: "kế hoạch",
+  collecting: "tích lũy",
+  pre_trip: "trước chuyến",
+  traveling: "đang đi",
+  settling: "tất toán",
+  closed: "đã đóng",
+};
+
+/** Pha kế tiếp chủ quỹ chuyển tay được (POST /trips/:id/phase), kèm chữ trên nút. */
+const nextPhase: Record<string, [string, string]> = {
+  collecting: ["pre_trip", "Chốt tiền, chuẩn bị đi"],
+  pre_trip: ["traveling", "Bắt đầu chuyến đi"],
+  traveling: ["settling", "Kết thúc chuyến đi"],
+};
+
 /** Màn Kế hoạch + Du lịch (TS §8): lịch trình, dự toán "ước tính", vote, bản đồ, giao kèo. */
 export function PlanView({ plan, fund, sandbox, as }: { plan: TripPlan; fund: Fund | null; sandbox: Sandbox; as: string }) {
   const { run: act, message } = useAction();
@@ -22,6 +39,15 @@ export function PlanView({ plan, fund, sandbox, as }: { plan: TripPlan; fund: Fu
           {plan.destination} · {plan.days} ngày · {plan.people} người
         </p>
         {plan.depart_sim && <p className="text-xs text-neutral-500">Đi ngày {dateVn(plan.depart_sim)}</p>}
+        <p className="text-xs text-neutral-500">Pha: {phaseLabel[plan.phase] ?? plan.phase}</p>
+        {fund?.my_role === "owner" && nextPhase[plan.phase] && (
+          <button
+            className="btn-ghost mt-1"
+            onClick={() => act(() => funds.setPhase(sandbox, as, plan.fund_id, nextPhase[plan.phase][0]), "Đã chuyển pha")}
+          >
+            {nextPhase[plan.phase][1]}
+          </button>
+        )}
       </div>
 
       <TripMap origin={plan.origin} destination={plan.destination} collected={fund?.collected ?? 0} total={plan.total} />

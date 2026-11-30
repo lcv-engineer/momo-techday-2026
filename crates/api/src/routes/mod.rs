@@ -56,6 +56,8 @@ pub fn router(state: AppState) -> Router {
         .route("/expenses/{id}/items", put(expenses::edit_items))
         .route("/expenses/{id}/claims", post(expenses::claims))
         .route("/expenses/{id}/cancel", post(expenses::cancel))
+        .route("/expenses/{id}/object", post(expenses::object))
+        .route("/trips/{id}/phase", post(trips::set_phase))
         .route("/pay/{code}", get(pay::show).post(pay::submit))
         .with_state(state)
 }

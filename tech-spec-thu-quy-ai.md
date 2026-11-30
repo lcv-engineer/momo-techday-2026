@@ -234,7 +234,7 @@ POST /obligations/:id/need-time {option: installment|defer|bnpl, parts?: 2|3}   
 POST /funds/:id/leave
 
 Du lịch
-GET  /trips/:fund_id/plan                     POST /trips/:fund_id/phase {to}
+GET  /trips/:fund_id/plan                     POST /trips/:fund_id/phase {to}   (chủ quỹ; chỉ sang pha kế tiếp: collecting → pre_trip → traveling → settling)
 POST /plan-items/:id/purchase                 (tạo proposal mua; chủ quỹ duyệt; vượt ngưỡng → vote)
 
 Chi, bill, biểu quyết
@@ -243,6 +243,7 @@ GET  /expenses/:id                            GET  /expenses/:id/receipt   (ản
 PUT  /expenses/:id/items                      (sửa tay món + phần phụ, khuôn như receipt.extract; người gửi, chủ quỹ, đồng quản lý)
 POST /expenses/:id/claims {item_ids[], excluded_item_ids[], present}   (phần của chính người gọi, thay lựa chọn cũ)
 POST /expenses/:id/cancel                     (người gửi hủy, ví dụ bill trùng; bill quỹ đã chi thì không)
+POST /expenses/:id/object                     (phản đối khoản ứng trên ngưỡng trong 24h; người đã góp, không phải người ứng)
 POST /votes/:id/ballot {choice}
 POST /messages/:id/approve                    (chủ quỹ duyệt tin dịp tang)
 
@@ -432,6 +433,9 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 - **Khi Lambda lỗi hoặc chậm:** giữ nguyên câu mẫu cũ của `receipt.extract` (dữ liệu bóc sẵn của bill demo, hoặc người dùng nhập tay), giao diện hiện nhãn "dữ liệu dự phòng".
 - **Lambda lấy `ANTHROPIC_API_KEY` từ secret `thuquy/prod` trong Secrets Manager** lúc khởi động (quyết định 30/11), không đặt key trong cấu hình Lambda. Lambda không thử lại khi lỗi (`maximum-retry-attempts 0`): lỗi nào cũng ghi kết quả dự phòng.
 - **Bill trùng:** cùng quỹ, cùng quán, cùng tổng, gửi cách nhau ≤ 2 giờ (giờ sandbox) → agent hỏi lại, người gửi sau bấm Hủy bill (quyết định 30/11).
+- **Biểu quyết chi từ quỹ khi đang đi** (quyết định 30/11): `trips.phase = traveling` thì mọi vote chi từ quỹ (bill, mua dịch vụ) tự hết hạn sau 1 giờ, các pha khác 24 giờ; không có nút chọn. Chủ quỹ chuyển pha bằng `POST /trips/:fund_id/phase`, chỉ đi tới.
+- **Phản đối khoản ứng** (BL §7.6, quyết định 30/11): khoản ứng tiền túi vượt ngưỡng mở 24 giờ phản đối (`contest_window`). Quá nửa người có quyền bầu phản đối → khoản chi `contested`: người ứng tự chịu, không tính vào phần đã góp. Hết hạn chưa đủ quá nửa → giữ nguyên.
+- **Chống chia nhỏ cho bill quỹ trả** (BL §6.5, quyết định 30/11): lúc gửi chưa biết tên quán nên chỉ so ngưỡng với chính khoản đó. Khi đọc bill hoặc sửa tay có tên quán, cộng tiền quỹ đã chi cho quán đó trong 24 giờ; vượt ngưỡng → bỏ proposal chờ chủ quỹ, chuyển biểu quyết. Quỹ minh bạch: chủ quỹ chưa chi được bill chưa có tên quán.
 - **Người trả bill** (quyết định 30/11): "Tôi ứng tiền túi" (khoản chi `paid` ngay, cộng vào phần đã góp khi tất toán) hoặc "Quỹ trả" (không vượt số dư; vượt ngưỡng §6.5 → biểu quyết, dưới ngưỡng → chủ quỹ xác nhận).
 - **Dựng:** `scripts/lambda.sh` build `target/lambda/receipt.zip` (Amazon Linux 2023, x86_64); `scripts/aws-bill.sh` chạy trong CloudShell tạo bucket, role, hàm và thêm quyền cho role EC2 (README).
 - **Local:** không đặt `RATE_LIMIT_TABLE` thì không đếm tần suất (chỉ local). Không đặt `RECEIPTS_BUCKET` thì ảnh lưu `bytea` như `0002`, và `api` gọi `receipt.extract` trực tiếp.

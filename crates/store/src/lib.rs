@@ -19,8 +19,9 @@ use domain::ledger::LedgerError;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
 pub use bills::{
-    announce, apply_receipt, close_claims, item_names, load_bill, mark_duplicate, pay_expense, question_text,
-    set_bill_lines, split_expense, user_names, CLAIM_HOURS,
+    announce, apply_receipt, close_claims, item_names, load_bill, mark_duplicate, object_advance, open_contest,
+    pay_expense, question_text, recheck_threshold, set_bill_lines, settle_contest, split_expense, user_names,
+    CLAIM_HOURS, CONTEST_HOURS,
 };
 pub use jobs::schedule_job;
 pub use ledger::{balance, execute_transfer, NewTransfer};
@@ -31,7 +32,7 @@ pub use proposals::owner_proposal;
 pub use purchases::{purchase_plan_item, queue_purchase_check, same_payee_24h, PURCHASE_ORDER_SQL};
 pub use schedule::{collect_dates, fmt_vnd, one_off_remind_times, period_remind_times, vn_time, COLLECT_DAY};
 pub use sqlx;
-pub use votes::{eligible_voters, open_vote, settle_vote};
+pub use votes::{eligible_voters, open_vote, settle_vote, spend_vote_hours};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
