@@ -37,10 +37,17 @@ pub struct KickoffForm {
     #[serde(default)]
     pub origin: Option<String>,
     pub days: u32,
-    pub budget_per_person: Amount,
+    /// Budget mỗi người, hoặc `budget_total` cho cả nhóm (code chia theo số người đi). Đúng một trong hai.
+    #[serde(default)]
+    pub budget_per_person: Option<Amount>,
+    #[serde(default)]
+    pub budget_total: Option<Amount>,
     pub depart_in_months: u32,
     #[serde(default)]
     pub split_mode: Option<String>,
+    /// Người đi chuyến này; rỗng = cả nhóm. Người lên kèo luôn đi.
+    #[serde(default)]
+    pub member_ids: Vec<Uuid>,
 }
 
 /// `POST /trips`: form lên kèo thủ công (cũng là đường dự phòng khi Router lỗi).
@@ -157,8 +164,27 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     let origin: String = f.origin.unwrap_or_default().trim().chars().take(100).collect();
 
     let mut conn = state.pool.acquire().await?;
-    let members = session_people(&mut conn, ctx.session.id).await?;
+    let group = session_people(&mut conn, ctx.session.id).await?;
+    let members = if f.member_ids.is_empty() {
+        group
+    } else {
+        let mut m = f.member_ids.clone();
+        if !m.contains(&ctx.user.0) {
+            m.push(ctx.user.0);
+        }
+        m.sort();
+        m.dedup();
+        if m.iter().any(|u| !group.contains(u)) {
+            return Err(ApiError::BadRequest("có người đi không thuộc nhóm".into()));
+        }
+        m
+    };
     let people = members.len() as u32;
+    let budget_per_person = match (f.budget_per_person, f.budget_total) {
+        (Some(b), None) => b,
+        (None, Some(t)) => Amount::new(t.vnd() / i64::from(people.max(1)))?,
+        _ => return Err(ApiError::BadRequest("cần đúng một trong budget_per_person hoặc budget_total".into())),
+    };
     let pricing = load_pricing(&mut conn, f.destination.trim()).await?;
     drop(conn);
 
@@ -169,8 +195,7 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
         .collect();
     let llm = state.llm_for(ctx.session.id).await;
     let out =
-        ai::planner::plan(llm.as_ref(), &pricing.destination, people, f.days, f.budget_per_person.vnd(), &entries)
-            .await;
+        ai::planner::plan(llm.as_ref(), &pricing.destination, people, f.days, budget_per_person.vnd(), &entries).await;
     state.log_llm(ctx.session.id, ai::planner::ROUTE, llm.as_ref(), &out).await;
 
     let mut lines = price_lines(&pricing, &out.value.catalog_ids, people, f.days);
@@ -230,7 +255,7 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     .bind(&destination)
     .bind(people as i32)
     .bind(f.days as i32)
-    .bind(f.budget_per_person.vnd())
+    .bind(budget_per_person.vnd())
     .bind(depart)
     .bind(store::COLLECT_DAY as i32)
     .bind(monthly)
@@ -275,7 +300,7 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
             "type": "trip_plan", "destination": destination, "origin": origin, "people": people, "days": f.days,
             "plan_days": plan_days, "items": items, "total": total, "monthly_amount": monthly, "months": months,
             "depart_sim": depart, "lock_sim": lock, "first_due_sim": first_due,
-            "over_budget": total > f.budget_per_person.vnd() * i64::from(people), "over_cap": total > FUND_CAP,
+            "over_budget": total > budget_per_person.vnd() * i64::from(people), "over_cap": total > FUND_CAP,
             "estimated": true, "plan_fallback": out.fallback_used,
         }
     }))

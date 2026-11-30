@@ -4,7 +4,7 @@
 //! shortcut: chưa nhớ "ý định đang chờ" giữa các lượt (ai-agents §15.1 mục 3); thiếu thông tin thì hỏi lại
 //! trong câu trả lời, người dùng gõ lại cả câu. Thêm bảng ý định chờ khi làm hội thoại nhiều lượt.
 
-use ai::router::{Intent, Occasion as RouterOccasion, Route, SplitMode};
+use ai::router::{BudgetScope, Intent, Occasion as RouterOccasion, Route, SplitMode};
 use axum::{extract::State, Json};
 use domain::{guard, Amount};
 use serde::Deserialize;
@@ -35,7 +35,7 @@ fn label(field: &str) -> &'static str {
     match field {
         "destination" => "điểm đến",
         "days" => "số ngày",
-        "budget_per_person" => "budget mỗi người",
+        "budget" => "budget",
         "depart_in_months" => "khi nào đi",
         "title" => "tên quỹ",
         "amount_per_member" => "số tiền mỗi người",
@@ -79,13 +79,13 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     .execute(&mut *conn)
     .await?;
 
-    let names: Vec<(String,)> = store::sqlx::query_as(
-        "SELECT display_name FROM users WHERE session_id = $1 AND kind = 'personal' ORDER BY display_name",
+    let group: Vec<(Uuid, String)> = store::sqlx::query_as(
+        "SELECT id, display_name FROM users WHERE session_id = $1 AND kind = 'personal' ORDER BY display_name",
     )
     .bind(ctx.session.id)
     .fetch_all(&mut *conn)
     .await?;
-    let names: Vec<String> = names.into_iter().map(|n| n.0).collect();
+    let names: Vec<String> = group.iter().map(|n| n.1.clone()).collect();
     drop(conn);
     let today = store::vn_time(now).format("%Y-%m-%d").to_string();
     let llm = state.llm_for(ctx.session.id).await;
@@ -102,7 +102,7 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     let r: Route = out.value;
     let reply = match r.intent {
         Intent::KickoffTrip => {
-            let budget = guarded(r.budget_per_person, &said);
+            let budget = guarded(r.budget, &said);
             let mut missing = vec![];
             if r.destination.as_deref().map(str::trim).unwrap_or("").is_empty() {
                 missing.push("destination");
@@ -111,24 +111,48 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                 missing.push("days");
             }
             if budget.is_none() {
-                missing.push("budget_per_person");
+                missing.push("budget");
             }
             if r.depart_in_months.is_none() {
                 missing.push("depart_in_months");
             }
+            let split_mode = r.split_mode.map(|m| match m {
+                SplitMode::Equal => "equal".to_string(),
+                SplitMode::Items => "items".to_string(),
+            });
+            let people_mismatch = r.people.is_some_and(|p| p as usize != group.len());
             if !missing.is_empty() {
                 ask(&missing)
+            } else if people_mismatch || r.budget_scope.is_none() {
+                // Hỏi lại bằng nút (đi thẳng tới `POST /trips`, không qua Router): ai đi, budget cho ai.
+                let amount = budget.unwrap_or_default();
+                let mut questions = vec![];
+                if let Some(p) = r.people.filter(|_| people_mismatch) {
+                    questions.push(format!("Nhóm có {} người, bạn nói {p} người. Ai đi chuyến này?", group.len()));
+                }
+                if r.budget_scope.is_none() {
+                    questions.push(format!("Budget {} là cho cả nhóm hay mỗi người?", store::fmt_vnd(amount)));
+                }
+                let members: Vec<Value> = group.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+                json!({
+                    "type": "kickoff_confirm", "text": questions.join(" "),
+                    "form": { "destination": r.destination, "origin": r.origin, "days": r.days,
+                              "depart_in_months": r.depart_in_months, "split_mode": split_mode },
+                    "budget": amount, "budget_scope": r.budget_scope, "people_said": r.people,
+                    "ask_people": people_mismatch, "members": members,
+                })
             } else {
+                let amount = Amount::new(budget.unwrap_or_default())?;
+                let total = r.budget_scope == Some(BudgetScope::Total);
                 let form = KickoffForm {
                     destination: r.destination.clone().unwrap_or_default(),
                     origin: r.origin.clone(),
                     days: r.days.unwrap_or_default(),
-                    budget_per_person: Amount::new(budget.unwrap_or_default())?,
+                    budget_per_person: (!total).then_some(amount),
+                    budget_total: total.then_some(amount),
                     depart_in_months: r.depart_in_months.unwrap_or_default(),
-                    split_mode: r.split_mode.map(|m| match m {
-                        SplitMode::Equal => "equal".to_string(),
-                        SplitMode::Items => "items".to_string(),
-                    }),
+                    split_mode,
+                    member_ids: vec![],
                 };
                 kickoff(&state, &ctx, form).await?
             }

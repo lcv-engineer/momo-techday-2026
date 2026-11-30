@@ -35,6 +35,33 @@ pub fn per_day_cost(per_person_per_day: i64, people: u32, days: u32) -> i64 {
     per_person_per_day * i64::from(people) * i64::from(days)
 }
 
+/// Mức góp các kỳ còn lại khi dự toán hoặc số người đổi (có người rút, BL §7.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Raise {
+    /// Mức góp hiện tại vẫn đủ.
+    NotNeeded,
+    /// Mức góp mới cho các kỳ còn lại.
+    To(i64),
+    /// Thiếu tiền nhưng không còn kỳ góp nào trước hạn chốt: phần thiếu xử lý lúc chốt tiền.
+    NoPeriodsLeft,
+}
+
+/// Mỗi người cần góp `total ÷ people` cho cả chuyến; đã và sẽ góp `monthly × periods_total`.
+/// Phần thiếu chia đều cho `periods_left` kỳ còn lại, làm tròn lên 10.000đ.
+pub fn raised_monthly(total: i64, people: u32, monthly: i64, periods_total: u32, periods_left: u32) -> Raise {
+    if people == 0 {
+        return Raise::NotNeeded;
+    }
+    let extra = ceil_div(total, i64::from(people)) - monthly * i64::from(periods_total);
+    if extra <= 0 {
+        return Raise::NotNeeded;
+    }
+    if periods_left == 0 {
+        return Raise::NoPeriodsLeft;
+    }
+    Raise::To(monthly + ceil_div(ceil_div(extra, i64::from(periods_left)), 10_000) * 10_000)
+}
+
 /// `i64::div_ceil` chưa ổn định; số tiền ở đây không âm nên dùng công thức thường.
 fn ceil_div(a: i64, b: i64) -> i64 {
     (a + b - 1) / b
@@ -43,6 +70,16 @@ fn ceil_div(a: i64, b: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raised_monthly_spreads_gap_over_periods_left() {
+        // 5 người, 920k × 3 kỳ; một người rút, dự toán còn 13.250.000 cho 4 người → mỗi người 3.312.500.
+        // Thiếu 3.312.500 − 2.760.000 = 552.500, chia 2 kỳ còn lại = 276.250 → làm tròn 280.000.
+        assert_eq!(raised_monthly(13_250_000, 4, 920_000, 3, 2), Raise::To(1_200_000));
+        assert_eq!(raised_monthly(13_250_000, 4, 920_000, 3, 0), Raise::NoPeriodsLeft);
+        assert_eq!(raised_monthly(11_000_000, 4, 920_000, 3, 2), Raise::NotNeeded);
+        assert_eq!(raised_monthly(1, 0, 0, 0, 0), Raise::NotNeeded);
+    }
 
     #[test]
     fn bl_7_4_example() {

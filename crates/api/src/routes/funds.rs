@@ -177,6 +177,8 @@ pub async fn pay_obligation(
         "SELECT o.user_id, o.amount_due, o.pay_code, f.account_id, f.status, {PAID_SQL}, f.id, o.arrangement
            FROM obligations o JOIN periods pe ON pe.id = o.period_id JOIN funds f ON f.id = pe.fund_id
           WHERE o.id = $1 AND f.session_id = $2 AND o.parent_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM fund_members m
+                             WHERE m.fund_id = f.id AND m.user_id = o.user_id AND m.left_at IS NOT NULL)
           FOR UPDATE OF o"
     ))
     .bind(id)

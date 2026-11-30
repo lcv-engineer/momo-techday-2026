@@ -76,7 +76,10 @@ pub(super) async fn run(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Ne
     // Nhắc riêng từng người còn nợ phần góp (không nêu tên ai trong nhóm).
     let owing: Vec<(Uuid, i64)> = store::sqlx::query_as(&format!(
         "SELECT o.user_id, SUM(o.amount_due - {})::BIGINT FROM obligations o JOIN periods pe ON pe.id = o.period_id
-          WHERE pe.fund_id = $1 AND o.parent_id IS NULL GROUP BY o.user_id",
+          WHERE pe.fund_id = $1 AND o.parent_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM fund_members m
+                             WHERE m.fund_id = pe.fund_id AND m.user_id = o.user_id AND m.left_at IS NOT NULL)
+          GROUP BY o.user_id",
         store::PAID_SQL
     ))
     .bind(fund_id)

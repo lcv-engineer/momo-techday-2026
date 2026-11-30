@@ -2,10 +2,14 @@
 
 use chrono::{DateTime, Utc};
 use domain::vote;
+use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{owner_proposal, pay_expense, post_message, purchase_plan_item, schedule_job, NewMessage, StoreError};
+use crate::{
+    apply_rebalance, owner_proposal, pay_expense, post_message, purchase_plan_item, schedule_job, NewMessage,
+    StoreError,
+};
 
 /// Hạn biểu quyết chi từ quỹ (bill, mua dịch vụ): 1 giờ khi chuyến đi đang đi, còn lại 24 giờ
 /// (BL §6.5; quyết định 30/11: tự động theo `trips.phase`, không có nút chọn).
@@ -31,9 +35,29 @@ pub async fn open_vote(
     closes_at_sim: DateTime<Utc>,
     now: DateTime<Utc>,
 ) -> Result<Uuid, StoreError> {
+    let v = NewVote { session_id, fund_id, subject, subject_id, proposer, question, closes_at_sim, options: None };
+    open_vote_with(conn, v, now).await
+}
+
+pub struct NewVote<'a> {
+    pub session_id: Uuid,
+    pub fund_id: Uuid,
+    pub subject: &'a str,
+    pub subject_id: Option<Uuid>,
+    pub proposer: Uuid,
+    pub question: &'a str,
+    pub closes_at_sim: DateTime<Utc>,
+    /// `Some` = vote chọn phương án: `[{key, label, ...}]`, key là `a`, `b` hoặc `c`.
+    pub options: Option<Value>,
+}
+
+/// Như [`open_vote`], có thể kèm danh sách phương án.
+pub async fn open_vote_with(conn: &mut PgConnection, v: NewVote<'_>, now: DateTime<Utc>) -> Result<Uuid, StoreError> {
+    let NewVote { session_id, fund_id, subject, subject_id, proposer, question, closes_at_sim, options } = v;
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO votes (id, fund_id, subject, subject_id, closes_at_sim, proposer_id) VALUES ($1,$2,$3,$4,$5,$6)",
+        "INSERT INTO votes (id, fund_id, subject, subject_id, closes_at_sim, proposer_id, options)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)",
     )
     .bind(id)
     .bind(fund_id)
@@ -41,11 +65,13 @@ pub async fn open_vote(
     .bind(subject_id)
     .bind(closes_at_sim)
     .bind(proposer)
+    .bind(&options)
     .execute(&mut *conn)
     .await?;
     schedule_job(conn, session_id, Some(fund_id), "vote_close", closes_at_sim, serde_json::json!({ "vote_id": id }))
         .await?;
-    let card = serde_json::json!({ "type": "vote", "vote_id": id, "subject": subject, "closes_at_sim": closes_at_sim });
+    let card = serde_json::json!({ "type": "vote", "vote_id": id, "subject": subject, "closes_at_sim": closes_at_sim,
+                                   "options": options });
     post_message(
         conn,
         NewMessage { session_id, fund_id, to_user: None, text: question, card: Some(card), draft: false, at_sim: now },
@@ -80,15 +106,16 @@ pub async fn settle_vote(
     vote_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<Option<&'static str>, StoreError> {
-    type VoteRow = (Uuid, Uuid, String, Option<Uuid>, DateTime<Utc>, String, Option<Uuid>, Uuid);
+    type VoteRow = (Uuid, Uuid, String, Option<Uuid>, DateTime<Utc>, String, Option<Uuid>, Uuid, Option<Value>);
     let row: Option<VoteRow> = sqlx::query_as(
-        "SELECT v.fund_id, f.session_id, v.subject, v.subject_id, v.closes_at_sim, v.status, v.proposer_id, f.owner_id
+        "SELECT v.fund_id, f.session_id, v.subject, v.subject_id, v.closes_at_sim, v.status, v.proposer_id, f.owner_id,
+                v.options
            FROM votes v JOIN funds f ON f.id = v.fund_id WHERE v.id = $1 FOR UPDATE OF v",
     )
     .bind(vote_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((fund_id, session_id, subject, subject_id, closes_at, status, proposer, owner)) = row else {
+    let Some((fund_id, session_id, subject, subject_id, closes_at, status, proposer, owner, options)) = row else {
         return Ok(None);
     };
     if status != "open" {
@@ -99,6 +126,10 @@ pub async fn settle_vote(
         .bind(vote_id)
         .fetch_all(&mut *conn)
         .await?;
+    if let Some(options) = options {
+        let ctx = OptionVote { vote_id, session_id, fund_id, owner, subject: &subject, now };
+        return settle_option_vote(conn, &ctx, &options, &eligible, &ballots, now >= closes_at).await;
+    }
     let ballots: Vec<(Uuid, vote::Choice)> = ballots
         .into_iter()
         .filter(|(u, _)| eligible.contains(u))
@@ -149,6 +180,84 @@ pub async fn settle_vote(
     post_message(
         conn,
         NewMessage { session_id, fund_id, to_user: None, text, card: Some(card), draft: false, at_sim: now },
+    )
+    .await?;
+    Ok(Some(new_status))
+}
+
+struct OptionVote<'a> {
+    vote_id: Uuid,
+    session_id: Uuid,
+    fund_id: Uuid,
+    owner: Uuid,
+    subject: &'a str,
+    now: DateTime<Utc>,
+}
+
+/// Phương án `key` trong danh sách phương án của vote.
+pub fn vote_option<'a>(options: &'a Value, key: &str) -> Option<&'a Value> {
+    options.as_array()?.iter().find(|o| o.get("key").and_then(Value::as_str) == Some(key))
+}
+
+/// Đếm phiếu vote chọn phương án (`domain::vote::tally_options`). Thắng → áp phương án;
+/// hòa → mỗi phương án một thẻ cho chủ quỹ, chủ quỹ xác nhận một thẻ thì các thẻ kia tự hủy.
+async fn settle_option_vote(
+    conn: &mut PgConnection,
+    v: &OptionVote<'_>,
+    options: &Value,
+    eligible: &[Uuid],
+    ballots: &[(Uuid, String)],
+    expired: bool,
+) -> Result<Option<&'static str>, StoreError> {
+    let list = options.as_array().cloned().unwrap_or_default();
+    let keys: Vec<&str> = list.iter().filter_map(|o| o.get("key").and_then(Value::as_str)).collect();
+    let counts: Vec<usize> =
+        keys.iter().map(|k| ballots.iter().filter(|(u, c)| eligible.contains(u) && c.as_str() == *k).count()).collect();
+    let (new_status, result, text) = match vote::tally_options(eligible.len(), &counts, expired) {
+        vote::OptionOutcome::Open => return Ok(None),
+        vote::OptionOutcome::Won(i) => {
+            let label = list[i].get("label").and_then(Value::as_str).unwrap_or_default();
+            ("passed", Some(keys[i]), format!("Nhóm đã chọn: {label}"))
+        }
+        vote::OptionOutcome::OwnerDecides => {
+            ("owner_decides", None, "Biểu quyết hòa phiếu, chủ quỹ sẽ quyết định.".into())
+        }
+    };
+    sqlx::query("UPDATE votes SET status = $2, result = $3 WHERE id = $1")
+        .bind(v.vote_id)
+        .bind(new_status)
+        .bind(result)
+        .execute(&mut *conn)
+        .await?;
+    match result {
+        Some(key) => {
+            let option = list.iter().find(|o| o.get("key").and_then(Value::as_str) == Some(key)).cloned();
+            if let Some(option) = option {
+                apply_rebalance(conn, v.session_id, v.fund_id, &option, v.now).await?;
+            }
+        }
+        None => {
+            for o in &list {
+                let label = o.get("label").and_then(Value::as_str).unwrap_or_default();
+                let payload = serde_json::json!({ "vote_id": v.vote_id, "option": o.get("key") });
+                let text = format!("Biểu quyết hòa phiếu. Bạn quyết: bấm xác nhận nếu chọn \u{201c}{label}\u{201d}.");
+                owner_proposal(conn, v.session_id, v.fund_id, v.owner, "rebalance", payload, &text, v.now).await?;
+            }
+        }
+    }
+    let card = serde_json::json!({ "type": "vote_result", "vote_id": v.vote_id, "subject": v.subject,
+                                   "status": new_status, "result": result });
+    post_message(
+        conn,
+        NewMessage {
+            session_id: v.session_id,
+            fund_id: v.fund_id,
+            to_user: None,
+            text: &text,
+            card: Some(card),
+            draft: false,
+            at_sim: v.now,
+        },
     )
     .await?;
     Ok(Some(new_status))

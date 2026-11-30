@@ -138,6 +138,14 @@ export function PlanView({ plan, fund, sandbox, as }: { plan: TripPlan; fund: Fu
               Tôi đồng ý giao kèo
             </button>
           )}
+          {fund && fund.my_role !== "owner" && ["collecting", "pre_trip"].includes(plan.phase) && (
+            <button
+              className="btn-ghost mt-2 block"
+              onClick={() => act(() => funds.leave(sandbox, as, plan.fund_id), "Đã tính số hoàn. Xem thẻ xác nhận trong tab Chat.")}
+            >
+              Tôi không đi nữa
+            </button>
+          )}
         </div>
       )}
       <ActionNote message={message} />

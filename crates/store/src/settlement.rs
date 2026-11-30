@@ -106,6 +106,13 @@ pub async fn settlement_table(conn: &mut PgConnection, fund_id: Uuid) -> Result<
             Err(_) => open_bills.push(id),
         }
     }
+    // Người đã rút khỏi chuyến: số quỹ đã hoàn cho họ tính như phần đã tiêu, nên số dư của họ về 0 (BL §7.3).
+    let refunds: Vec<(Uuid, i64)> =
+        sqlx::query_as("SELECT user_id, refund FROM trip_leaves WHERE fund_id = $1 AND refund > 0")
+            .bind(fund_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    shares.extend(refunds.into_iter().map(|(u, r)| (UserId(u), r)));
     let contribs: Vec<(UserId, i64)> = paid_in.iter().map(|&(u, a)| (UserId(u), a)).collect();
     let mut names: HashMap<Uuid, String> = members.into_iter().collect();
     // Thành viên chưa góp, chưa tiêu vẫn có một dòng.

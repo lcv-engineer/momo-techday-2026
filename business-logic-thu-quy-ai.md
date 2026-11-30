@@ -223,6 +223,11 @@ Ví dụ: *"Góp quà cưới Minh, mỗi người 500k, hạn thứ 6"* hoặc 
 | Người được tặng | Có tên trong câu và thuộc nhóm → loại khỏi danh sách góp, ẩn quỹ với họ (agent hỏi xác nhận) |
 | Quỹ minh bạch | Hỏi chủ quỹ có bật không (D2) |
 
+**Lên kèo du lịch (quyết định 30/11):** thành viên của quỹ du lịch là **những người sẽ đi**.
+- Câu nói số người khác số người trong nhóm ("cho nhóm 4 người" mà nhóm có 5) → agent hỏi **"Ai đi chuyến này?"**, kèm danh sách tick sẵn cả nhóm. Người lên kèo luôn đi. Quỹ và dự toán tính theo người được chọn.
+- Budget: câu ghi "/người", "mỗi người" → budget mỗi người; ghi "cả nhóm", "tổng" → budget cả nhóm, code chia đều theo số người đi. Câu chỉ ghi số tiền ("budget 6tr") → agent hỏi bằng 2 nút **"Cho cả nhóm" / "Mỗi người"**.
+- Câu trả lời là nút bấm, đi thẳng tới code, không phải gõ lại câu.
+
 Agent hỏi tối đa 2 câu, phần còn lại dùng mặc định và hiện rõ trên **thẻ xác nhận**. Không tạo quỹ khi chưa bấm xác nhận. Sau khi tạo: agent soạn tin mời kèm link và QR để chủ quỹ **chia sẻ ra Zalo / Messenger**.
 
 **Khung chat của Quỹ (trong MoMo):** mọi trao đổi về tiền diễn ra ở đây, không phải trong Zalo: thẻ nhắc, thẻ biểu quyết, thẻ xác nhận, ảnh bill và phần chia, ngoại lệ ("t với Bình uống bia thôi"), agent hỏi lại món chưa rõ, báo cáo, tất toán. Không thay Zalo: chuyện phiếm vẫn ở Zalo, agent chỉ gửi link / ảnh (bản đồ hành trình, báo cáo) ra ngoài để kéo mọi người về Quỹ. Vì vậy không phụ thuộc API Zalo; tin nhắn gắn sẵn với quỹ, bill và thành viên. Ai không muốn gõ vẫn bấm chọn món của mình trên màn bill. MoMo hiện có khung chat trong Quỹ chưa: **[CXN]**; MVP giả lập khung chat này.
@@ -339,6 +344,19 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 - **Trễ góp:** trễ 1 kỳ → nhắc riêng như thường. Trễ 2 kỳ liên tiếp → agent hỏi riêng "bạn còn đi không?", kèm lựa chọn chia đợt / lùi hạn (§8.3). Agent không tự đưa ai ra khỏi kèo.
 - **Sửa giao kèo:** cần 2/3 ⚙ thành viên đã vào kèo đồng ý; luật mới chỉ áp cho sự việc sau khi sửa.
 - **Có người muốn rút:** agent tính số được hoàn theo bảng trên, trình cho người rút và chủ quỹ; người rút bấm xác nhận số tiền; nhóm được báo "Lan đã rút khỏi chuyến" (không nêu lý do).
+- **Chi tiết luật rút (quyết định 30/11):**
+  - Rút được khi chuyến đi đang tích lũy hoặc trước chuyến. Chủ quỹ không rút.
+  - Luồng: người rút bấm "Tôi không đi nữa" → xem số được hoàn, bấm xác nhận → chủ quỹ duyệt → quỹ hoàn **ngay** về ví người rút.
+  - "Hoàn lại được" theo chính sách của từng vé, phòng (cờ trong danh mục), không theo loại. Vé tính theo suất (xe, máy bay, tham quan): hoàn được thì trả lại 1 suất, người rút không mất gì; không hoàn được (ví dụ vé máy bay giá rẻ) thì người rút mất 1 suất. Chỗ ở tính cho cả nhóm không rẻ đi khi bớt người, nên người rút mất phần chia của mình (tổng ÷ số người lúc mua).
+  - Seed Đà Lạt: vé xe hoàn được; homestay và vé tham quan không.
+  - Phần góp chưa đủ trả phần vé, phòng không hoàn được → chưa rút được, góp đủ rồi rút.
+- **Sau khi có người rút (quyết định 30/11):** code tính lại dự toán theo số người mới. Mức góp cũ vẫn đủ → chỉ báo nhóm. Thiếu → **cả nhóm biểu quyết chọn cách bù** (hạn 24h, người đã góp được bầu):
+  - (a) đổi sang chỗ ở rẻ hơn gần nhất trong danh mục (chỉ khi chỗ ở chưa mua và danh mục có);
+  - (b) giữ kế hoạch, tăng mức góp các kỳ còn lại;
+  - (c) giữ mức góp, phần thiếu xử lý lúc chốt tiền: chỉ có khi thiếu (a) hoặc (b).
+  - Luật thắng: phương án được quá nửa số người có quyền bầu thì thắng sớm; hết hạn thì phương án nhiều phiếu nhất thắng; hòa hoặc không ai bầu thì chủ quỹ quyết. Không áp luật 2/3 của "sửa giao kèo", vì nhóm buộc phải chọn một cách để đủ tiền.
+  - Chọn (a) hoặc (b) thì mức góp mới ghi vào giao kèo và áp cho các kỳ chưa mở.
+- Chưa làm: người thay vào (hoàn 100%).
 
 ### 7.4 Lên kèo, kế hoạch và dự toán (D12)
 - **Lên kèo bằng một câu.** Thiếu thông tin thì agent hỏi (tối đa 2 câu). **Chưa có điểm đến** → agent gợi ý 3 điểm vừa budget (lệch tối đa ±20%), mỗi người 1 phiếu, hạn 48h ⚙, hòa → chủ quỹ chọn.

@@ -63,7 +63,7 @@ export type FundSummary = {
 };
 
 export type Card =
-  | { type: "vote"; vote_id: string; subject: string; closes_at_sim: string }
+  | { type: "vote"; vote_id: string; subject: string; closes_at_sim: string; options?: VoteOption[] | null }
   | { type: "vote_result"; vote_id: string; subject: string; status: string }
   | { type: "proposal"; proposal_id: string; intent: string }
   | { type: "purchase_ready"; plan_item_id: string; name: string; amount: number }
@@ -171,16 +171,38 @@ export type AgentReply =
   | { type: "text"; text: string }
   | { type: "bill_ask"; text: string; bills: { expense_id: string; merchant: string }[] }
   | { type: "bill_updated"; text: string; expense_id: string }
+  | {
+      type: "kickoff_confirm";
+      text: string;
+      form: {
+        destination: string;
+        origin: string | null;
+        days: number;
+        depart_in_months: number;
+        split_mode: "equal" | "items" | null;
+      };
+      budget: number;
+      budget_scope: "per_person" | "total" | null;
+      people_said: number | null;
+      ask_people: boolean;
+      members: { id: string; name: string }[];
+    }
   | { type?: undefined; fund_id: string; vote_id: string; card: { total: number; monthly_amount: number; months: number } }
   | { type?: undefined; proposal_id: string; intent: "create_fund"; card: { title: string; amount_per_member: number; total: number } };
 
+/** Đúng một trong `budget_per_person` / `budget_total`. `member_ids` rỗng = cả nhóm. */
 export type KickoffForm = {
   destination: string;
+  origin?: string | null;
   days: number;
-  budget_per_person: number;
+  budget_per_person?: number;
+  budget_total?: number;
   depart_in_months: number;
   split_mode?: "equal" | "items";
+  member_ids?: string[];
 };
+
+export type VoteOption = { key: string; label: string };
 
 export type PayView = { fund_title: string; member: string; amount_due: number; paid: number; remaining: number };
 
@@ -193,8 +215,10 @@ export const funds = {
   feed: (sb: Sandbox, as: string, id: string) =>
     call<{ items: FeedItem[]; now_sim: string }>(`/funds/${id}/feed`, { sandbox: sb, as }),
   plan: (sb: Sandbox, as: string, id: string) => call<TripPlan>(`/trips/${id}/plan`, { sandbox: sb, as }),
-  ballot: (sb: Sandbox, as: string, voteId: string, choice: "yes" | "no") =>
-    post(`/votes/${voteId}/ballot`, sb, as, { choice }),
+  /** `yes` / `no`, hoặc key phương án khi vote có `options`. */
+  ballot: (sb: Sandbox, as: string, voteId: string, choice: string) => post(`/votes/${voteId}/ballot`, sb, as, { choice }),
+  /** Xin rút khỏi chuyến: trả `{ proposal_id, refund, lost }`; thẻ xác nhận nằm trong tin riêng. */
+  leave: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/leave`, sb, as),
   confirm: (sb: Sandbox, as: string, proposalId: string) => post(`/proposals/${proposalId}/confirm`, sb, as),
   cancel: (sb: Sandbox, as: string, proposalId: string) => post(`/proposals/${proposalId}/cancel`, sb, as),
   acceptPact: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/pact/accept`, sb, as),

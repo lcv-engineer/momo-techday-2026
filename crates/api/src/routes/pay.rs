@@ -57,6 +57,8 @@ async fn find(conn: &mut PgConnection, code: &str, lock: bool) -> ApiResult<Targ
            JOIN sandbox_sessions s ON s.id = f.session_id
            JOIN users u ON u.id = o.user_id
           WHERE o.pay_code = $1 AND o.parent_id IS NULL AND s.expires_at > now()
+            AND NOT EXISTS (SELECT 1 FROM fund_members m
+                             WHERE m.fund_id = f.id AND m.user_id = o.user_id AND m.left_at IS NOT NULL)
           {}",
         if lock { "FOR UPDATE OF o" } else { "" }
     );

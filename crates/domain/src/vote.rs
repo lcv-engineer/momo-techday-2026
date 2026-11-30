@@ -46,10 +46,46 @@ pub fn tally(eligible: usize, ballots: &[(Uuid, Choice)], proposer: Uuid, expire
     }
 }
 
+/// Kết quả vote chọn phương án (quyết định 30/11, cách bù tiền sau khi có người rút).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionOutcome {
+    Open,
+    /// Chỉ số phương án thắng.
+    Won(usize),
+    OwnerDecides,
+}
+
+/// `counts[i]`: số phiếu hợp lệ cho phương án `i`.
+/// - Phương án được quá nửa số người có quyền bầu → thắng sớm.
+/// - Hết hạn: phương án nhiều phiếu nhất thắng; hòa hoặc không ai bầu → chủ quỹ quyết.
+pub fn tally_options(eligible: usize, counts: &[usize], expired: bool) -> OptionOutcome {
+    if let Some(i) = counts.iter().position(|&c| 2 * c > eligible) {
+        return OptionOutcome::Won(i);
+    }
+    if !expired {
+        return OptionOutcome::Open;
+    }
+    let max = counts.iter().copied().max().unwrap_or(0);
+    if max == 0 || counts.iter().filter(|&&c| c == max).count() > 1 {
+        return OptionOutcome::OwnerDecides;
+    }
+    counts.iter().position(|&c| c == max).map_or(OptionOutcome::OwnerDecides, OptionOutcome::Won)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use Choice::*;
+
+    #[test]
+    fn options_win_early_with_majority_else_plurality_at_expiry() {
+        assert_eq!(tally_options(4, &[3, 0], false), OptionOutcome::Won(0));
+        assert_eq!(tally_options(4, &[2, 1], false), OptionOutcome::Open);
+        assert_eq!(tally_options(4, &[1, 2], true), OptionOutcome::Won(1));
+        assert_eq!(tally_options(4, &[1, 1], true), OptionOutcome::OwnerDecides);
+        assert_eq!(tally_options(4, &[0, 0], true), OptionOutcome::OwnerDecides);
+        assert_eq!(tally_options(0, &[0, 0], true), OptionOutcome::OwnerDecides);
+    }
 
     fn ids(n: u128) -> Vec<Uuid> {
         (1..=n).map(Uuid::from_u128).collect()
