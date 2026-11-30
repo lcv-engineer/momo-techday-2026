@@ -302,6 +302,9 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
             }
             store::pay_expense(&mut tx, expense, ctx.session.now()).await?
         }
+        "leave" => crate::routes::leave::execute_leave_request(&mut tx, &ctx, &payload).await?,
+        "leave_approve" => crate::routes::leave::execute_leave_approve(&mut tx, &ctx, &payload).await?,
+        "rebalance" => execute_rebalance(&mut tx, &ctx, id, &payload).await?,
         _ => return Err(ApiError::Unprocessable(format!("intent chưa hỗ trợ: {intent}"))),
     };
     store::sqlx::query("UPDATE proposals SET status = 'confirmed', fund_id = $2 WHERE id = $1")
@@ -311,6 +314,48 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
         .await?;
     tx.commit().await?;
     Ok(Json(json!({ "proposal_id": id, "status": "confirmed", "fund_id": fund_id })))
+}
+
+/// Vote cách bù tiền hòa phiếu, chủ quỹ xác nhận một phương án: áp phương án đó, hủy thẻ của các phương án kia.
+async fn execute_rebalance(conn: &mut PgConnection, ctx: &Ctx, proposal: Uuid, payload: &Value) -> ApiResult<Uuid> {
+    let vote_id: Uuid = payload
+        .get("vote_id")
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse().ok())
+        .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
+    let key = payload.get("option").and_then(Value::as_str).unwrap_or_default().to_string();
+    let row: Option<(Uuid, String, Option<Value>)> = store::sqlx::query_as(
+        "SELECT v.fund_id, v.status, v.options FROM votes v JOIN funds f ON f.id = v.fund_id
+          WHERE v.id = $1 AND f.session_id = $2 FOR UPDATE OF v",
+    )
+    .bind(vote_id)
+    .bind(ctx.session.id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (fund_id, status, options) = row.ok_or(ApiError::NotFound("không tìm thấy biểu quyết"))?;
+    let option = options
+        .as_ref()
+        .and_then(|o| store::vote_option(o, &key))
+        .cloned()
+        .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
+    if status != "owner_decides" {
+        return Err(ApiError::Conflict("biểu quyết này không chờ chủ quỹ quyết"));
+    }
+    store::sqlx::query("UPDATE votes SET status = 'passed', result = $2 WHERE id = $1")
+        .bind(vote_id)
+        .bind(&key)
+        .execute(&mut *conn)
+        .await?;
+    store::sqlx::query(
+        "UPDATE proposals SET status = 'cancelled'
+          WHERE intent = 'rebalance' AND status = 'pending' AND payload->>'vote_id' = $1::text AND id <> $2",
+    )
+    .bind(vote_id)
+    .bind(proposal)
+    .execute(&mut *conn)
+    .await?;
+    store::apply_rebalance(conn, ctx.session.id, fund_id, &option, ctx.session.now()).await?;
+    Ok(fund_id)
 }
 
 /// `POST /proposals/:id/cancel`

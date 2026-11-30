@@ -2,6 +2,7 @@ mod access;
 pub mod agent;
 pub mod expenses;
 pub mod funds;
+pub mod leave;
 pub mod obligations;
 pub mod pay;
 pub mod payments;
@@ -45,6 +46,7 @@ pub fn router(state: AppState) -> Router {
         .route("/trips", post(trips::create))
         .route("/trips/{id}/plan", get(trips::get_plan))
         .route("/funds/{id}/pact/accept", post(trips::accept_pact))
+        .route("/funds/{id}/leave", post(leave::request))
         .route("/obligations/{id}/pay", post(funds::pay_obligation))
         .route("/obligations/{id}/need-time", post(obligations::need_time))
         .route("/plan-items/{id}/purchase", post(purchases::purchase))

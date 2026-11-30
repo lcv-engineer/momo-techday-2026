@@ -34,6 +34,14 @@ pub enum Occasion {
     Sensitive,
 }
 
+/// Budget trong câu là cho mỗi người hay cho cả nhóm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BudgetScope {
+    PerPerson,
+    Total,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SplitMode {
@@ -62,8 +70,10 @@ pub struct Route {
     pub people: Option<u32>,
     /// kickoff_trip: số ngày đi.
     pub days: Option<u32>,
-    /// kickoff_trip: budget mỗi người, đúng như câu viết, đổi ra đồng.
-    pub budget_per_person: Option<i64>,
+    /// kickoff_trip: số tiền budget, đúng như câu viết, đổi ra đồng.
+    pub budget: Option<i64>,
+    /// kickoff_trip: budget cho mỗi người hay cả nhóm; câu không nói rõ thì null.
+    pub budget_scope: Option<BudgetScope>,
     /// kickoff_trip: đi sau mấy tháng kể từ hôm nay.
     pub depart_in_months: Option<u32>,
     /// kickoff_trip: chia bill đều hay theo món.
@@ -84,7 +94,8 @@ impl Route {
             origin: None,
             people: None,
             days: None,
-            budget_per_person: None,
+            budget: None,
+            budget_scope: None,
             depart_in_months: None,
             split_mode: None,
             missing: vec![],
@@ -97,7 +108,7 @@ const SYSTEM: &str = "Bạn là bộ phân loại ý định cho trợ lý thủ
 \n\
 Ý định:\n\
 - create_fund: lập một quỹ góp một lần (quà cưới, phúng viếng, quà sếp...). Bắt buộc: title, amount_per_member, deadline_days.\n\
-- kickoff_trip: lên kèo một chuyến đi chung. Bắt buộc: destination, days, budget_per_person, depart_in_months.\n\
+- kickoff_trip: lên kèo một chuyến đi chung. Bắt buộc: destination, days, budget, depart_in_months.\n\
 - edit_plan: sửa kế hoạch chuyến đi đang có.\n\
 - bill_exception: ngoại lệ khi chia hóa đơn (ví dụ có người không uống bia).\n\
 - need_time: thành viên cần thêm thời gian để góp.\n\
@@ -107,6 +118,9 @@ const SYSTEM: &str = "Bạn là bộ phân loại ý định cho trợ lý thủ
 Quy tắc:\n\
 - Trường nào câu không nói thì để null. Không đoán, không điền giá trị mặc định.\n\
 - Số tiền: chỉ lấy số tiền có trong câu, đổi ra đồng (3tr = 3000000, 500k = 500000).\n\
+- budget_scope: per_person khi câu nói rõ cho mỗi người (\"3tr/người\", \"mỗi người 3tr\"); total khi câu nói rõ cho \
+cả nhóm (\"cả nhóm 6tr\", \"tổng 6tr\"); null khi câu chỉ ghi số tiền (\"budget 6tr\").\n\
+- people: chỉ điền khi câu nói số người.\n\
 - deadline_days và depart_in_months tính từ ngày `today` trong dữ liệu đầu vào.\n\
 - occasion: sensitive cho tang lễ, ốm đau, hoạn nạn; happy cho cưới, sinh nhật, du lịch; neutral cho trường hợp khác.\n\
 - missing: tên các trường bắt buộc của ý định đã chọn mà câu chưa nói.\n\
@@ -126,10 +140,11 @@ mod tests {
     fn route_json_parses_with_nulls() {
         let s = r#"{"intent":"kickoff_trip","title":null,"occasion":null,"amount_per_member":null,
             "deadline_days":null,"destination":"Đà Lạt","origin":null,"people":5,"days":3,
-            "budget_per_person":3000000,"depart_in_months":3,"split_mode":"items","missing":[]}"#;
+            "budget":3000000,"budget_scope":"per_person","depart_in_months":3,"split_mode":"items","missing":[]}"#;
         let r: Route = serde_json::from_str(s).unwrap();
         assert_eq!(r.intent, Intent::KickoffTrip);
-        assert_eq!(r.budget_per_person, Some(3_000_000));
+        assert_eq!(r.budget, Some(3_000_000));
+        assert_eq!(r.budget_scope, Some(BudgetScope::PerPerson));
     }
 
     #[test]

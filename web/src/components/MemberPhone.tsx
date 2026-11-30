@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { BillView } from "@/components/BillView";
 import { FeedCard } from "@/components/FeedCard";
 import { FundView } from "@/components/FundView";
+import { KickoffConfirm } from "@/components/KickoffConfirm";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
 import { SettleView } from "@/components/SettleView";
@@ -47,6 +48,7 @@ export function MemberPhone({
   const [busy, setBusy] = useState(false);
   const [openBill, setOpenBill] = useState<string | null>(null);
   const [askBills, setAskBills] = useState<{ expense_id: string; merchant: string }[]>([]);
+  const [confirm, setConfirm] = useState<Extract<AgentReply, { type: "kickoff_confirm" }> | null>(null);
   const showBill = (id: string) => {
     setOpenBill(id);
     setTab("bill");
@@ -87,6 +89,7 @@ export function MemberPhone({
       say(false, replyText(res.reply));
       if (res.reply.type === "form") setShowForm(true);
       setAskBills(res.reply.type === "bill_ask" ? res.reply.bills : []);
+      setConfirm(res.reply.type === "kickoff_confirm" ? res.reply : null);
       if ("vote_id" in res.reply) {
         onFundCreated(res.reply.fund_id);
         setTab("plan");
@@ -172,6 +175,18 @@ export function MemberPhone({
                   </button>
                 ))}
               </div>
+            )}
+            {confirm && (
+              <KickoffConfirm
+                reply={confirm}
+                sandbox={sandbox}
+                as={user.id}
+                onCreated={(id) => {
+                  setConfirm(null);
+                  onFundCreated(id);
+                  setTab("plan");
+                }}
+              />
             )}
             {proposal && (
               <div className="rounded-xl bg-sky-50 p-2">

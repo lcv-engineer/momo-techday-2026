@@ -5,6 +5,7 @@
 
 mod bills;
 mod jobs;
+mod leave;
 mod ledger;
 mod llm;
 mod messages;
@@ -26,6 +27,7 @@ pub use bills::{
     CLAIM_HOURS, CONTEST_HOURS,
 };
 pub use jobs::schedule_job;
+pub use leave::{apply_leave, apply_rebalance, Leave};
 pub use ledger::{balance, execute_transfer, NewTransfer};
 pub use llm::{log_llm_call, LlmCall};
 pub use messages::{post_message, NewMessage};
@@ -42,7 +44,7 @@ pub use swipe::{
     allowance, announce_allowance, approve_swipe, daily_limit, expire_swipe, find_swiper, next_morning, set_swipe,
     swipe, swiped_today, Allowance, SwipeReq, Swiped, Swiper, APPROVE_MINUTES,
 };
-pub use votes::{eligible_voters, open_vote, settle_vote, spend_vote_hours};
+pub use votes::{eligible_voters, open_vote, open_vote_with, settle_vote, spend_vote_hours, vote_option, NewVote};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

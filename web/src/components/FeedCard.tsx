@@ -12,6 +12,7 @@ const subjectLabel: Record<string, string> = {
   expense: "khoản chi",
   purchase: "mua dịch vụ",
   shortfall: "phần còn thiếu",
+  rebalance: "cách bù tiền",
 };
 
 export function FeedCard({
@@ -37,14 +38,29 @@ export function FeedCard({
           <p className="text-xs text-neutral-500">
             Biểu quyết {subjectLabel[card.subject] ?? card.subject}, hạn {dateVn(card.closes_at_sim)}
           </p>
-          <div className="mt-1 flex gap-2">
-            <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => funds.ballot(sandbox, as, card.vote_id, "yes"), "Bạn đã chọn Đồng ý")}>
-              Đồng ý
-            </button>
-            <button className="btn-ghost" disabled={a.busy} onClick={() => a.run(() => funds.ballot(sandbox, as, card.vote_id, "no"), "Bạn đã chọn Không")}>
-              Không
-            </button>
-          </div>
+          {card.options ? (
+            <div className="mt-1 flex flex-col gap-1">
+              {card.options.map((o) => (
+                <button
+                  key={o.key}
+                  className="btn-ghost text-left"
+                  disabled={a.busy}
+                  onClick={() => a.run(() => funds.ballot(sandbox, as, card.vote_id, o.key), `Bạn đã chọn: ${o.label}`)}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-1 flex gap-2">
+              <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => funds.ballot(sandbox, as, card.vote_id, "yes"), "Bạn đã chọn Đồng ý")}>
+                Đồng ý
+              </button>
+              <button className="btn-ghost" disabled={a.busy} onClick={() => a.run(() => funds.ballot(sandbox, as, card.vote_id, "no"), "Bạn đã chọn Không")}>
+                Không
+              </button>
+            </div>
+          )}
           {note}
         </div>
       );

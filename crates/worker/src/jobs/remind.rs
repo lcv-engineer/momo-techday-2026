@@ -37,7 +37,8 @@ async fn load(conn: &mut PgConnection, ob_id: Uuid) -> anyhow::Result<Option<Tar
     let row: Option<RemindRow> = store::sqlx::query_as(
         "SELECT o.user_id, o.amount_due, o.due_at_sim, o.parent_id, o.arrangement, f.id, f.title, f.occasion, f.status
            FROM obligations o JOIN periods pe ON pe.id = o.period_id JOIN funds f ON f.id = pe.fund_id
-          WHERE o.id = $1",
+          WHERE o.id = $1 AND NOT EXISTS (SELECT 1 FROM fund_members m
+                                           WHERE m.fund_id = f.id AND m.user_id = o.user_id AND m.left_at IS NOT NULL)",
     )
     .bind(ob_id)
     .fetch_optional(&mut *conn)
