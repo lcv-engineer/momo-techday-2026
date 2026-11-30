@@ -4,6 +4,7 @@
 //! - [`money::Amount`] luôn dương, tính bằng đồng, không dùng float.
 //! - [`ledger::transfer_postings`] luôn có tổng delta = 0.
 
+pub mod bill;
 pub mod confirm;
 pub mod guard;
 pub mod installment;

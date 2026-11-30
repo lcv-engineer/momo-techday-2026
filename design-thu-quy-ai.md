@@ -243,7 +243,7 @@ flowchart LR
 - EC2 và Lambda dùng IAM role, không có key dài hạn. RDS không mở ra internet.
 - Một máy EC2: máy chết thì app dừng, chấp nhận vì chạy khoảng 1 tháng. Đường scale ở A7.
 - Staging: cùng Docker Compose chạy local, mở ra ngoài bằng Tunnel.
-- **Chưa chốt:** Lambda gọi Claude bằng key nào (cần `ANTHROPIC_API_KEY`). **Chưa kiểm:** OpenNext có chạy với Next.js 15.5.4 không. Lambda nằm trong thứ tự cắt (TS §10): cắt thì `api` gọi `receipt.extract` trực tiếp, ảnh lưu `bytea`.
+- **Đã chốt 30/11:** Lambda đọc `ANTHROPIC_API_KEY` từ secret `thuquy/prod` (Secrets Manager). **Chưa kiểm:** OpenNext có chạy với Next.js 15.5.4 không. Lambda nằm trong thứ tự cắt (TS §10): cắt thì `api` gọi `receipt.extract` trực tiếp, ảnh lưu `bytea`.
 
 **Tech stack** (phiên bản đọc từ `Cargo.toml` và `web/package.json` ngày 28/11):
 
@@ -472,7 +472,7 @@ job claim_timeout (12h): món chưa ai nhận ─▶ chia đều cho người c�
 - `bill.exception` chỉ **đề xuất** thay đổi; code mới là bên áp vào.
 - Số trên hóa đơn lệch số nhập quá 1% → hỏi lại (BL §6.5).
 
-**Ảnh** **[Spec]**: chỉ nhận `image/jpeg|png|webp`, tối đa 2 MB, kiểm tra magic bytes, lưu `receipts.bytes` (bytea).
+**Ảnh** **[Có, 30/11]**: chỉ nhận `image/jpeg|png|webp`, tối đa 2 MB, kiểm tra magic bytes; prod lưu S3 (`receipts/<id>`), local lưu `receipts.bytes` (bytea).
 
 **Khi scale** **[Đề xuất]**
 - Ảnh chuyển sang S3 và đọc bill qua Lambda đã được đưa vào kế hoạch MVP (TS §13); nếu trễ thì quay về `bytea` + gọi trực tiếp (thứ tự cắt mục 8).

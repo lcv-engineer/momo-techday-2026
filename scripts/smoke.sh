@@ -165,4 +165,50 @@ as "$B" -X POST "$API/votes/$PV/ballot" -d '{"choice":"yes"}' >/dev/null
 [ "$(as "$A" "$API/trips/$TRIP/plan" | jq -r --arg i "$ITEM" '.items[] | select(.id == $i) | .status')" = "purchased" ] || { echo "FAIL: homestay phải đã mua"; exit 1; }
 [ "$(as "$A" "$API/funds/$TRIP" | jq .balance)" = $((BAL0 - 3000000)) ] || { echo "FAIL: số dư quỹ phải giảm 3.000.000"; exit 1; }
 
+echo "15) Bình chụp bill, ứng tiền túi 880k; LLM tắt → dữ liệu dự phòng; Bình nhập món tay"
+IMG=$(mktemp); printf '\x89PNG\r\n\x1a\nsmoke' >"$IMG"
+upload() { curl -sf -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $1" -F "image=@$IMG;type=image/png" -F amount=880000 -F payer=member "$API/funds/$TRIP/expenses"; }
+BILL=$(upload "$B" | jq -r .expense_id)
+for _ in $(seq 1 15); do
+  st=$(as "$B" "$API/expenses/$BILL" | jq -r .receipt.state); [ "$st" = "fallback" ] && break; sleep 1
+done
+[ "$st" = "fallback" ] || { echo "FAIL: LLM tắt thì bill phải sang nhập tay, nhận $st"; exit 1; }
+[ "$(curl -sf -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $C" -o /dev/null -w '%{content_type}' "$API/expenses/$BILL/receipt")" = "image/png" ] || { echo "FAIL: ảnh bill phải trả đúng định dạng đã kiểm"; exit 1; }
+LINES='{"merchant":"Lẩu Gà Lá É","total":880000,"extras":{"vat":0,"service":0,"discount":0},"date":null,"items":[
+  {"name":"Lẩu gà","qty":1,"price":600000,"kind_guess":"shared"},{"name":"Bia","qty":4,"price":50000,"kind_guess":"shared"},
+  {"name":"Bạc xỉu","qty":2,"price":40000,"kind_guess":"personal"}]}'
+d=$(as "$B" -X PUT "$API/expenses/$BILL/items" -d "$LINES")
+[ "$(jq -r '.result.questions[0].detail.type' <<<"$d")" = "unclaimed" ] || { echo "FAIL: 2 bạc xỉu chưa ai nhận phải hỏi lại: $d"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $C" -H 'Content-Type: application/json' "$API/expenses/$BILL/items" -d "$LINES")
+[ "$code" = "404" ] || { echo "FAIL: người khác không sửa được món của bill Bình gửi, nhận $code"; exit 1; }
+
+echo "16) Chi và Dũng nhận bạc xỉu; An và Bình nhận bia; Én không có mặt → phần chia luôn cộng đúng 880k"
+item() { jq -r --arg n "$1" '.items[] | select(.name == $n) | .id' <<<"$d"; }
+CAFE=$(item "Bạc xỉu"); BIA=$(item "Bia")
+share() { jq --arg u "$2" '[.result.shares[]? | select(.user_id == $u) | .amount][0]' <<<"$1"; }
+as "$C" -X POST "$API/expenses/$BILL/claims" -d "{\"item_ids\":[\"$CAFE\"]}" >/dev/null
+d=$(as "$D" -X POST "$API/expenses/$BILL/claims" -d "{\"item_ids\":[\"$CAFE\"]}")
+[ "$(share "$d" "$C")" = "200000" ] && [ "$(share "$d" "$E")" = "160000" ] || { echo "FAIL: lẩu + bia chia 5, bạc xỉu của Chi và Dũng: $d"; exit 1; }
+as "$A" -X POST "$API/expenses/$BILL/claims" -d "{\"item_ids\":[\"$BIA\"]}" >/dev/null
+d=$(as "$B" -X POST "$API/expenses/$BILL/claims" -d "{\"item_ids\":[\"$BIA\"]}")
+[ "$(share "$d" "$A")" = "220000" ] && [ "$(share "$d" "$E")" = "120000" ] || { echo "FAIL: bia chỉ chia An và Bình: $d"; exit 1; }
+d=$(as "$E" -X POST "$API/expenses/$BILL/claims" -d '{"item_ids":[],"present":false}')
+[ "$(share "$d" "$A")" = "250000" ] && [ "$(share "$d" "$E")" = "null" ] && [ "$(jq '[.result.shares[].amount] | add' <<<"$d")" = "880000" ] || { echo "FAIL: Én vắng thì lẩu chia 4: $d"; exit 1; }
+
+echo "17) Bill trùng (cùng quán, cùng tổng, trong 2 giờ) → hỏi lại; người gửi sau hủy được"
+DUP=$(upload "$C" | jq -r .expense_id)
+for _ in $(seq 1 15); do [ "$(as "$C" "$API/expenses/$DUP" | jq -r .receipt.state)" = "fallback" ] && break; sleep 1; done
+[ "$(as "$C" -X PUT "$API/expenses/$DUP/items" -d "$LINES" | jq -r .duplicate_of)" = "$BILL" ] || { echo "FAIL: bill thứ hai phải bị đánh dấu trùng"; exit 1; }
+[ "$(as "$C" -X POST "$API/expenses/$DUP/cancel" | jq -r .status)" = "cancelled" ] || { echo "FAIL: Chi phải hủy được bill trùng"; exit 1; }
+
+echo "18) Quỹ trả bill 300k không hóa đơn (có lý do) → dưới ngưỡng → chủ quỹ xác nhận → số dư giảm"
+BAL1=$(as "$A" "$API/funds/$TRIP" | jq .balance)
+r=$(curl -sf -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -F amount=300000 -F payer=fund -F "no_receipt_reason=quán không in bill" "$API/funds/$TRIP/expenses")
+PP=$(jq -r .proposal_id <<<"$r")
+[ "$PP" != "null" ] || { echo "FAIL: chi 300k dưới ngưỡng phải ra proposal cho chủ quỹ: $r"; exit 1; }
+as "$A" -X POST "$API/proposals/$PP/confirm" >/dev/null
+[ "$(as "$A" "$API/funds/$TRIP" | jq .balance)" = $((BAL1 - 300000)) ] || { echo "FAIL: số dư quỹ phải giảm 300.000"; exit 1; }
+[ "$(as "$B" "$API/expenses/$(jq -r .expense_id <<<"$r")" | jq -r .status)" = "paid" ] || { echo "FAIL: bill quỹ trả phải ở trạng thái paid"; exit 1; }
+rm -f "$IMG"
+
 echo "OK"

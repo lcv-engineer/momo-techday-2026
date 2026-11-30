@@ -6,10 +6,12 @@
 //! - Mọi route có timeout và **template dự phòng**: LLM hỏng thì demo vẫn chạy.
 //! - LLM không có tool nào ghi dữ liệu. Không route nào chạm vào tiền.
 
+pub mod bill;
 pub mod client;
 pub mod planner;
+pub mod receipt;
 pub mod router;
 mod structured;
 
-pub use client::{build_client_from_env, Completion, Effort, LlmClient, LlmError, LlmRequest, OverQuota, Usage};
+pub use client::{build_client_from_env, Completion, Effort, Image, LlmClient, LlmError, LlmRequest, OverQuota, Usage};
 pub use structured::{call_structured, Outcome};

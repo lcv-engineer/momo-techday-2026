@@ -281,6 +281,14 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
                 .await?
                 .0
         }
+        "pay_expense" => {
+            let expense: Uuid = payload
+                .get("expense_id")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse().ok())
+                .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
+            store::pay_expense(&mut tx, expense, ctx.session.now()).await?
+        }
         _ => return Err(ApiError::Unprocessable(format!("intent chưa hỗ trợ: {intent}"))),
     };
     store::sqlx::query("UPDATE proposals SET status = 'confirmed', fund_id = $2 WHERE id = $1")

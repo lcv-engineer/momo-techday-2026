@@ -19,6 +19,9 @@ pub enum ApiError {
     Conflict(&'static str),
     #[error("thử lại sau ít phút")]
     TooManyRequests,
+    /// Dịch vụ ngoài (S3, Lambda) lỗi.
+    #[error("{0}")]
+    Upstream(&'static str),
     #[error(transparent)]
     Store(#[from] store::StoreError),
     #[error(transparent)]
@@ -46,6 +49,7 @@ impl IntoResponse for ApiError {
             ApiError::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ApiError::Conflict(_) => StatusCode::CONFLICT,
             ApiError::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::Upstream(_) => StatusCode::BAD_GATEWAY,
             ApiError::Store(store::StoreError::Ledger(_)) => StatusCode::UNPROCESSABLE_ENTITY,
             ApiError::Store(store::StoreError::Money(_)) => StatusCode::BAD_REQUEST,
             ApiError::Store(store::StoreError::State(_)) => StatusCode::CONFLICT,

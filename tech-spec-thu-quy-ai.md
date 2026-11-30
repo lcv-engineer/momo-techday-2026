@@ -84,7 +84,7 @@ flowchart LR
 ```
 
 - Frontend polling 1,5 giây (`/funds/:id/feed`), không cần WebSocket.
-- Ảnh hóa đơn lưu trong Postgres (`bytea`, tối đa 2 MB sau khi nén ở trình duyệt). Không cần S3 cho MVP.
+- Ảnh hóa đơn tối đa 2 MB (trình duyệt nén ảnh lớn hơn). Prod: S3 + Lambda đọc bill (§13). Local (không đặt `RECEIPTS_BUCKET`): lưu `bytea` trong Postgres, `api` gọi `receipt.extract` trực tiếp ở nền **[Có, 30/11]**.
 - Mỗi quỹ là một `account` loại `fund`. Góp = chuyển ví thành viên → ví quỹ qua `execute_transfer` **[Có sẵn]**. Chi và mua dịch vụ = ví quỹ → ví điểm bán / nhà cung cấp giả lập.
 - Tiền mặt **không** đi qua sổ cái ví; chỉ là dòng `payments` có `cash_state`, và chỉ được tính khi `confirmed`.
 
@@ -238,7 +238,11 @@ GET  /trips/:fund_id/plan                     POST /trips/:fund_id/phase {to}
 POST /plan-items/:id/purchase                 (tạo proposal mua; chủ quỹ duyệt; vượt ngưỡng → vote)
 
 Chi, bill, biểu quyết
-POST /funds/:id/expenses (multipart: ảnh)     POST /expenses/:id/claims {item_ids[]}
+POST /funds/:id/expenses (multipart: image, amount, payer member|fund, no_receipt_reason)   GET /funds/:id/expenses
+GET  /expenses/:id                            GET  /expenses/:id/receipt   (ảnh, content-type đã kiểm)
+PUT  /expenses/:id/items                      (sửa tay món + phần phụ, khuôn như receipt.extract; người gửi, chủ quỹ, đồng quản lý)
+POST /expenses/:id/claims {item_ids[], excluded_item_ids[], present}   (phần của chính người gọi, thay lựa chọn cũ)
+POST /expenses/:id/cancel                     (người gửi hủy, ví dụ bill trùng; bill quỹ đã chi thì không)
 POST /votes/:id/ballot {choice}
 POST /messages/:id/approve                    (chủ quỹ duyệt tin dịp tang)
 
@@ -278,6 +282,7 @@ Mỗi việc là một dòng trong `jobs`, lấy bằng `FOR UPDATE SKIP LOCKED`
 | `contest_window` | 24h sau chi gấp / ứng trước trên ngưỡng | Đóng cửa sổ phản đối | §6.5, §7.6 |
 | `allowance` | 07:00 mỗi ngày khi đang đi | Báo ngân sách sống | §7.6 |
 | `claim_timeout` | 12h sau khi bill có món chưa ai nhận | Món chưa ai nhận → chia đều cho người có mặt | §7.6 |
+| `receipt_result` | Ngay sau khi gửi bill (khi có Lambda), hỏi lại mỗi 5 giây, tối đa 60 giây giờ thật | Chép kết quả Lambda từ DynamoDB (`receipt#<id>`) về `receipts.extracted` + `expense_items`, ghi `llm_calls`; quá hạn → nhập tay | §7.6 |
 | `settle_confirm_timeout` | 48h sau khi gửi bảng số dư | `domain::confirm::ready`; Ready → mở nút tất toán cho chủ quỹ | §6.7, §13 |
 | `birthday_open` (P1) | 10 ngày trước sinh nhật | Mở kỳ, ẩn với người có sinh nhật | §8.2 |
 
@@ -421,13 +426,16 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 |---|---|---|
 | **DynamoDB** | Đếm tần suất: `/pay` tối đa 30 request/phút mỗi mã (§6); hạn mức AI 200 lần gọi mỗi sandbox mỗi giờ (§5) | Một bảng, khóa `key` dạng `pay#<mã>#<phút>` hoặc `llm#<sandbox>#<giờ>`, cột `n` tăng bằng `UpdateItem ADD`, cột `ttl` để tự xóa. Trả tiền theo lượt (on-demand). Không giữ dữ liệu tiền |
 | **S3** | Ảnh hóa đơn, thay `receipts.bytes` | Một bucket riêng tư, khóa `receipts/<receipt_id>`. `api` vẫn kiểm `image/jpeg|png|webp`, ≤ 2 MB, magic bytes trước khi `PutObject` (§11). Thêm cột `receipts.s3_key` ở migration `0003` |
-| **Lambda** | Đọc bill bất đồng bộ (`receipt.extract`), người dùng không phải chờ trên màn hình | `api` gọi Lambda kiểu bất đồng bộ (`InvocationType=Event`) với `receipt_id`. Lambda đọc ảnh từ S3, gọi Bedrock đọc ảnh, ghi kết quả JSON vào DynamoDB (`receipt#<id>`, có `ttl`). `worker` chép kết quả vào `receipts.extracted`. Lambda không cần vào VPC, không cần mật khẩu DB, và `api` không phải mở thêm endpoint nào |
+| **Lambda** | Đọc bill bất đồng bộ (`receipt.extract`), người dùng không phải chờ trên màn hình | `api` gọi Lambda kiểu bất đồng bộ (`InvocationType=Event`) với `receipt_id`. Lambda đọc ảnh từ S3, gọi Claude (Anthropic API) đọc ảnh, ghi kết quả JSON vào DynamoDB (`receipt#<id>`, có `ttl`, cùng bảng đếm tần suất). `worker` chép kết quả vào `receipts.extracted`. Lambda không cần vào VPC, không cần mật khẩu DB, và `api` không phải mở thêm endpoint nào |
 
 - **Lambda viết bằng Rust**, dùng lại crate `ai` (cùng prompt, cùng schema, cùng câu mẫu). Client `ai` phải thêm phần gửi ảnh trước.
 - **Khi Lambda lỗi hoặc chậm:** giữ nguyên câu mẫu cũ của `receipt.extract` (dữ liệu bóc sẵn của bill demo, hoặc người dùng nhập tay), giao diện hiện nhãn "dữ liệu dự phòng".
-- **Lambda gọi Claude thế nào khi không dùng Bedrock:** chưa chốt (cần `ANTHROPIC_API_KEY` trong Lambda).
+- **Lambda lấy `ANTHROPIC_API_KEY` từ secret `thuquy/prod` trong Secrets Manager** lúc khởi động (quyết định 30/11), không đặt key trong cấu hình Lambda. Lambda không thử lại khi lỗi (`maximum-retry-attempts 0`): lỗi nào cũng ghi kết quả dự phòng.
+- **Bill trùng:** cùng quỹ, cùng quán, cùng tổng, gửi cách nhau ≤ 2 giờ (giờ sandbox) → agent hỏi lại, người gửi sau bấm Hủy bill (quyết định 30/11).
+- **Người trả bill** (quyết định 30/11): "Tôi ứng tiền túi" (khoản chi `paid` ngay, cộng vào phần đã góp khi tất toán) hoặc "Quỹ trả" (không vượt số dư; vượt ngưỡng §6.5 → biểu quyết, dưới ngưỡng → chủ quỹ xác nhận).
+- **Dựng:** `scripts/lambda.sh` build `target/lambda/receipt.zip` (Amazon Linux 2023, x86_64); `scripts/aws-bill.sh` chạy trong CloudShell tạo bucket, role, hàm và thêm quyền cho role EC2 (README).
 - **Local:** không đặt `RATE_LIMIT_TABLE` thì không đếm tần suất (chỉ local). Không đặt `RECEIPTS_BUCKET` thì ảnh lưu `bytea` như `0002`, và `api` gọi `receipt.extract` trực tiếp.
-- **Quyền:** EC2 dùng **instance profile** (IAM role gắn vào máy): `bedrock:InvokeModel` (chỉ khi quay lại Bedrock); `dynamodb:UpdateItem`/`GetItem` trên bảng; `s3:PutObject`/`GetObject` trên bucket; `lambda:InvokeFunction` trên hàm; đọc Secrets Manager. Lambda có role riêng: `s3:GetObject`, `bedrock:InvokeModel`, `dynamodb:PutItem`.
+- **Quyền:** EC2 dùng **instance profile** (IAM role gắn vào máy): `bedrock:InvokeModel` (chỉ khi quay lại Bedrock); `dynamodb:UpdateItem`/`GetItem` trên bảng; `s3:PutObject`/`GetObject` trên `receipts/*`; `lambda:InvokeFunction` trên hàm; đọc Secrets Manager. Lambda có role riêng: `s3:GetObject` trên `receipts/*`, `dynamodb:PutItem`, `secretsmanager:GetSecretValue` trên `thuquy/prod`, ghi CloudWatch Logs.
 
 **Ước tính chi phí prod mỗi tháng** (suy ra, chưa đo; các số dưới tính theo Singapore, **chưa tra giá Sydney**):
 

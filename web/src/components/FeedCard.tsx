@@ -14,7 +14,17 @@ const subjectLabel: Record<string, string> = {
   shortfall: "phần còn thiếu",
 };
 
-export function FeedCard({ card, sandbox, as }: { card: Card; sandbox: Sandbox; as: string }) {
+export function FeedCard({
+  card,
+  sandbox,
+  as,
+  onOpenBill,
+}: {
+  card: Card;
+  sandbox: Sandbox;
+  as: string;
+  onOpenBill?: (expenseId: string) => void;
+}) {
   const a = useAction();
   const note = <ActionNote message={a.message} />;
 
@@ -89,6 +99,13 @@ export function FeedCard({ card, sandbox, as }: { card: Card; sandbox: Sandbox; 
           {note}
         </div>
       );
+    case "bill":
+    case "bill_duplicate":
+      return onOpenBill ? (
+        <button className="btn-ghost mt-2" onClick={() => onOpenBill(card.expense_id)}>
+          Xem bill
+        </button>
+      ) : null;
     default:
       return null;
   }

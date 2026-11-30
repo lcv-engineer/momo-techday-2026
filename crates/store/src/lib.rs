@@ -3,6 +3,7 @@
 //! Skeleton dùng `sqlx::query` (kiểm tra lúc chạy) để build được mà không cần DB.
 //! Khi schema ổn định, chuyển dần sang `sqlx::query!` + `cargo sqlx prepare` (`.sqlx/`).
 
+mod bills;
 mod jobs;
 mod ledger;
 mod llm;
@@ -17,6 +18,10 @@ use chrono::{DateTime, Duration, Utc};
 use domain::ledger::LedgerError;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
+pub use bills::{
+    announce, apply_receipt, close_claims, item_names, load_bill, mark_duplicate, pay_expense, question_text,
+    set_bill_lines, split_expense, user_names, CLAIM_HOURS,
+};
 pub use jobs::schedule_job;
 pub use ledger::{balance, execute_transfer, NewTransfer};
 pub use llm::{log_llm_call, LlmCall};

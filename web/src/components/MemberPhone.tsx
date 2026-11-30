@@ -2,20 +2,21 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { BillView } from "@/components/BillView";
 import { FeedCard } from "@/components/FeedCard";
 import { FundView } from "@/components/FundView";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
 import { AgentReply, FeedItem, Fund, funds, KickoffForm, Sandbox, SeededUser, TripPlan, vnd } from "@/lib/api";
 
-type Tab = "chat" | "fund" | "plan";
+type Tab = "chat" | "fund" | "plan" | "bill";
 type Bubble = { id: string; mine: boolean; text: string };
 
 /** Hỏi tin mới mỗi 1,5 giây (TS §8). */
 const POLL_MS = 1500;
 
 function replyText(r: AgentReply): string {
-  if (r.type === "form" || r.type === "ask" || r.type === "text") return r.text;
+  if (r.type) return r.text;
   if ("vote_id" in r) {
     return `Đã lên kế hoạch: dự toán ${vnd(r.card.total)}, mỗi người ${vnd(r.card.monthly_amount)}/tháng trong ${r.card.months} tháng. Cả nhóm vote ở tab Kế hoạch nhé.`;
   }
@@ -42,6 +43,12 @@ export function MemberPhone({
   const [showForm, setShowForm] = useState(false);
   const [proposal, setProposal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [openBill, setOpenBill] = useState<string | null>(null);
+  const [askBills, setAskBills] = useState<{ expense_id: string; merchant: string }[]>([]);
+  const showBill = (id: string) => {
+    setOpenBill(id);
+    setTab("bill");
+  };
 
   const refresh = useCallback(async () => {
     if (!fundId) return;
@@ -77,6 +84,7 @@ export function MemberPhone({
       const res = await funds.agent(sandbox, user.id, t, fundId ?? undefined);
       say(false, replyText(res.reply));
       if (res.reply.type === "form") setShowForm(true);
+      setAskBills(res.reply.type === "bill_ask" ? res.reply.bills : []);
       if ("vote_id" in res.reply) {
         onFundCreated(res.reply.fund_id);
         setTab("plan");
@@ -117,6 +125,7 @@ export function MemberPhone({
     ["chat", "Chat"],
     ["fund", "Quỹ"],
     ...(plan ? ([["plan", "Kế hoạch"]] as [Tab, string][]) : []),
+    ...(fund ? ([["bill", "Bill"]] as [Tab, string][]) : []),
   ];
 
   return (
@@ -143,7 +152,7 @@ export function MemberPhone({
                   {m.status === "draft" && " · nháp, chờ chủ quỹ duyệt"}
                 </p>
                 <p>{m.text}</p>
-                {m.card && <FeedCard card={m.card} sandbox={sandbox} as={user.id} />}
+                {m.card && <FeedCard card={m.card} sandbox={sandbox} as={user.id} onOpenBill={showBill} />}
               </div>
             ))}
             {bubbles.map((b) => (
@@ -151,6 +160,15 @@ export function MemberPhone({
                 {b.text}
               </p>
             ))}
+            {askBills.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {askBills.map((b) => (
+                  <button key={b.expense_id} className="btn-ghost" onClick={() => showBill(b.expense_id)}>
+                    Mở bill {b.merchant || "mới"}
+                  </button>
+                ))}
+              </div>
+            )}
             {proposal && (
               <div className="rounded-xl bg-sky-50 p-2">
                 <FeedCard card={{ type: "proposal", proposal_id: proposal, intent: "create_fund" }} sandbox={sandbox} as={user.id} />
@@ -194,6 +212,9 @@ export function MemberPhone({
       )}
       {tab === "fund" && (fund ? <FundView fund={fund} sandbox={sandbox} as={user.id} /> : <p className="text-sm text-neutral-500">Chưa có quỹ.</p>)}
       {tab === "plan" && plan && <PlanView plan={plan} fund={fund} sandbox={sandbox} as={user.id} />}
+      {tab === "bill" && fundId && (
+        <BillView sandbox={sandbox} as={user.id} fundId={fundId} openId={openBill} onOpen={setOpenBill} />
+      )}
     </Phone>
   );
 }

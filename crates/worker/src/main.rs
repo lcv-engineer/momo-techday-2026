@@ -14,7 +14,7 @@ use store::sqlx::PgPool;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
-use crate::jobs::{Job, Next};
+use crate::jobs::{Deps, Job, Next};
 
 const TICK: Duration = Duration::from_secs(5);
 /// Tối đa số việc mỗi nhịp, để một sandbox vừa tua 3 tháng không chiếm cả nhịp.
@@ -29,13 +29,21 @@ async fn main() -> anyhow::Result<()> {
     let database_url = std::env::var("DATABASE_URL").context("thiếu DATABASE_URL")?;
     let pool = store::connect(&database_url).await?;
     store::migrate(&pool).await?;
+    let results = match std::env::var("RATE_LIMIT_TABLE").ok().filter(|t| !t.trim().is_empty()) {
+        Some(table) => {
+            let cfg = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+            Some((aws_sdk_dynamodb::Client::new(&cfg), table))
+        }
+        None => None,
+    };
+    let deps = Deps { pool: pool.clone(), results };
     tracing::info!("worker started");
 
     let mut interval = tokio::time::interval(TICK);
     loop {
         tokio::select! {
             _ = interval.tick() => {
-                match tick(&pool).await {
+                match tick(&pool, &deps).await {
                     Ok(0) => {}
                     Ok(n) => tracing::info!(processed = n, "tick"),
                     Err(e) => tracing::error!(error = %e, "tick failed"),
@@ -47,7 +55,7 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn tick(pool: &PgPool) -> anyhow::Result<usize> {
+async fn tick(pool: &PgPool, deps: &Deps) -> anyhow::Result<usize> {
     let mut processed = 0;
     while processed < MAX_PER_TICK {
         let mut tx = pool.begin().await?;
@@ -64,7 +72,7 @@ async fn tick(pool: &PgPool) -> anyhow::Result<usize> {
         .await?;
         let Some((id, session_id, kind, run_at, payload, offset)) = row else { break };
         let job = Job { id, session_id, kind, run_at, payload, now: store::sim_now(offset) };
-        match jobs::run(&mut tx, &job).await {
+        match jobs::run(&mut tx, &job, deps).await {
             Ok(next) => {
                 match next {
                     Next::Done => store::sqlx::query("UPDATE jobs SET done_at = now() WHERE id = $1").bind(id),

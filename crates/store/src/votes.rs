@@ -5,7 +5,7 @@ use domain::vote;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{owner_proposal, post_message, purchase_plan_item, schedule_job, NewMessage, StoreError};
+use crate::{owner_proposal, pay_expense, post_message, purchase_plan_item, schedule_job, NewMessage, StoreError};
 
 /// Mở biểu quyết: ghi vote, hẹn `vote_close`, gửi thẻ vào nhóm.
 #[allow(clippy::too_many_arguments)]
@@ -119,6 +119,18 @@ pub async fn settle_vote(
             let text = "Biểu quyết mua hòa phiếu. Bạn quyết: bấm xác nhận để mua.";
             owner_proposal(conn, session_id, fund_id, owner, "purchase", payload, text, now).await?;
         }
+        ("expense", "passed") => pay_after_vote(conn, &decided).await?,
+        ("expense", "owner_decides") => {
+            let payload = serde_json::json!({ "expense_id": subject_id });
+            let text = "Biểu quyết chi bill hòa phiếu. Bạn quyết: bấm xác nhận để chi từ quỹ.";
+            owner_proposal(conn, session_id, fund_id, owner, "pay_expense", payload, text, now).await?;
+        }
+        ("expense", "rejected") => {
+            sqlx::query("UPDATE expenses SET status = 'rejected' WHERE id = $1 AND status = 'voting'")
+                .bind(subject_id)
+                .execute(&mut *conn)
+                .await?;
+        }
         _ => {}
     }
     let card =
@@ -137,6 +149,29 @@ struct Decided {
     owner: Uuid,
     subject_id: Option<Uuid>,
     now: DateTime<Utc>,
+}
+
+/// Vote chi bill thông qua → chi ngay. Quỹ không còn đủ tiền thì báo chủ quỹ, không làm hỏng việc đóng vote.
+async fn pay_after_vote(conn: &mut PgConnection, d: &Decided) -> Result<(), StoreError> {
+    let Some(expense_id) = d.subject_id else { return Ok(()) };
+    match pay_expense(conn, expense_id, d.now).await {
+        Ok(_) => Ok(()),
+        Err(StoreError::Ledger(_) | StoreError::State(_)) => {
+            let text = "Biểu quyết chi bill đã thông qua nhưng quỹ chưa đủ tiền hoặc bill đã hủy.";
+            let m = NewMessage {
+                session_id: d.session_id,
+                fund_id: d.fund_id,
+                to_user: Some(d.owner),
+                text,
+                card: None,
+                draft: false,
+                at_sim: d.now,
+            };
+            post_message(conn, m).await?;
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Vote mua thông qua → mua ngay. Quỹ không còn đủ tiền thì báo chủ quỹ, không làm hỏng việc đóng vote.

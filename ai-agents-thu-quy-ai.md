@@ -126,7 +126,7 @@ Khuôn kết quả sinh tự động từ struct Rust (`schemars`), và kết qu
 - **Ai chia tiền:** code (`bill::split`). Agent chỉ **đề xuất** ngoại lệ.
 - **Không được:** tự đoán món không rõ. Gặp trường hợp mơ hồ (ví dụ 2 bát bún bò mà chỉ một người nhận) thì `ambiguous = true` và hỏi lại trong nhóm.
 - **Khi lỗi:** dùng dữ liệu bóc sẵn của bill demo, hoặc cho người dùng nhập tay.
-- **Chưa làm được:** client AI hiện chỉ gửi chữ, chưa gửi được ảnh, nên phải bổ sung trước khi `receipt.extract` chạy được.
+- **Đã có (30/11):** client AI gửi được ảnh (khối `image` base64 trước khối chữ); `receipt.extract` chạy trong Lambda ở prod, trong `api` ở local. Mã người / bill / món đưa cho `bill.exception` là mã ngắn (`u1`, `b1`, `b1.i1`); code chỉ áp mã có trong đầu vào.
 
 ### 5.5 Messenger: "nói thế nào cho khéo?"
 - **Route:** `remind.compose` (3 giây), `gift.suggest` (5 giây, P1).
@@ -302,9 +302,9 @@ Bộ thử nằm ở `crates/ai/tests/fixtures/` và chạy bằng tay với Cla
 
 | # | Việc | Ảnh hưởng |
 |---|---|---|
-| 1 | Client AI chưa gửi được ảnh | Bill agent (`receipt.extract`) |
+| 1 | ~~Client AI chưa gửi được ảnh~~ Đã có 30/11 | Bill agent (`receipt.extract`) |
 | 2 | Bedrock: tài khoản chưa gọi được Claude (model bị chặn, hạn mức token/ngày gần 0; kiểm 29/11, TS §13). Chỉ quay lại khi admin của Organization mở quyền | Chi phí: Claude trả ngoài credit AWS |
-| 3 | Lambda đọc bill gọi Claude bằng key nào | Bill agent (`receipt.extract`) |
+| 3 | ~~Lambda đọc bill gọi Claude bằng key nào~~ Đã chốt 30/11: đọc từ secret `thuquy/prod` | Bill agent (`receipt.extract`) |
 | 4 | Cách gom 12 route thành 6 agent, mức effort từng agent, ngưỡng tin cậy của Treasurer | Thiết kế trong file này là đề xuất, team chưa chốt |
 | 5 | Ngày 28/11 tạo quỹ bằng route tạm hay làm luôn Router | Lịch code |
 

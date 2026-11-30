@@ -1,6 +1,7 @@
 mod ctx;
 mod error;
 mod rate_limit;
+mod receipts;
 mod routes;
 mod state;
 
@@ -27,6 +28,7 @@ async fn main() -> anyhow::Result<()> {
         pool,
         llm: ai::build_client_from_env().await,
         limiter: Arc::new(rate_limit::RateLimiter::from_env().await),
+        receipts: Arc::new(receipts::Receipts::from_env().await),
     };
     tracing::info!(model = state.llm.model(), "LLM client ready");
 

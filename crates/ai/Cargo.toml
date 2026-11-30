@@ -12,6 +12,7 @@ bedrock = ["dep:aws-config", "dep:aws-sdk-bedrockruntime"]
 
 [dependencies]
 async-trait.workspace = true
+base64 = "0.22"
 reqwest.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -1,5 +1,6 @@
 //! Các việc theo lịch (TS §7). Mỗi loại việc một file; `run` chọn theo `jobs.kind`.
 
+mod bill;
 mod cash;
 mod lock;
 mod period;
@@ -9,7 +10,7 @@ mod remind;
 use anyhow::Context;
 use chrono::{DateTime, NaiveTime, Timelike, Utc};
 use serde_json::Value;
-use store::sqlx::PgConnection;
+use store::sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 pub struct Job {
@@ -21,19 +22,29 @@ pub struct Job {
     pub now: DateTime<Utc>,
 }
 
+/// Thứ worker dùng chung cho mọi việc.
+pub struct Deps {
+    /// Ghi `llm_calls` ngoài transaction của việc (ghi lỗi không làm hỏng việc).
+    pub pool: PgPool,
+    /// Bảng DynamoDB Lambda ghi kết quả đọc bill (`RATE_LIMIT_TABLE`); `None` khi chạy local.
+    pub results: Option<(aws_sdk_dynamodb::Client, String)>,
+}
+
 pub enum Next {
     Done,
     /// Chưa chạy được (giờ yên lặng): dời sang giờ này.
     Later(DateTime<Utc>),
 }
 
-pub async fn run(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Next> {
+pub async fn run(conn: &mut PgConnection, job: &Job, deps: &Deps) -> anyhow::Result<Next> {
     match job.kind.as_str() {
         "remind" => remind::run(conn, job).await,
         "cash_reminder" => cash::run(conn, job).await,
         "period_open" => period::run(conn, job).await,
         "purchase_ready" => purchase::run(conn, job).await,
         "lock_check" => lock::run(conn, job).await,
+        "receipt_result" => bill::result(conn, job, deps).await,
+        "claim_timeout" => bill::claim_timeout(conn, job).await,
         "vote_close" => {
             let vote_id = uuid_field(&job.payload, "vote_id")?;
             store::settle_vote(conn, vote_id, job.now).await?;

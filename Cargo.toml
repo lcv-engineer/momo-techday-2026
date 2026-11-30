@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/domain", "crates/ai", "crates/store", "crates/api", "crates/worker"]
+members = ["crates/domain", "crates/ai", "crates/store", "crates/api", "crates/worker", "crates/receipt-lambda"]
 
 [workspace.package]
 edition = "2021"
@@ -33,6 +33,9 @@ uuid = { version = "1", features = ["v4", "serde"] }
 aws-config = { version = "1", features = ["behavior-version-latest"] }
 aws-sdk-bedrockruntime = "1"
 aws-sdk-dynamodb = "1"
+aws-sdk-lambda = "1"
+aws-sdk-s3 = "1"
+aws-sdk-secretsmanager = "1"
 
 [profile.release]
 lto = "thin"

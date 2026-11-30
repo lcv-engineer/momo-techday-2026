@@ -22,11 +22,19 @@ impl Effort {
     }
 }
 
+/// Ảnh gửi kèm (đọc bill): bytes gốc, đã kiểm định dạng bằng magic bytes ở `api`.
+#[derive(Debug, Clone)]
+pub struct Image {
+    pub media_type: String,
+    pub data: Vec<u8>,
+}
+
 /// Một yêu cầu structured output.
 #[derive(Debug, Clone)]
 pub struct LlmRequest {
     pub system: String,
     pub user: String,
+    pub image: Option<Image>,
     /// JSON Schema của kết quả (sinh từ struct bằng `schemars`).
     pub schema: Value,
     pub max_tokens: u32,
@@ -76,10 +84,19 @@ pub trait LlmClient: Send + Sync {
 
 /// Body chung theo định dạng Messages API.
 fn messages_body(req: &LlmRequest) -> Value {
+    use base64::Engine;
+    let content = match &req.image {
+        None => json!(req.user),
+        Some(img) => json!([
+            { "type": "image", "source": { "type": "base64", "media_type": img.media_type,
+              "data": base64::engine::general_purpose::STANDARD.encode(&img.data) } },
+            { "type": "text", "text": req.user },
+        ]),
+    };
     json!({
         "max_tokens": req.max_tokens,
         "system": req.system,
-        "messages": [{ "role": "user", "content": req.user }],
+        "messages": [{ "role": "user", "content": content }],
         "output_config": {
             "effort": req.effort.as_str(),
             "format": { "type": "json_schema", "schema": req.schema },
@@ -284,5 +301,21 @@ mod usage_tests {
         let c = completion(&v).unwrap();
         assert_eq!(c.text, "{}");
         assert_eq!(c.usage, Usage { input_tokens: Some(120), output_tokens: Some(30) });
+    }
+
+    #[test]
+    fn image_goes_before_text_as_base64() {
+        let req = LlmRequest {
+            system: String::new(),
+            user: "đọc".into(),
+            image: Some(Image { media_type: "image/png".into(), data: vec![1, 2, 3] }),
+            schema: json!({}),
+            max_tokens: 10,
+            effort: Effort::Low,
+        };
+        let content = &messages_body(&req)["messages"][0]["content"];
+        assert_eq!(content[0]["source"]["data"], "AQID");
+        assert_eq!(content[0]["source"]["media_type"], "image/png");
+        assert_eq!(content[1]["text"], "đọc");
     }
 }

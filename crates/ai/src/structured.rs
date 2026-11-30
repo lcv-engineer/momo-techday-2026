@@ -71,7 +71,20 @@ pub async fn call_structured<T>(
 where
     T: DeserializeOwned + JsonSchema,
 {
-    let req = LlmRequest { system: system.to_owned(), user, schema: schema_of::<T>(), max_tokens, effort };
+    let req = LlmRequest { system: system.to_owned(), user, image: None, schema: schema_of::<T>(), max_tokens, effort };
+    run(client, req, timeout, fallback).await
+}
+
+/// Chạy một yêu cầu đã dựng sẵn (dùng khi gửi kèm ảnh); `req.schema` phải là `schema_of::<T>()`.
+pub(crate) async fn run<T>(
+    client: &dyn LlmClient,
+    req: LlmRequest,
+    timeout: Duration,
+    fallback: impl FnOnce() -> T,
+) -> Outcome<T>
+where
+    T: DeserializeOwned + JsonSchema,
+{
     let started = Instant::now();
     let mut usage = Usage::default();
     let result = match tokio::time::timeout(timeout, client.complete_json(&req)).await {

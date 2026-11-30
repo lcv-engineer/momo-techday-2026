@@ -16,6 +16,7 @@ use crate::{
     error::{ApiError, ApiResult},
     routes::{
         access::member_role,
+        expenses,
         proposals::{create_fund_proposal, CreateFundForm, Occasion},
         trips::{kickoff, KickoffForm},
     },
@@ -163,6 +164,10 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                 create_fund_proposal(&mut conn, &ctx, form).await?
             }
         }
+        Intent::BillException => match req.fund_id {
+            Some(fund_id) => expenses::exception_from_chat(&state, &ctx, fund_id, &text).await?,
+            None => json!({ "type": "text", "text": "Bạn nhắn trong quỹ chuyến đi để mình chỉnh bill nhé." }),
+        },
         _ => json!({ "type": "text", "text": "Việc này mình chưa làm được trong bản demo." }),
     };
     Ok(Json(json!({ "intent": r.intent, "fallback": false, "reply": reply })))

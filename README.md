@@ -14,7 +14,7 @@ Bài dự thi MoMo Tech Contest 2026. Agent lo trọn phần việc của ngư�
 ```
 momo-techday-2026/
 ├── README.md
-├── Cargo.toml                   Rust workspace: 5 crate, dependency dùng chung
+├── Cargo.toml                   Rust workspace: 6 crate, dependency dùng chung
 ├── rustfmt.toml                 định dạng code (max_width 120)
 ├── docker-compose.yml           chạy local: db (Postgres 16), api, worker, web
 ├── Dockerfile                   image distroless cho api và worker
@@ -25,7 +25,8 @@ momo-techday-2026/
 ├── crates/                                                              ┐
 │   ├── domain/                  lõi nghiệp vụ, hàm thuần, không IO:     │
 │   │                            tiền, sổ cái, nghĩa vụ góp, dự toán,    │
-│   │                            khớp mã, biểu quyết, xác nhận, tất toán │
+│   │                            khớp mã, biểu quyết, xác nhận, tất toán,│
+│   │                            chia bill (bill.rs)                     │
 │   ├── ai/                      AI gateway, AI không có quyền ghi       │ Backend
 │   │   ├── src/client.rs        LlmClient: Claude API / Bedrock /       │ (Rust)
 │   │   │                        Disabled (LLM_PROVIDER=none: câu mẫu)   │
@@ -33,20 +34,26 @@ momo-techday-2026/
 │   │   │                        timeout, lỗi/sai khuôn → câu mẫu        │
 │   │   ├── src/router.rs        agent Router (intent.route)             │
 │   │   ├── src/planner.rs       agent Planner (trip.plan), chỉ chọn mục │
-│   │   ├── 4 agent (chưa code)  Treasurer, Bill, Messenger, Reporter    │
+│   │   ├── src/receipt.rs       agent Bill: đọc ảnh bill (receipt.extract)│
+│   │   ├── src/bill.rs          agent Bill: ngoại lệ chia bill          │
+│   │   │                        (bill.exception), chỉ đề xuất mã        │
+│   │   ├── 3 agent (chưa code)  Treasurer, Messenger, Reporter          │
 │   │   ├── Guard                domain::guard (số tiền phải có trong    │
 │   │   │                        câu); điều phối nằm ở api/routes/agent  │
 │   │   └── tests/fixtures/      bộ thử từng agent, chạy tay (chưa có)   │
 │   ├── store/                   truy cập Postgres dùng chung            │
 │   │   └── src/                 ledger, periods, votes, messages, jobs, │
-│   │                            schedule (lịch giờ VN), llm             │
+│   │                            schedule (lịch giờ VN), llm, bills      │
 │   ├── api/                     HTTP API (Axum)                         │
 │   │   ├── src/routes/          mỗi nhóm route một file: trips, funds,  │
-│   │   │                        payments, votes, agent, pay, proposals  │
+│   │   │                        payments, votes, agent, pay, proposals, │
+│   │   │                        expenses (bill)                         │
+│   │   ├── src/receipts.rs      ảnh bill: S3 + gọi Lambda, hoặc Postgres│
 │   │   └── src/rate_limit.rs    đếm tần suất bằng DynamoDB (/pay, AI)   │
-│   └── worker/                  việc theo lịch (SKIP LOCKED)            │
-│       └── src/jobs/            mỗi loại việc một file: remind, cash,   │
-│                                period; mod.rs chọn theo jobs.kind      ┘
+│   ├── worker/                  việc theo lịch (SKIP LOCKED)            │
+│   │   └── src/jobs/            mỗi loại việc một file: remind, cash,   │
+│   │                            period, bill; mod.rs chọn theo kind     │
+│   └── receipt-lambda/          Lambda đọc bill: S3 → Claude → DynamoDB ┘
 ├── migrations/                  schema Postgres (sqlx), chạy khi api khởi động
 │
 ├── web/                                                                 ┐
@@ -57,6 +64,9 @@ momo-techday-2026/
 │
 ├── scripts/smoke.sh             kịch bản E2E gọi API, dùng cho CI
 ├── scripts/staging.sh           staging: Compose + Cloudflare Quick Tunnel
+├── scripts/prod.sh              deploy prod trên EC2
+├── scripts/lambda.sh            build Lambda đọc bill → target/lambda/receipt.zip
+├── scripts/aws-bill.sh          dựng S3 + Lambda + quyền IAM (chạy trong CloudShell)
 │
 ├── idea-thu-quy-ai.md           ý tưởng: vấn đề, giải pháp              ┐
 ├── business-logic-thu-quy-ai.md luật nghiệp vụ (BL)                     │
@@ -199,6 +209,12 @@ tail -f ~/deploy.log   # thấy dòng "api: …" và "web: …" thì Ctrl+C (app
 - `curl <địa chỉ api>/healthz` trả `"model":"claude-haiku-5-5"` (không phải `none`).
 - Trên EC2: `DB=$(aws secretsmanager get-secret-value --secret-id thuquy/prod --region ap-southeast-2 --query SecretString --output text | jq -r .DATABASE_URL); docker run --rm postgres:16 psql "$DB" -c "select route, model, fallback_used, error, input_tokens, output_tokens from llm_calls order by id desc limit 5;"; unset DB`. Gọi thật thì `fallback_used = f` và có token.
 - Trong CloudShell: `aws dynamodb scan --table-name thuquy-rate-limit --query 'Items[].[key.S,n.N]' --output text` có khóa `llm#…` hoặc `pay#…`.
+
+**Bill: S3 + Lambda** (TS §13). Ảnh bill lên S3, Lambda đọc bill bất đồng bộ, worker chép kết quả từ DynamoDB về Postgres.
+1. Trên máy có Docker: `bash scripts/lambda.sh` → `target/lambda/receipt.zip` (Amazon Linux 2023, x86_64).
+2. CloudShell → Actions → Upload file: tải lên `receipt.zip` và `scripts/aws-bill.sh`, rồi `bash aws-bill.sh receipt.zip`. Script tạo bucket riêng tư `thuquy-receipts-<account>`, role + hàm `thuquy-receipt` (đọc `ANTHROPIC_API_KEY` từ secret `thuquy/prod`), thêm policy `bill` cho role `thuquy-ec2`. Chạy lại để cập nhật mã Lambda.
+3. Trên EC2 thêm hai dòng script in ra (`RECEIPTS_BUCKET=…`, `RECEIPT_LAMBDA=…`) vào `.env`, rồi chạy lại `scripts/prod.sh`.
+4. Kiểm tra: gửi một bill ở màn Bill; trong CloudShell `aws logs tail /aws/lambda/thuquy-receipt --since 10m`; trên EC2 `llm_calls` có dòng `receipt.extract` với token.
 
 **Snapshot RDS thủ công** (sao lưu tự động chỉ giữ 1 ngày), chạy trước các mốc quan trọng như buổi TechDay:
 `aws rds create-db-snapshot --db-instance-identifier thuquy-prod --db-snapshot-identifier thuquy-prod-<tên-mốc>`.

@@ -4,23 +4,32 @@ use ai::LlmClient;
 use store::sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::rate_limit::{RateLimiter, LLM_LIMIT};
+use crate::{
+    rate_limit::{RateLimiter, LLM_LIMIT},
+    receipts::Receipts,
+};
 
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
     pub llm: Arc<dyn LlmClient>,
     pub limiter: Arc<RateLimiter>,
+    pub receipts: Arc<Receipts>,
 }
 
 impl AppState {
     /// Client LLM cho một lượt của sandbox: quá hạn mức thì trả client luôn lỗi, route dùng câu mẫu (TS §5).
     pub async fn llm_for(&self, session_id: Uuid) -> Arc<dyn LlmClient> {
-        if self.limiter.allow(&format!("llm#{session_id}"), LLM_LIMIT).await {
+        if self.llm_allowed(session_id).await {
             self.llm.clone()
         } else {
             Arc::new(ai::OverQuota)
         }
+    }
+
+    /// Đếm một lần gọi LLM của sandbox (kể cả lần Lambda gọi thay); `false` khi đã quá hạn mức.
+    pub async fn llm_allowed(&self, session_id: Uuid) -> bool {
+        self.limiter.allow(&format!("llm#{session_id}"), LLM_LIMIT).await
     }
 
     /// Ghi một lần gọi LLM vào `llm_calls`; lỗi ghi chỉ được log, không làm hỏng route.

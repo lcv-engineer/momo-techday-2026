@@ -1,5 +1,6 @@
 mod access;
 pub mod agent;
+pub mod expenses;
 pub mod funds;
 pub mod obligations;
 pub mod pay;
@@ -12,8 +13,8 @@ pub mod trips;
 pub mod votes;
 
 use axum::{
-    extract::State,
-    routing::{get, post},
+    extract::{DefaultBodyLimit, State},
+    routing::{get, post, put},
     Json, Router,
 };
 use serde_json::{json, Value};
@@ -45,6 +46,16 @@ pub fn router(state: AppState) -> Router {
         .route("/obligations/{id}/pay", post(funds::pay_obligation))
         .route("/obligations/{id}/need-time", post(obligations::need_time))
         .route("/plan-items/{id}/purchase", post(purchases::purchase))
+        .route(
+            "/funds/{id}/expenses",
+            // Ảnh tối đa 2 MB cộng các trường form.
+            get(expenses::list).post(expenses::create).layer(DefaultBodyLimit::max(3 * 1024 * 1024)),
+        )
+        .route("/expenses/{id}", get(expenses::get))
+        .route("/expenses/{id}/receipt", get(expenses::receipt))
+        .route("/expenses/{id}/items", put(expenses::edit_items))
+        .route("/expenses/{id}/claims", post(expenses::claims))
+        .route("/expenses/{id}/cancel", post(expenses::cancel))
         .route("/pay/{code}", get(pay::show).post(pay::submit))
         .with_state(state)
 }

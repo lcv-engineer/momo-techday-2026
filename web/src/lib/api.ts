@@ -80,7 +80,9 @@ export type Card =
   | { type: "cash_confirm"; payment_id: string; amount: number }
   | { type: "cash_disputed"; payment_id: string; amount: number }
   | { type: "unclear_payment"; payment_id: string; amount: number; memo: string; payer_name: string }
-  | { type: "fund_open"; fund_id: string };
+  | { type: "fund_open"; fund_id: string }
+  | { type: "bill"; expense_id: string }
+  | { type: "bill_duplicate"; expense_id: string; duplicate_of: string };
 
 export type FeedItem = {
   id: string;
@@ -164,6 +166,8 @@ export type AgentReply =
   | { type: "form"; text: string; forms: string[] }
   | { type: "ask"; text: string; missing: string[] }
   | { type: "text"; text: string }
+  | { type: "bill_ask"; text: string; bills: { expense_id: string; merchant: string }[] }
+  | { type: "bill_updated"; text: string; expense_id: string }
   | { type?: undefined; fund_id: string; vote_id: string; card: { total: number; monthly_amount: number; months: number } }
   | { type?: undefined; proposal_id: string; intent: "create_fund"; card: { title: string; amount_per_member: number; total: number } };
 
@@ -218,6 +222,96 @@ export const funds = {
       sandbox: sb,
       body: JSON.stringify(body),
     }),
+};
+
+export type ExpenseSummary = {
+  id: string;
+  merchant: string;
+  amount: number;
+  payer: "fund" | "member";
+  status: string;
+  created_by: string;
+  receipt_state: ReceiptState | null;
+  no_receipt_reason: string | null;
+  created_at_sim: string;
+};
+
+export type ReceiptState = "reading" | "ai" | "fallback" | "manual";
+export type ItemKind = "shared" | "personal";
+
+export type Expense = {
+  id: string;
+  fund_id: string;
+  merchant: string;
+  amount: number;
+  payer: "fund" | "member";
+  status: string;
+  created_by: string;
+  advanced_by: string | null;
+  split: "equal" | "items";
+  receipt: { id: string; state: ReceiptState | null } | null;
+  no_receipt_reason: string | null;
+  receipt_total: number | null;
+  vat: number;
+  service: number;
+  discount: number;
+  items_total: number;
+  duplicate_of: string | null;
+  claims_closed: boolean;
+  items: {
+    id: string;
+    name: string;
+    qty: number;
+    price: number;
+    kind: ItemKind;
+    claimed_by: string[];
+    excluded: string[];
+    mine: boolean;
+    excluded_me: boolean;
+  }[];
+  present: { user_id: string; name: string }[];
+  absent: { user_id: string; name: string }[];
+  me_present: boolean;
+  can_edit: boolean;
+  can_cancel: boolean;
+  result:
+    | { shares: { user_id: string; name: string; amount: number }[] }
+    | { questions: { text: string }[] };
+};
+
+/** Món sửa tay: cùng khuôn với kết quả đọc bill (`ai::receipt::Receipt`). */
+export type BillLines = {
+  merchant: string;
+  total: number;
+  extras: { vat: number; service: number; discount: number };
+  items: { name: string; qty: number; price: number; kind_guess: ItemKind }[];
+  date: string | null;
+};
+
+const authHeaders = (sb: Sandbox, as: string) => ({ Authorization: `Bearer ${sb.token}`, "X-Acting-User": as });
+
+export const bills = {
+  list: (sb: Sandbox, as: string, fundId: string) =>
+    call<{ items: ExpenseSummary[] }>(`/funds/${fundId}/expenses`, { sandbox: sb, as }),
+  get: (sb: Sandbox, as: string, id: string) => call<Expense>(`/expenses/${id}`, { sandbox: sb, as }),
+  /** Gửi bill (multipart). Trả `expense_id`, và `vote_id` hoặc `proposal_id` khi quỹ trả. */
+  create: async (sb: Sandbox, as: string, fundId: string, form: FormData) => {
+    const res = await fetch(`${API_URL}/funds/${fundId}/expenses`, { method: "POST", headers: authHeaders(sb, as), body: form });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
+    return body as { expense_id: string; vote_id?: string; proposal_id?: string };
+  },
+  /** Ảnh bill qua header xác thực, trả object URL để gắn vào <img>. */
+  receiptUrl: async (sb: Sandbox, as: string, id: string) => {
+    const res = await fetch(`${API_URL}/expenses/${id}/receipt`, { headers: authHeaders(sb, as) });
+    if (!res.ok) throw new ApiError(res.status, res.statusText);
+    return URL.createObjectURL(await res.blob());
+  },
+  editItems: (sb: Sandbox, as: string, id: string, lines: BillLines) =>
+    call<Expense>(`/expenses/${id}/items`, { method: "PUT", sandbox: sb, as, body: JSON.stringify(lines) }),
+  claims: (sb: Sandbox, as: string, id: string, body: { item_ids: string[]; excluded_item_ids: string[]; present: boolean }) =>
+    call<Expense>(`/expenses/${id}/claims`, { method: "POST", sandbox: sb, as, body: JSON.stringify(body) }),
+  cancel: (sb: Sandbox, as: string, id: string) => post(`/expenses/${id}/cancel`, sb, as),
 };
 
 export const pay = {
