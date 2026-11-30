@@ -35,8 +35,9 @@ jobs:
         env:
           INSTANCE: ${{ vars.EC2_INSTANCE_ID }}
         run: |
-          # Log build ghi vào ~/deploy.log trên EC2; stdout chỉ còn dòng "api: …" và "web: …".
-          cmd='sudo -iu ubuntu bash -c "cd ~/momo-techday-2026 && bash scripts/prod.sh 2>~/deploy.log; rc=\$?; tail -n 40 ~/deploy.log >&2; exit \$rc"'
+          # Log build (stdout + stderr) ghi vào ~/deploy.log trên EC2; SSM chỉ giữ 24.000 ký tự stdout nên stdout
+          # của lệnh chỉ còn dòng "api: …" và "web: …" (để bước dưới lấy địa chỉ api gọi /healthz).
+          cmd='sudo -iu ubuntu bash -c "cd ~/momo-techday-2026 && bash scripts/prod.sh >~/deploy.out 2>~/deploy.log; rc=\$?; tail -n 40 ~/deploy.log >&2; grep -E \"^(api|web): \" ~/deploy.out; exit \$rc"'
           id=$(aws ssm send-command --instance-ids "$INSTANCE" --document-name AWS-RunShellScript \
             --comment "deploy ${GITHUB_SHA::7}" \
             --parameters "$(jq -nc --arg c "$cmd" '{commands:[$c], executionTimeout:["2400"]}')" \
