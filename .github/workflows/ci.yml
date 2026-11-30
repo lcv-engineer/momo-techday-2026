@@ -32,18 +32,17 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      # Tạm không chặn: skeleton được viết trên máy không chạy được rustfmt.
-      # Bỏ continue-on-error sau khi có người chạy `cargo fmt --all` và commit.
       - run: cargo fmt --all --check
-        continue-on-error: true
       - run: cargo test --workspace --no-fail-fast
       - run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
         if: success() || failure()
       - name: Smoke test API against Postgres
         run: |
-          cargo build --bin api
+          cargo build --bin api --bin worker
           ./target/debug/api &
           for i in $(seq 1 30); do curl -sf localhost:8080/healthz && break; sleep 1; done
+          # Bước nhắc góp trong smoke cần worker; bật sau api để migration đã chạy xong.
+          ./target/debug/worker &
           bash ./scripts/smoke.sh http://localhost:8080
 
   web:

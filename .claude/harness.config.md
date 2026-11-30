@@ -18,5 +18,5 @@ Docker: `cp .env.example .env` (if `.env` is missing), then `docker compose up -
 (app/app, db `thuquy`), API on http://localhost:8080 (runs migrations itself), worker, web on http://localhost:3000.
 Without Docker: `DATABASE_URL=postgres://app:app@localhost:5432/thuquy`, `cargo run --bin api`, `cargo run --bin worker`,
 `cd web && npm install && npm run dev` (`NEXT_PUBLIC_API_URL=http://localhost:8080`). No remote API: `LLM_PROVIDER=none`
-(default) uses template text; `LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY` or `LLM_PROVIDER=bedrock` turns Claude on.
+(default) uses template text; `LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY` turns Claude on.
 Smoke test: `bash scripts/smoke.sh http://localhost:8080`.

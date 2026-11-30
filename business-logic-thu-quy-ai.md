@@ -262,6 +262,7 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 - **Không chi vượt số dư.** Thiếu → agent đề xuất mở kỳ góp thêm.
 - **Khi bật Quỹ minh bạch (D2):**
   - Ngưỡng ⚙: khoản > 30% số dư hoặc > 2.000.000đ, lấy cái thấp hơn → phải biểu quyết trước khi chi.
+  - Quỹ du lịch bật minh bạch sẵn; quỹ một lần mặc định tắt.
   - Chống chia nhỏ: các khoản cùng người nhận trong 24h cộng dồn khi so ngưỡng.
   - **Chi gấp:** chủ quỹ chi ngay được tối đa 1 khoản/ngày, kèm hóa đơn trong 24h; nhóm có 24h để phản đối. Quá bán phản đối → khoản đó thành **ứng trước của chủ quỹ** (quỹ không chịu).
   - Rút tiền về ví chủ quỹ cũng tính là khoản chi.
@@ -270,7 +271,7 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 
 | Mục | Quy tắc |
 |---|---|
-| Ai được bầu | Thành viên MoMo đã góp ít nhất một phần. Người được tặng không bầu |
+| Ai được bầu | Thành viên MoMo đã góp ít nhất một phần. **Riêng vote kế hoạch và điểm đến** (trước khi có ai góp): mọi thành viên còn trong quỹ. Người được tặng không bầu |
 | Hạn | 24h ⚙; khi đang đi có thể chọn 1h |
 | Thông qua / bác sớm | Khi Đồng ý (hoặc Không) > 50% số người có quyền bầu |
 | **Hết hạn** | **Không ai phản đối → coi như đồng ý.** Có phản đối → theo đa số phiếu đã bỏ; hòa → chủ quỹ quyết (cùng cách xử lý hòa ở §7.4) |
@@ -359,7 +360,7 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 Mức góp: 13.750.000 ÷ 5 người ÷ 3 tháng = 916.667đ → làm tròn lên **920.000đ/người/tháng**.
 
 ### 7.5 Mua dịch vụ và trước chuyến (D13)
-- **Mua khi đủ tiền:** quỹ đủ cho một hạng mục → agent báo "đủ tiền đặt vé xe rồi, giá đang X". **Chủ quỹ bấm duyệt** mới mua; vượt ngưỡng thì cả nhóm biểu quyết (§6.5). Mua xong, vé nằm trong quỹ để cả nhóm xem.
+- **Mua khi đủ tiền:** quỹ đủ cho một hạng mục → agent báo (thứ tự: chỗ ở → đi lại → vui chơi; mỗi hạng mục báo một lần) "đủ tiền đặt vé xe rồi, giá đang X". **Chủ quỹ bấm duyệt** mới mua; vượt ngưỡng thì cả nhóm biểu quyết (§6.5). Mua xong, vé nằm trong quỹ để cả nhóm xem.
 - **Cần đặt sớm mà quỹ chưa đủ:** chủ quỹ ứng phần thiếu; phần ứng tính là **đã góp thêm** của chủ quỹ (tín dụng, hoàn khi tất toán).
 - **Hạn chốt tiền:** nếu đã tích + đã mua < dự toán → agent báo **còn thiếu bao nhiêu** và đưa phương án để nhóm vote: (1) bù một lần, mỗi người phần thiếu ÷ số người; (2) cắt bớt hạng mục (agent chỉ ra hạng mục cắt được). Nhắc riêng từng người còn nợ phần góp.
 - **Dư dự kiến:** giảm kỳ cuối, hoặc nâng kế hoạch; nhóm chọn.
@@ -447,7 +448,7 @@ Quỹ: thu 10,5tr − chi 7,6tr = 2,9tr, khớp tổng số dư (1,0 + 1,0 + 1,2
 
 ### 8.3 Người đang kẹt tiền
 - **Chỉ mở khi chính họ yêu cầu** (nhắn riêng "đang kẹt" hoặc bấm "Tôi cần thêm thời gian"). Agent không tự đoán ai khó khăn.
-- **Lựa chọn, theo thứ tự (D4):** (1) **chia đợt** phần còn thiếu thành các phần nhỏ, không vượt hạn chốt; (2) **lùi hạn**, tối đa tới hạn chốt; (3) Ví Trả Sau, chỉ khi họ tự chọn, hiện rõ phí và kỳ trả. Dịp tang: chỉ (1) và (2).
+- **Lựa chọn, theo thứ tự (D4):** (1) **chia đợt** phần còn thiếu thành 2 hoặc 3 đợt (người đó chọn), cách nhau 7 ngày, không vượt hạn chốt; (2) **lùi hạn** 14 ngày, tối đa tới hạn chốt; (3) Ví Trả Sau, chỉ khi họ tự chọn, hiện rõ phí và kỳ trả. Dịp tang: chỉ (1) và (2).
 - **Ai biết gì:** bảng công khai chỉ hiện **"đang hoàn thành phần góp"**, không hiện số tiền. Chủ quỹ thấy lựa chọn (chia đợt / lùi hạn), không thấy lý do, không biết ai dùng Ví Trả Sau.
 - **Không lưu lý do** người đó nhắn; chỉ lưu lựa chọn **[SL: giảm dữ liệu nhạy cảm theo tinh thần Luật Bảo vệ dữ liệu cá nhân 2025]**.
 - **"Góp ít hơn":** ngoài MVP. Phần chênh phải có người chịu, ai chịu cũng phá một trong hai lời hứa "minh bạch" hoặc "không ai biết".
@@ -535,6 +536,9 @@ Các chỗ này không có trong góp ý của đội; đã điền tạm để 
 | "Đủ xác nhận" để tất toán | Tất cả bấm OK; hoặc hết 48h ⚙ mà không ai bấm "Sai chỗ này" thì coi như OK (cùng tinh thần biểu quyết hết hạn) | §6.7 |
 | Nhắc xác nhận tiền mặt | Tối đa 2 lần | §6.3 |
 | Hạn chốt tiền | 14 ngày trước ngày đi | §7.1 |
+| Chia đợt, lùi hạn | 2 hoặc 3 đợt cách 7 ngày; lùi 14 ngày (quyết định 30/11) | §8.3 |
+| Quỹ minh bạch | Bật sẵn cho quỹ du lịch (quyết định 30/11) | §6.5 |
+| Thứ tự báo "đủ tiền đặt" | Chỗ ở → đi lại → vui chơi (quyết định 30/11) | §7.5 |
 
 ---
 

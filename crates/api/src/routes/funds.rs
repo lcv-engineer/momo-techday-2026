@@ -4,7 +4,7 @@
 //! người khác chỉ thấy tiến độ, danh sách đã đóng và "đang hoàn thành phần góp".
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     Json,
 };
 use domain::{
@@ -19,12 +19,11 @@ use uuid::Uuid;
 use crate::{
     ctx::Ctx,
     error::{ApiError, ApiResult},
+    routes::access::member_role,
     state::AppState,
 };
 
-/// Tiền đã được tính cho một nghĩa vụ: tiền mặt chỉ tính khi người góp đã xác nhận (BL §6.3).
-pub const PAID_SQL: &str = "COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.obligation_id = o.id
-                                AND (p.source <> 'cash' OR p.cash_state = 'confirmed')), 0)::BIGINT";
+pub use store::PAID_SQL;
 
 fn arrangement(s: Option<&str>) -> Option<Arrangement> {
     match s {
@@ -58,7 +57,7 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
     let rows: Vec<ObRow> = store::sqlx::query_as(&format!(
         "SELECT o.id, o.user_id, u.display_name, o.amount_due, o.arrangement, o.pay_code, {PAID_SQL}
            FROM obligations o JOIN periods pe ON pe.id = o.period_id JOIN users u ON u.id = o.user_id
-          WHERE pe.fund_id = $1 ORDER BY u.display_name"
+          WHERE pe.fund_id = $1 AND o.parent_id IS NULL ORDER BY u.display_name, pe.no"
     ))
     .bind(id)
     .fetch_all(&mut *conn)
@@ -70,6 +69,9 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
     let mut in_progress = vec![];
     let mut unpaid = vec![];
     let mut mine = Value::Null;
+    // (dòng của mình, còn thiếu?)
+    let mut mine_id: Option<(Uuid, bool)> = None;
+    let mut mine_paid = 0;
     for (ob_id, user_id, name, due, arr, pay_code, paid) in rows {
         target += due;
         collected += paid;
@@ -79,25 +81,68 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
             Status::InProgress => in_progress.push(json!(name)),
             Status::Unpaid | Status::Partial => {
                 if is_owner {
-                    unpaid.push(json!({ "name": name, "status": st, "remaining": due - paid }))
+                    unpaid.push(json!({ "obligation_id": ob_id, "name": name, "status": st, "remaining": due - paid }))
                 }
             }
         }
-        if user_id == ctx.user.0 {
+        // Phần của mình: kỳ cũ nhất còn thiếu; đã đủ hết thì kỳ mới nhất (dòng xếp theo kỳ tăng dần).
+        let found_owing = mine_id.is_some_and(|(_, owing)| owing);
+        if user_id == ctx.user.0 && !found_owing {
             mine = json!({
                 "obligation_id": ob_id, "amount_due": due, "paid": paid, "status": st,
                 "credit": obligation::credit(due, paid), "pay_code": pay_code, "arrangement": arr,
             });
+            mine_id = Some((ob_id, paid < due));
+            mine_paid = paid;
         }
     }
+
+    // Lịch chia đợt chỉ trả cho chính người đó (TS §4).
+    if let Some((ob_id, _)) = mine_id {
+        let paid = mine_paid;
+        let parts = installments(&mut conn, ob_id).await?;
+        if !parts.is_empty() {
+            mine["installments"] =
+                json!(parts.iter().map(|(a, d)| json!({ "amount": a, "due_at_sim": d })).collect::<Vec<_>>());
+            mine["next_installment"] =
+                next_installment(&parts, paid).map_or(Value::Null, |(a, d)| json!({ "amount": a, "due_at_sim": d }));
+        }
+    }
+
+    // Tiền mặt: chờ xác nhận thì chưa tính; đã xác nhận do chủ quỹ giữ, không nằm trong số dư quỹ (BL §6.3).
+    let cash: Vec<(Uuid, String, i64, String)> = store::sqlx::query_as(
+        "SELECT id, payer_name, amount, cash_state FROM payments
+          WHERE fund_id = $1 AND source = 'cash' AND cash_state IN ('pending', 'confirmed') ORDER BY created_at_sim",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let cash_pending: Vec<Value> = cash
+        .iter()
+        .filter(|c| c.3 == "pending")
+        .map(|c| json!({ "payment_id": c.0, "name": c.1, "amount": c.2 }))
+        .collect();
+    let cash_held: i64 = cash.iter().filter(|c| c.3 == "confirmed").map(|c| c.2).sum();
 
     let mut out = json!({
         "id": id, "title": title, "occasion": occasion, "status": status, "deadline_sim": deadline,
         "my_role": my_role, "balance": balance, "target": target, "collected": collected,
         "paid": paid_names, "in_progress": in_progress, "mine": mine,
+        "cash_pending": cash_pending, "cash_held": cash_held,
     });
     if is_owner {
         out["unpaid"] = Value::Array(unpaid);
+        let unclear: Vec<(Uuid, i64, String, String)> = store::sqlx::query_as(
+            "SELECT id, amount, memo, payer_name FROM payments
+              WHERE fund_id = $1 AND obligation_id IS NULL ORDER BY created_at_sim",
+        )
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+        out["unclear"] = unclear
+            .into_iter()
+            .map(|u| json!({ "payment_id": u.0, "amount": u.1, "memo": u.2, "payer_name": u.3 }))
+            .collect();
     }
     Ok(Json(out))
 }
@@ -107,6 +152,9 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
 pub struct PayReq {
     /// Client sinh một lần cho mỗi lần bấm "Góp"; gửi lại không bị trừ hai lần.
     idempotency_key: String,
+    /// Góp một phần (một đợt khi đã chia đợt). Bỏ trống = góp hết phần còn thiếu.
+    #[serde(default)]
+    amount: Option<Amount>,
 }
 
 /// `POST /obligations/:id/pay`: góp phần còn thiếu của chính mình từ ví vào quỹ.
@@ -122,17 +170,18 @@ pub async fn pay_obligation(
     let key = format!("{}:ob:{}", ctx.session.id, req.idempotency_key);
     let mut tx = state.pool.begin().await?;
 
-    let row: Option<(Uuid, i64, String, Uuid, String, i64)> = store::sqlx::query_as(&format!(
-        "SELECT o.user_id, o.amount_due, o.pay_code, f.account_id, f.status, {PAID_SQL}
+    type PayRow = (Uuid, i64, String, Uuid, String, i64, Uuid, Option<String>);
+    let row: Option<PayRow> = store::sqlx::query_as(&format!(
+        "SELECT o.user_id, o.amount_due, o.pay_code, f.account_id, f.status, {PAID_SQL}, f.id, o.arrangement
            FROM obligations o JOIN periods pe ON pe.id = o.period_id JOIN funds f ON f.id = pe.fund_id
-          WHERE o.id = $1 AND f.session_id = $2
+          WHERE o.id = $1 AND f.session_id = $2 AND o.parent_id IS NULL
           FOR UPDATE OF o"
     ))
     .bind(id)
     .bind(ctx.session.id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (owner, due, pay_code, fund_account, fund_status, paid) =
+    let (owner, due, pay_code, fund_account, fund_status, paid, fund_id, arr) =
         row.ok_or(ApiError::NotFound("không tìm thấy nghĩa vụ góp"))?;
     if owner != ctx.user.0 {
         return Err(ApiError::NotFound("không tìm thấy nghĩa vụ góp"));
@@ -151,13 +200,17 @@ pub async fn pay_obligation(
         if remaining <= 0 {
             return Err(ApiError::Conflict("đã góp đủ"));
         }
+        let amount = req.amount.map_or(remaining, |a| a.vnd());
+        if amount > remaining {
+            return Err(ApiError::Unprocessable(format!("chỉ còn thiếu {}", store::fmt_vnd(remaining))));
+        }
         let tx_id = store::execute_transfer(
             &mut tx,
             NewTransfer {
                 session_id: ctx.session.id,
                 from: ctx.account,
                 to: AccountId(fund_account),
-                amount: Amount::new(remaining)?,
+                amount: Amount::new(amount)?,
                 memo: &pay_code,
                 kind: "transfer",
                 idempotency_key: &key,
@@ -173,7 +226,7 @@ pub async fn pay_obligation(
                FROM obligations o JOIN periods pe ON pe.id = o.period_id WHERE o.id = $6",
         )
         .bind(Uuid::new_v4())
-        .bind(remaining)
+        .bind(amount)
         .bind(&pay_code)
         .bind(ctx.user.0)
         .bind(tx_id)
@@ -181,6 +234,7 @@ pub async fn pay_obligation(
         .bind(ctx.session.now())
         .execute(&mut *tx)
         .await?;
+        store::queue_purchase_check(&mut tx, ctx.session.id, fund_id, ctx.session.now()).await?;
     }
 
     let (paid_now,): (i64,) = store::sqlx::query_as(&format!("SELECT {PAID_SQL} FROM obligations o WHERE o.id = $1"))
@@ -190,6 +244,105 @@ pub async fn pay_obligation(
     let balance = store::balance(&mut tx, ctx.account).await?;
     tx.commit().await?;
     Ok(Json(json!({
-        "obligation_id": id, "paid": paid_now, "status": obligation::status(due, paid_now, None), "balance": balance,
+        "obligation_id": id, "paid": paid_now, "status": obligation::status(due, paid_now, arrangement(arr.as_deref())),
+        "balance": balance,
     })))
+}
+
+#[derive(Deserialize)]
+pub struct FeedQuery {
+    since: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+type FeedRow = (Uuid, Option<Uuid>, String, Option<Value>, String, chrono::DateTime<chrono::Utc>);
+
+/// `GET /funds/:id/feed?since=`: tin nhóm + tin riêng của người xem + thẻ, cho polling.
+/// Tin nháp (dịp tang, chờ duyệt) chỉ chủ quỹ thấy; người nhận chỉ thấy khi đã gửi.
+pub async fn feed(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(id): Path<Uuid>,
+    Query(q): Query<FeedQuery>,
+) -> ApiResult<Json<Value>> {
+    let mut conn = state.pool.acquire().await?;
+    let is_owner = member_role(&mut conn, &ctx, id).await? == "owner";
+    let rows: Vec<FeedRow> = store::sqlx::query_as(
+        "SELECT id, to_user, text, card, status, created_at_sim FROM messages
+          WHERE fund_id = $1 AND ($3::timestamptz IS NULL OR created_at_sim > $3)
+            AND ((status = 'sent' AND (to_user IS NULL OR to_user = $2)) OR (status = 'draft' AND $4))
+          ORDER BY created_at_sim, id LIMIT 200",
+    )
+    .bind(id)
+    .bind(ctx.user.0)
+    .bind(q.since)
+    .bind(is_owner)
+    .fetch_all(&mut *conn)
+    .await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(mid, to, text, card, status, at)| {
+            json!({ "id": mid, "private": to.is_some(), "to_user": to, "text": text, "card": card,
+                    "status": status, "created_at_sim": at })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items, "now_sim": ctx.session.now() })))
+}
+
+/// `GET /funds`: các quỹ người xem là thành viên, mới nhất trước.
+pub async fn list(State(state): State<AppState>, ctx: Ctx) -> ApiResult<Json<Value>> {
+    let rows: Vec<(Uuid, String, String, String, Uuid, chrono::DateTime<chrono::Utc>)> = store::sqlx::query_as(
+        "SELECT f.id, f.title, f.kind, f.status, f.owner_id, f.created_at_sim
+           FROM funds f JOIN fund_members m ON m.fund_id = f.id AND m.user_id = $2
+          WHERE f.session_id = $1 ORDER BY f.created_at_sim DESC, f.id",
+    )
+    .bind(ctx.session.id)
+    .bind(ctx.user.0)
+    .fetch_all(&state.pool)
+    .await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, title, kind, status, owner, at)| {
+            json!({ "id": id, "title": title, "kind": kind, "status": status, "is_owner": owner == ctx.user.0,
+                    "created_at_sim": at })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+/// Các đợt của một phần góp đã chia đợt: `(số tiền, hạn)`, theo hạn.
+pub async fn installments(
+    conn: &mut store::sqlx::PgConnection,
+    parent: Uuid,
+) -> ApiResult<Vec<(i64, chrono::DateTime<chrono::Utc>)>> {
+    Ok(store::sqlx::query_as("SELECT amount_due, due_at_sim FROM obligations WHERE parent_id = $1 ORDER BY due_at_sim")
+        .bind(parent)
+        .fetch_all(&mut *conn)
+        .await?)
+}
+
+/// Đợt kế tiếp chưa trả đủ: `(còn phải góp cho tới đợt đó, hạn)`. Tiền đã góp trừ dần từ đợt đầu.
+pub fn next_installment(
+    parts: &[(i64, chrono::DateTime<chrono::Utc>)],
+    paid: i64,
+) -> Option<(i64, chrono::DateTime<chrono::Utc>)> {
+    let mut cumulative = 0;
+    parts.iter().find_map(|(amount, due)| {
+        cumulative += amount;
+        (cumulative > paid).then_some((cumulative - paid, *due))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn next_installment_skips_paid_parts() {
+        let t = chrono::Utc::now();
+        let parts = [(306_000, t), (306_000, t), (308_000, t)];
+        assert_eq!(next_installment(&parts, 0), Some((306_000, t)));
+        assert_eq!(next_installment(&parts, 306_000), Some((306_000, t)));
+        assert_eq!(next_installment(&parts, 400_000), Some((212_000, t)));
+        assert_eq!(next_installment(&parts, 920_000), None);
+    }
 }

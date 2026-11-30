@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::{
     ctx::Ctx,
     error::{ApiError, ApiResult},
+    routes::access::{insert_fund, NewFund},
     state::AppState,
 };
 
@@ -42,14 +43,14 @@ impl Occasion {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateFundForm {
-    title: String,
-    occasion: Occasion,
-    amount_per_member: Amount,
-    deadline_days: i64,
+    pub title: String,
+    pub occasion: Occasion,
+    pub amount_per_member: Amount,
+    pub deadline_days: i64,
     #[serde(default)]
-    member_ids: Vec<Uuid>,
+    pub member_ids: Vec<Uuid>,
     #[serde(default)]
-    honoree_id: Option<Uuid>,
+    pub honoree_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -72,7 +73,7 @@ struct CreateFund {
 }
 
 /// Người dùng thường trong sandbox (không tính tài khoản hệ thống).
-async fn session_people(conn: &mut PgConnection, session_id: Uuid) -> ApiResult<Vec<Uuid>> {
+pub async fn session_people(conn: &mut PgConnection, session_id: Uuid) -> ApiResult<Vec<Uuid>> {
     let rows: Vec<(Uuid,)> =
         store::sqlx::query_as("SELECT id FROM users WHERE session_id = $1 AND kind = 'personal' ORDER BY display_name")
             .bind(session_id)
@@ -90,7 +91,12 @@ pub async fn create(
     if req.intent != "create_fund" {
         return Err(ApiError::BadRequest("intent chỉ hỗ trợ create_fund".into()));
     }
-    let f = req.payload;
+    let mut conn = state.pool.acquire().await?;
+    Ok(Json(create_fund_proposal(&mut conn, &ctx, req.payload).await?))
+}
+
+/// Dựng proposal tạo quỹ một lần, dùng cho form thủ công và cho agent (`create_fund`).
+pub async fn create_fund_proposal(conn: &mut PgConnection, ctx: &Ctx, f: CreateFundForm) -> ApiResult<Value> {
     let title = f.title.trim().to_string();
     if title.is_empty() || title.chars().count() > 200 {
         return Err(ApiError::BadRequest("tên quỹ phải dài 1–200 ký tự".into()));
@@ -99,8 +105,7 @@ pub async fn create(
         return Err(ApiError::BadRequest("deadline_days phải trong khoảng 1..90".into()));
     }
 
-    let mut conn = state.pool.acquire().await?;
-    let people = session_people(&mut conn, ctx.session.id).await?;
+    let people = session_people(conn, ctx.session.id).await?;
     let mut members = if f.member_ids.is_empty() { people.clone() } else { f.member_ids.clone() };
     members.sort();
     members.dedup();
@@ -144,17 +149,18 @@ pub async fn create(
     .execute(&mut *conn)
     .await?;
 
-    Ok(Json(json!({
+    Ok(json!({
         "proposal_id": id,
         "intent": "create_fund",
         "card": {
             "title": payload.title,
+            "occasion": payload.occasion,
             "amount_per_member": amount,
             "payers": payload.payer_ids.len(),
             "total": total,
             "deadline_sim": payload.deadline_sim,
         }
-    })))
+    }))
 }
 
 /// Khóa proposal của chính người gọi; chỉ đi tiếp khi còn `pending` (bấm lần hai → 409).
@@ -176,54 +182,28 @@ async fn lock_pending(conn: &mut PgConnection, ctx: &Ctx, id: Uuid) -> ApiResult
     Ok((intent, payload))
 }
 
-/// Mã góp ngẫu nhiên 20 ký tự (80 bit), dùng cho QR `/pay/:code`.
 fn new_pay_code() -> String {
-    Uuid::new_v4().simple().to_string()[..20].to_uppercase()
+    store::new_pay_code()
 }
 
 async fn execute_create_fund(conn: &mut PgConnection, ctx: &Ctx, p: CreateFund) -> ApiResult<Uuid> {
     let now = ctx.session.now();
-    let fund_id = Uuid::new_v4();
-    let account_id = Uuid::new_v4();
-    store::sqlx::query(
-        "INSERT INTO accounts (id, user_id, session_id, type, number, holder_name) VALUES ($1,$2,$3,'fund',$4,$5)",
+    let fund_id = insert_fund(
+        conn,
+        ctx,
+        NewFund {
+            kind: "one_off",
+            title: &p.title,
+            occasion: p.occasion.as_str(),
+            split_mode: "equal",
+            transparent: false,
+            status: "collecting",
+            deadline_sim: p.deadline_sim,
+            honoree_id: p.honoree_id,
+            members: &p.payer_ids,
+        },
     )
-    .bind(account_id)
-    .bind(ctx.user.0)
-    .bind(ctx.session.id)
-    .bind(format!("QUY-{}", fund_id.simple().to_string()[..8].to_uppercase()))
-    .bind(&p.title)
-    .execute(&mut *conn)
     .await?;
-    store::sqlx::query(
-        "INSERT INTO funds (id, session_id, owner_id, account_id, kind, title, occasion, deadline_sim, honoree_id,
-                            status, created_at_sim)
-         VALUES ($1,$2,$3,$4,'one_off',$5,$6,$7,$8,'collecting',$9)",
-    )
-    .bind(fund_id)
-    .bind(ctx.session.id)
-    .bind(ctx.user.0)
-    .bind(account_id)
-    .bind(&p.title)
-    .bind(p.occasion.as_str())
-    .bind(p.deadline_sim)
-    .bind(p.honoree_id)
-    .bind(now)
-    .execute(&mut *conn)
-    .await?;
-
-    store::sqlx::query("INSERT INTO fund_members (fund_id, user_id, role) VALUES ($1,$2,'owner')")
-        .bind(fund_id)
-        .bind(ctx.user.0)
-        .execute(&mut *conn)
-        .await?;
-    for m in p.payer_ids.iter().filter(|m| **m != ctx.user.0) {
-        store::sqlx::query("INSERT INTO fund_members (fund_id, user_id, role) VALUES ($1,$2,'member')")
-            .bind(fund_id)
-            .bind(m)
-            .execute(&mut *conn)
-            .await?;
-    }
 
     let period_id = Uuid::new_v4();
     store::sqlx::query("INSERT INTO periods (id, fund_id, no, due_at_sim) VALUES ($1,$2,1,$3)")
@@ -232,12 +212,15 @@ async fn execute_create_fund(conn: &mut PgConnection, ctx: &Ctx, p: CreateFund) 
         .bind(p.deadline_sim)
         .execute(&mut *conn)
         .await?;
+    let sensitive = matches!(p.occasion, Occasion::Sensitive);
+    let remind_at = store::one_off_remind_times(p.deadline_sim, now, sensitive);
     for m in &p.payer_ids {
+        let ob_id = Uuid::new_v4();
         store::sqlx::query(
             "INSERT INTO obligations (id, period_id, user_id, amount_due, due_at_sim, pay_code)
              VALUES ($1,$2,$3,$4,$5,$6)",
         )
-        .bind(Uuid::new_v4())
+        .bind(ob_id)
         .bind(period_id)
         .bind(m)
         .bind(p.amount_per_member)
@@ -245,7 +228,32 @@ async fn execute_create_fund(conn: &mut PgConnection, ctx: &Ctx, p: CreateFund) 
         .bind(new_pay_code())
         .execute(&mut *conn)
         .await?;
+        for (i, at) in remind_at.iter().enumerate() {
+            let payload = json!({ "obligation_id": ob_id, "n": i + 1 });
+            store::schedule_job(conn, ctx.session.id, Some(fund_id), "remind", *at, payload).await?;
+        }
     }
+
+    // Tin mời chung khi mở quỹ (BL §6.4). Dịp tang: nháp, chủ quỹ duyệt rồi mới gửi.
+    let text = format!(
+        "Quỹ \u{201c}{}\u{201d} đã mở: mỗi người góp {}, hạn {}.",
+        p.title,
+        store::fmt_vnd(p.amount_per_member),
+        store::vn_time(p.deadline_sim).format("%d/%m")
+    );
+    store::post_message(
+        conn,
+        store::NewMessage {
+            session_id: ctx.session.id,
+            fund_id,
+            to_user: None,
+            text: &text,
+            card: Some(json!({ "type": "fund_open", "fund_id": fund_id })),
+            draft: sensitive,
+            at_sim: now,
+        },
+    )
+    .await?;
     Ok(fund_id)
 }
 
@@ -258,6 +266,20 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
             let p: CreateFund = serde_json::from_value(payload)
                 .map_err(|e| ApiError::Unprocessable(format!("payload proposal hỏng: {e}")))?;
             execute_create_fund(&mut tx, &ctx, p).await?
+        }
+        "create_trip_fund" => crate::routes::trips::execute_create_trip_fund(&mut tx, &ctx, &payload).await?,
+        "purchase" => {
+            let item: Uuid = payload
+                .get("plan_item_id")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse().ok())
+                .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
+            store::purchase_plan_item(&mut tx, item, ctx.user.0, ctx.session.now()).await?;
+            store::sqlx::query_as::<_, (Uuid,)>("SELECT fund_id FROM plan_items WHERE id = $1")
+                .bind(item)
+                .fetch_one(&mut *tx)
+                .await?
+                .0
         }
         _ => return Err(ApiError::Unprocessable(format!("intent chưa hỗ trợ: {intent}"))),
     };

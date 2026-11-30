@@ -35,7 +35,7 @@
 | Phần | Có gì |
 |---|---|
 | `crates/domain` | `money::Amount` (đồng, luôn dương), `ledger::transfer_postings` (tổng delta = 0, có proptest), `AccountId`, `UserId` |
-| `crates/ai` | `LlmClient` (Claude API / Bedrock / none), `call_structured` với timeout và câu mẫu dự phòng |
+| `crates/ai` | `LlmClient` (Claude API / none), `call_structured` với timeout và câu mẫu dự phòng |
 | `crates/store` | `connect`, `migrate`, `sim_now(offset)`, `balance`, `execute_transfer` (idempotent, khóa tài khoản nguồn), `log_llm_call` |
 | `crates/api` | `GET /healthz`, `POST /sandbox` (nhóm 5 người An, Bình, Chi, Dũng, Én, mỗi người 10 triệu), `POST /sandbox/clock {hours}` (1..336), `GET /me`, `POST /transfers`. Xác thực: `Authorization: Bearer <token sandbox>` + `X-Acting-User` |
 | `crates/worker` | Vòng lặp 5 giây, chưa có việc |
@@ -165,7 +165,7 @@ proposals(id, session_id, fund_id NULL, user_id, intent, payload jsonb,
 jobs(id, session_id, fund_id, kind, run_at_sim, payload jsonb, done_at NULL)
 ```
 
-P1 thêm ở `0003` nếu cần: `users.birthday`.
+`0005_purchase_ready.sql` **[Có]**: `plan_items.ready_notified_at`. Chia đợt: dòng gốc giữ số phải góp và nhận tiền, mỗi đợt là dòng con (`parent_id`) chỉ để lên lịch nhắc; mọi truy vấn tổng chỉ lấy dòng gốc. `0003_vote_proposer.sql` **[Có]**: `votes.proposer_id` (phiếu người đề xuất một mình không đủ thông qua sớm). P1 thêm ở migration sau nếu cần: `users.birthday`.
 
 **Không lưu:** lý do kẹt tiền của thành viên (chỉ lưu lựa chọn, BL §8.3). **Không lộ:** `payments.source = 'bnpl_sim'` và `obligations.arrangement` chỉ trả về cho chính người đó; chủ quỹ thấy `arrangement` (chia đợt / lùi hạn) nhưng không thấy `bnpl_sim`; người khác chỉ thấy "đang hoàn thành phần góp".
 
@@ -193,7 +193,7 @@ Không dùng vòng lặp tool-use: một lần gọi structured output mỗi lư
 ### Danh sách route
 | Route | Vào | Ra (schema) | Timeout | Câu mẫu khi lỗi |
 |---|---|---|---|---|
-| `intent.route` | câu người dùng, tên thành viên, quỹ đang mở | `{intent, kind, occasion, title, amount_per_member, total, deadline, honoree, members[], destination, people, days, budget_per_person, depart_month, split_mode, missing[]}` | 4s | Form thủ công |
+| `intent.route` | câu người dùng, tên thành viên, quỹ đang mở | `{intent, occasion, title, amount_per_member, deadline_days, destination, origin, people, days, budget_per_person, depart_in_months, split_mode, missing[]}` **[Có, 29/11]**; hạn và ngày đi tính tương đối từ `today` trong đầu vào. Chưa có: `total`, `honoree`, `members[]` | 8s (4s quá ngắn với Haiku 5.5: 2/5 lần quá giờ, đo 29/11) | Form thủ công |
 | `trip.plan` | điểm đến, số người, số ngày, budget, **danh sách `service_catalog` + `price_estimates` của điểm đến** | `{days[{title, activities[]}], items[{catalog_id?, category, qty}]}`. Giá do code tra từ danh mục, LLM không ghi giá | 10s | Kế hoạch mẫu theo điểm đến |
 | `plan.edit` | kế hoạch hiện tại, câu sửa ("bỏ canyoning, thêm BBQ") | `{remove[], add[{catalog_id?, category}]}` | 5s | Sửa tay trên màn kế hoạch |
 | `trip.suggest` | số người, budget, số ngày, mùa, nơi đi, **danh sách điểm đến seed** | `{options[3]{destination, reason}}`; chi phí ước tính do code tính | 8s | 3 điểm đầu trong seed |
@@ -222,6 +222,7 @@ Mọi route dưới đây cần `Bearer` + `X-Acting-User` như hiện tại, v�
 
 ```
 POST /agent/message                  POST /proposals/:id/confirm | /cancel
+POST /trips                          (form lên kèo thủ công, cũng là đường dự phòng khi Router lỗi)
 GET  /funds                          GET  /funds/:id            (bảng trạng thái theo vai người xem)
 GET  /funds/:id/feed?since=          (tin nhóm + tin riêng + thẻ, cho polling)
 
@@ -229,7 +230,7 @@ Quỹ và góp
 POST /funds/:id/pact/accept
 POST /funds/:id/cash {user_id, amount}        POST /payments/:id/cash-confirm {ok}   (chỉ người góp)
 POST /payments/:id/assign {obligation_id}     (chủ quỹ gán khoản "chưa rõ")
-POST /obligations/:id/need-time {option: installment|defer|bnpl}
+POST /obligations/:id/need-time {option: installment|defer|bnpl, parts?: 2|3}   (bnpl chưa làm)
 POST /funds/:id/leave
 
 Du lịch
@@ -397,15 +398,18 @@ Khối lượng code là rủi ro lớn nhất của lịch, nhất là ngày 01
 Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy scale được. Ngân sách: $100 credit AWS.
 
 **Chỗ chạy**
-- **Prod:** AWS, vùng `ap-southeast-1` (`.env.example`).
+- **Prod:** AWS, vùng `ap-southeast-2` (Sydney, `.env.example`). Tài khoản nằm trong một AWS Organization; SCP chỉ cho dùng vùng này (kiểm 29/11: ở `ap-southeast-1` bị chặn EC2, RDS, DynamoDB, S3, Lambda, Secrets Manager; ở `us-east-1`, `us-west-2`, `ap-northeast-1` bị chặn EC2 và DynamoDB (chỉ thử hai dịch vụ này); ở `ap-southeast-2` được tạo/xóa DynamoDB, S3, Secrets Manager, EC2 dry-run, xem RDS và Lambda. Chưa thử tạo RDS, chạy EC2 thật, tạo Lambda). Service Quotas cũng bị SCP chặn.
   - **Một máy EC2** chạy Docker Compose giống hệt lúc chạy local: `api`, `worker`, `cloudflared`. `cloudflared` mở `api` ra ngoài qua Cloudflare Tunnel, nên security group không mở cổng vào nào.
   - Không dùng ALB, không dùng NAT gateway; máy có 1 địa chỉ public IPv4 để gọi ra ngoài.
   - Postgres trên RDS `db.t4g.micro`, một AZ, không mở ra internet. **Tiền chỉ nằm ở đây.**
   - Chỉ có một máy, máy chết thì app dừng. Chấp nhận được vì hệ thống chỉ chạy khoảng 1 tháng. Đường scale (chạy thêm bản `api`) trình bày trên slide.
 - **Staging:** chạy local bằng Docker Compose, mở ra ngoài qua Cloudflare Tunnel. Không tốn credit.
-- **Claude:** gọi qua Bedrock (`LLM_PROVIDER=bedrock`, `LLM_MODEL=global.anthropic.claude-opus-5-5`) để trả bằng credit.
-  - **Chưa kiểm** credit có trả được tiền model Anthropic trên Bedrock hay không: xem điều khoản credit trong Billing console trước khi bật.
-  - Chưa gửi được request thật: tài khoản AWS đang được AWS xác minh (28/11). Còn TODO trong `crates/ai/src/client.rs`.
+- **Claude:** gọi thẳng Anthropic API (`LLM_PROVIDER=anthropic`, `LLM_MODEL=claude-haiku-5-5`, `ANTHROPIC_API_KEY`). Không dùng Bedrock vì sát hạn (quyết định 29/11). Chọn Haiku 5.5 vì giá (khoảng 1/40 Opus 5.5, bảng giá ngày 03/11); chất lượng chưa đo, kém thì đổi `LLM_MODEL` sang Sonnet 5.5 hoặc Opus 5.5.
+  - Kết quả thử Bedrock ngày 29/11 (`aws bedrock-runtime converse`, đã nộp form use case Anthropic ở Sydney):
+    - Opus 5.5, Sonnet 5.5: `AccessDeniedException` "not available for this account", ở cả `ap-southeast-1` và `ap-southeast-2`. Haiku 5.5, Opus 4.8 (chỉ thử ở Sydney): cùng lỗi.
+    - Sonnet 4.6: `ThrottlingException` "Too many tokens per day" ngay lần gọi đầu (hạn mức token/ngày gần như 0).
+    - Haiku 4.5 (Sydney): vẫn báo chưa nộp use case sau khi nộp form.
+  - Code Bedrock (client, feature `bedrock`, `aws-sdk-bedrockruntime`) đã bỏ khỏi repo; chỉ còn đường gọi thẳng Anthropic API.
 
 **Dịch vụ AWS khác** **[Đề xuất, đã chọn 28/11]**:
 
@@ -413,14 +417,15 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 |---|---|---|
 | **DynamoDB** | Đếm tần suất: `/pay` tối đa 30 request/phút mỗi mã (§6); hạn mức AI 200 lần gọi mỗi sandbox mỗi giờ (§5) | Một bảng, khóa `key` dạng `pay#<mã>#<phút>` hoặc `llm#<sandbox>#<giờ>`, cột `n` tăng bằng `UpdateItem ADD`, cột `ttl` để tự xóa. Trả tiền theo lượt (on-demand). Không giữ dữ liệu tiền |
 | **S3** | Ảnh hóa đơn, thay `receipts.bytes` | Một bucket riêng tư, khóa `receipts/<receipt_id>`. `api` vẫn kiểm `image/jpeg|png|webp`, ≤ 2 MB, magic bytes trước khi `PutObject` (§11). Thêm cột `receipts.s3_key` ở migration `0003` |
-| **Lambda** | Đọc bill bất đồng bộ (`receipt.extract`), người dùng không phải chờ trên màn hình | `api` gọi Lambda kiểu bất đồng bộ (`InvocationType=Event`) với `receipt_id`. Lambda đọc ảnh từ S3, gọi Bedrock đọc ảnh, ghi kết quả JSON vào DynamoDB (`receipt#<id>`, có `ttl`). `worker` chép kết quả vào `receipts.extracted`. Lambda không cần vào VPC, không cần mật khẩu DB, và `api` không phải mở thêm endpoint nào |
+| **Lambda** | Đọc bill bất đồng bộ (`receipt.extract`), người dùng không phải chờ trên màn hình | `api` gọi Lambda kiểu bất đồng bộ (`InvocationType=Event`) với `receipt_id`. Lambda đọc ảnh từ S3, gọi Claude (Anthropic API) đọc ảnh, ghi kết quả JSON vào DynamoDB (`receipt#<id>`, có `ttl`). `worker` chép kết quả vào `receipts.extracted`. Lambda không cần vào VPC, không cần mật khẩu DB, và `api` không phải mở thêm endpoint nào |
 
 - **Lambda viết bằng Rust**, dùng lại crate `ai` (cùng prompt, cùng schema, cùng câu mẫu). Client `ai` phải thêm phần gửi ảnh trước.
 - **Khi Lambda lỗi hoặc chậm:** giữ nguyên câu mẫu cũ của `receipt.extract` (dữ liệu bóc sẵn của bill demo, hoặc người dùng nhập tay), giao diện hiện nhãn "dữ liệu dự phòng".
+- **Lambda gọi Claude:** qua Anthropic API, cần `ANTHROPIC_API_KEY` trong Lambda; cách cấp key chưa chốt.
 - **Local:** không đặt `RATE_LIMIT_TABLE` thì không đếm tần suất (chỉ local). Không đặt `RECEIPTS_BUCKET` thì ảnh lưu `bytea` như `0002`, và `api` gọi `receipt.extract` trực tiếp.
-- **Quyền:** EC2 dùng **instance profile** (IAM role gắn vào máy): `bedrock:InvokeModel`; `dynamodb:UpdateItem`/`GetItem` trên bảng; `s3:PutObject`/`GetObject` trên bucket; `lambda:InvokeFunction` trên hàm; đọc Secrets Manager. Lambda có role riêng: `s3:GetObject`, `bedrock:InvokeModel`, `dynamodb:PutItem`.
+- **Quyền:** EC2 dùng **instance profile** (IAM role gắn vào máy): `dynamodb:UpdateItem`/`GetItem` trên bảng; `s3:PutObject`/`GetObject` trên bucket; `lambda:InvokeFunction` trên hàm; đọc Secrets Manager. Lambda có role riêng: `s3:GetObject`, `dynamodb:PutItem`.
 
-**Ước tính chi phí prod mỗi tháng** (suy ra, chưa đo, **chưa tra giá Singapore** cho EC2, DynamoDB, Lambda, S3):
+**Ước tính chi phí prod mỗi tháng** (suy ra, chưa đo; các số dưới tính theo Singapore, **chưa tra giá Sydney**):
 
 | Mục | Ước tính | Ghi chú |
 |---|---|---|
@@ -428,7 +433,7 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 | EC2 loại nhỏ (ví dụ `t4g.small`) | Chưa tra | Thay 2 task Fargate (trước ước tính ~$15) |
 | 1 địa chỉ public IPv4 | ~$3,6 | $0,005/giờ (bài Re:Post trích bảng giá AWS) |
 | DynamoDB on-demand, Lambda, S3 | Chưa tra; lượng dùng của demo rất nhỏ | |
-| Bedrock (Claude) | Theo lượt dùng | Chưa ước tính |
+| Claude (Anthropic API, trả ngoài credit AWS) | Theo lượt dùng | Chưa ước tính |
 
 Đặt cảnh báo ngân sách AWS ở mức $50 và $80.
 
@@ -454,7 +459,7 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 | Workers + static assets | Host web Next.js qua OpenNext | Chưa kiểm OpenNext có chạy với Next.js 15.5.4 không | 100.000 request/ngày; request tới file tĩnh miễn phí |
 | Zero Trust Access | Khóa bảng giả lập (tua giờ, chuyển khoản giả) | Chỉ cấu hình | Tối đa 50 người dùng |
 
-**AI Gateway:** tạm không dùng. Claude đi qua Bedrock, gọi bằng AWS SDK có ký SigV4, và chưa kiểm cách đưa đường gọi này qua gateway. Chi phí LLM mỗi quỹ tính từ hai cột `input_tokens`, `output_tokens` của `llm_calls` (§4).
+**AI Gateway:** tạm không dùng. Với Anthropic API thì đi qua gateway được, nhưng `AnthropicHttp` đang gán cứng `base_url` = `https://api.anthropic.com` (`crates/ai/src/client.rs`), phải thêm biến env mới đổi được. Chi phí LLM mỗi quỹ tính từ hai cột `input_tokens`, `output_tokens` của `llm_calls` (§4).
 
 **Chứng minh scale cho giám khảo** (làm một slide, không xây bản scale):
 - **Kiến trúc đích:** `design-thu-quy-ai.md` mục A7, A8.
@@ -472,16 +477,16 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 | Biến / thông tin | Lấy ở đâu | Bí mật? | Code đọc chưa |
 |---|---|---|---|
 | `DATABASE_URL` | Local: `docker-compose.yml`. Prod: endpoint RDS + user/mật khẩu | Có (prod) | Có |
-| `LLM_PROVIDER` = `bedrock` (dự phòng `anthropic`) | Tự đặt | Không | Có |
-| `LLM_MODEL` | Inference profile ID của Bedrock (`aws bedrock list-inference-profiles`), không phải `claude-opus-5-5` | Không | Có |
-| `AWS_REGION` = `ap-southeast-1` | Tự đặt | Không | AWS SDK đọc |
-| `ANTHROPIC_API_KEY` | console.anthropic.com, chỉ khi quay về Anthropic API | Có | Có |
+| `LLM_PROVIDER` = `anthropic` | Tự đặt | Không | Có |
+| `LLM_MODEL` = `claude-haiku-5-5` | Tự đặt | Không | Có |
+| `AWS_REGION` = `ap-southeast-2` | Tự đặt (vùng duy nhất SCP cho dùng) | Không | AWS SDK đọc |
+| `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys | Có | Có |
 | `NEXT_PUBLIC_API_URL` | Hostname của Cloudflare Tunnel cho `api` | Không (lộ ra trình duyệt) | Có |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare → Turnstile → widget cho hostname web | Không | Chưa |
 | `TURNSTILE_SECRET` | Cùng widget | Có, chỉ ở server | Chưa |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Zero Trust → Networks → Tunnels, named tunnel (prod) | Có | Chưa (container `cloudflared` dùng) |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | My Profile → API Tokens, token chỉ quyền sửa Workers | Có (token) | Chưa (chỉ khi deploy web) |
-| `RATE_LIMIT_TABLE` | Tên bảng DynamoDB đếm tần suất | Không | Chưa |
+| `RATE_LIMIT_TABLE` | Tên bảng DynamoDB đếm tần suất (khóa chính `key` kiểu chuỗi, bật TTL trên cột `ttl`) | Không | Có (`crates/api/src/rate_limit.rs`) |
 | `RECEIPTS_BUCKET` | Tên bucket S3 ảnh hóa đơn | Không | Chưa |
 | `RECEIPT_LAMBDA` | Tên hàm Lambda đọc bill | Không | Chưa |
 | Quyền AWS | Local: `aws configure sso` hoặc profile có các quyền ở trên. Prod: **instance profile** của EC2 (quyền liệt kê ở mục Dịch vụ AWS khác); Lambda có role riêng | Không có key dài hạn | SDK tự lấy |

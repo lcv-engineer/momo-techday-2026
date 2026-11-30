@@ -1,14 +1,10 @@
 [package]
 name = "ai"
-description = "AI gateway: LlmClient trait (Claude API / Amazon Bedrock), structured output, timeout, template fallback."
+description = "AI gateway: LlmClient trait (Claude API), structured output, timeout, template fallback."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish.workspace = true
-
-[features]
-default = ["bedrock"]
-bedrock = ["dep:aws-config", "dep:aws-sdk-bedrockruntime"]
 
 [dependencies]
 async-trait.workspace = true
@@ -19,7 +15,4 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-
-aws-config = { workspace = true, optional = true }
-aws-sdk-bedrockruntime = { workspace = true, optional = true }
 

@@ -1,8 +1,15 @@
+mod access;
+pub mod agent;
 pub mod funds;
+pub mod obligations;
 pub mod pay;
+pub mod payments;
 pub mod proposals;
+pub mod purchases;
 pub mod sandbox;
 pub mod transfers;
+pub mod trips;
+pub mod votes;
 
 use axum::{
     extract::State,
@@ -23,8 +30,21 @@ pub fn router(state: AppState) -> Router {
         .route("/proposals", post(proposals::create))
         .route("/proposals/{id}/confirm", post(proposals::confirm))
         .route("/proposals/{id}/cancel", post(proposals::cancel))
+        .route("/funds", get(funds::list))
         .route("/funds/{id}", get(funds::get))
+        .route("/funds/{id}/feed", get(funds::feed))
+        .route("/funds/{id}/cash", post(payments::record_cash))
+        .route("/payments/{id}/cash-confirm", post(payments::cash_confirm))
+        .route("/payments/{id}/assign", post(payments::assign))
+        .route("/sim/bank-transfer", post(payments::sim_bank_transfer))
+        .route("/votes/{id}/ballot", post(votes::ballot))
+        .route("/agent/message", post(agent::message))
+        .route("/trips", post(trips::create))
+        .route("/trips/{id}/plan", get(trips::get_plan))
+        .route("/funds/{id}/pact/accept", post(trips::accept_pact))
         .route("/obligations/{id}/pay", post(funds::pay_obligation))
+        .route("/obligations/{id}/need-time", post(obligations::need_time))
+        .route("/plan-items/{id}/purchase", post(purchases::purchase))
         .route("/pay/{code}", get(pay::show).post(pay::submit))
         .with_state(state)
 }

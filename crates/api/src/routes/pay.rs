@@ -1,8 +1,8 @@
 //! `/pay/:code`: trang góp không cần đăng nhập, mở bằng QR trên điện thoại thật (tech spec §6).
 //! Mô phỏng một chuyển khoản ngân hàng vào quỹ, khớp nghĩa vụ theo mã.
 //!
-//! shortcut: chưa giới hạn 30 request/phút mỗi mã (TS §6) và chưa có Turnstile (TS §13);
-//! mã 80 bit ngẫu nhiên, hết hạn cùng sandbox. Thêm cả hai trước khi mở ra internet.
+//! Giới hạn 30 request/phút mỗi mã khi có `RATE_LIMIT_TABLE` (TS §6, §13).
+//! shortcut: chưa có Turnstile (TS §13); mã 80 bit ngẫu nhiên, hết hạn cùng sandbox. Thêm trước khi mở ra internet.
 
 use axum::{
     extract::{Path, State},
@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     error::{ApiError, ApiResult},
+    rate_limit::PAY_LIMIT,
     routes::funds::PAID_SQL,
     state::AppState,
 };
@@ -35,10 +36,18 @@ struct Target {
 
 type TargetRow = (Uuid, Uuid, Uuid, i64, Uuid, String, String, String, i64, i64);
 
-async fn find(conn: &mut PgConnection, code: &str, lock: bool) -> ApiResult<Target> {
+/// Kiểm dạng mã rồi mới đếm tần suất, để chuỗi rác không tốn lượt ghi DynamoDB.
+async fn admit(state: &AppState, code: &str) -> ApiResult<()> {
     if code.len() != 20 || !code.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err(ApiError::NotFound("mã góp không hợp lệ"));
     }
+    if !state.limiter.allow(&format!("pay#{}", code.to_uppercase()), PAY_LIMIT).await {
+        return Err(ApiError::TooManyRequests);
+    }
+    Ok(())
+}
+
+async fn find(conn: &mut PgConnection, code: &str, lock: bool) -> ApiResult<Target> {
     let sql = format!(
         "SELECT o.id, f.id, f.session_id, s.clock_offset_s, f.account_id, f.title, f.status, u.display_name,
                 o.amount_due, {PAID_SQL}
@@ -47,7 +56,7 @@ async fn find(conn: &mut PgConnection, code: &str, lock: bool) -> ApiResult<Targ
            JOIN funds f ON f.id = pe.fund_id
            JOIN sandbox_sessions s ON s.id = f.session_id
            JOIN users u ON u.id = o.user_id
-          WHERE o.pay_code = $1 AND s.expires_at > now()
+          WHERE o.pay_code = $1 AND o.parent_id IS NULL AND s.expires_at > now()
           {}",
         if lock { "FOR UPDATE OF o" } else { "" }
     );
@@ -78,6 +87,7 @@ fn view(t: &Target) -> Value {
 
 /// `GET /pay/:code`
 pub async fn show(State(state): State<AppState>, Path(code): Path<String>) -> ApiResult<Json<Value>> {
+    admit(&state, &code).await?;
     let mut conn = state.pool.acquire().await?;
     Ok(Json(view(&find(&mut conn, &code, false).await?)))
 }
@@ -101,6 +111,7 @@ pub async fn submit(
         return Err(ApiError::BadRequest("idempotency_key phải dài 8–100 ký tự".into()));
     }
     let payer_name: String = req.payer_name.trim().chars().take(100).collect();
+    admit(&state, &code).await?;
     let mut tx = state.pool.begin().await?;
     let t = find(&mut tx, &code, true).await?;
     if t.fund_status != "collecting" && t.fund_status != "spending" {
@@ -146,6 +157,7 @@ pub async fn submit(
     .execute(&mut *tx)
     .await?;
 
+    store::queue_purchase_check(&mut tx, t.session_id, t.fund_id, now).await?;
     let after = find(&mut tx, &code, false).await?;
     tx.commit().await?;
     Ok(Json(view(&after)))

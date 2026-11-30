@@ -1,9 +1,10 @@
 mod ctx;
 mod error;
+mod rate_limit;
 mod routes;
 mod state;
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::Context;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -22,7 +23,11 @@ async fn main() -> anyhow::Result<()> {
     let pool = store::connect(&database_url).await.context("không kết nối được Postgres")?;
     store::migrate(&pool).await.context("chạy migration thất bại")?;
 
-    let state = AppState { pool, llm: ai::build_client_from_env().await };
+    let state = AppState {
+        pool,
+        llm: ai::build_client_from_env().await,
+        limiter: Arc::new(rate_limit::RateLimiter::from_env().await),
+    };
     tracing::info!(model = state.llm.model(), "LLM client ready");
 
     // TODO trước khi deploy prod: giới hạn origin về tên miền của web.

@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::client::{Effort, LlmClient, LlmError, LlmRequest};
+use crate::client::{Effort, LlmClient, LlmError, LlmRequest, Usage};
 
 /// Kết quả một lần gọi route, kèm thông tin để ghi vào bảng `llm_calls`.
 #[derive(Debug)]
@@ -13,6 +13,8 @@ pub struct Outcome<T> {
     pub fallback_used: bool,
     pub latency_ms: u128,
     pub error: Option<String>,
+    /// Token đã dùng: có cả khi JSON trả về sai khuôn (đã tốn tiền), không có khi lỗi kết nối hay timeout.
+    pub usage: Usage,
 }
 
 /// Sinh JSON Schema từ struct và bỏ các khoá meta không cần cho structured output.
@@ -22,7 +24,66 @@ pub(crate) fn schema_of<T: JsonSchema>() -> Value {
         obj.remove("$schema");
         obj.remove("title");
     }
+    sanitize(&mut v);
     v
+}
+
+/// Structured output không nhận ràng buộc số/chuỗi (vd. `minimum` schemars sinh cho số không âm) và
+/// đòi `additionalProperties: false` ở mọi object. Bỏ ràng buộc ở đây; serde vẫn kiểm kiểu khi parse.
+fn sanitize(v: &mut Value) {
+    match v {
+        Value::Object(obj) => {
+            for k in ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength"] {
+                obj.remove(k);
+            }
+            // `format` chỉ hợp lệ cho chuỗi (date, uuid…); schemars gắn `uint32`, `double`… cho số.
+            let numeric = |t: &Value| matches!(t.as_str(), Some("integer" | "number"));
+            let is_number = match obj.get("type") {
+                Some(Value::Array(ts)) => ts.iter().any(numeric), // Option<u64> → ["integer", "null"]
+                Some(t) => numeric(t),
+                None => false,
+            };
+            if is_number {
+                obj.remove("format");
+            }
+            if obj.contains_key("properties") {
+                obj.insert("additionalProperties".into(), Value::Bool(false));
+            }
+            obj.values_mut().for_each(sanitize);
+        }
+        Value::Array(items) => items.iter_mut().for_each(sanitize),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Sample {
+        people: u32,
+        budget: Option<u64>,
+        note: String,
+        items: Vec<Inner>,
+    }
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Inner {
+        qty: u8,
+    }
+
+    #[test]
+    fn schema_has_no_unsupported_keywords() {
+        let s = schema_of::<Sample>().to_string();
+        for bad in ["\"minimum\"", "\"maximum\"", "\"uint32\"", "\"uint64\"", "\"uint8\""] {
+            assert!(!s.contains(bad), "{bad} còn trong schema: {s}");
+        }
+        let v = schema_of::<Sample>();
+        assert_eq!(v["additionalProperties"], Value::Bool(false));
+    }
 }
 
 /// Gọi LLM với structured output; lỗi, timeout hay JSON sai schema đều trả về `fallback`.
@@ -40,17 +101,21 @@ where
 {
     let req = LlmRequest { system: system.to_owned(), user, schema: schema_of::<T>(), max_tokens, effort };
     let started = Instant::now();
+    let mut usage = Usage::default();
     let result = match tokio::time::timeout(timeout, client.complete_json(&req)).await {
         Err(_) => Err(LlmError::Timeout),
         Ok(Err(e)) => Err(e),
-        Ok(Ok(text)) => serde_json::from_str::<T>(&text).map_err(|e| LlmError::BadJson(e.to_string())),
+        Ok(Ok(c)) => {
+            usage = c.usage;
+            serde_json::from_str::<T>(&c.text).map_err(|e| LlmError::BadJson(e.to_string()))
+        }
     };
     let latency_ms = started.elapsed().as_millis();
     match result {
-        Ok(value) => Outcome { value, fallback_used: false, latency_ms, error: None },
+        Ok(value) => Outcome { value, fallback_used: false, latency_ms, error: None, usage },
         Err(e) => {
             tracing::warn!(error = %e, model = client.model(), "LLM route fell back to template");
-            Outcome { value: fallback(), fallback_used: true, latency_ms, error: Some(e.to_string()) }
+            Outcome { value: fallback(), fallback_used: true, latency_ms, error: Some(e.to_string()), usage }
         }
     }
 }

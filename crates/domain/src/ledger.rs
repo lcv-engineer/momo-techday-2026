@@ -16,18 +16,11 @@ pub enum LedgerError {
 }
 
 /// Hai dòng sổ cái cho một lần chuyển. Tổng delta luôn bằng 0.
-pub fn transfer_postings(
-    from: AccountId,
-    to: AccountId,
-    amount: Amount,
-) -> Result<[Posting; 2], LedgerError> {
+pub fn transfer_postings(from: AccountId, to: AccountId, amount: Amount) -> Result<[Posting; 2], LedgerError> {
     if from == to {
         return Err(LedgerError::SameAccount);
     }
-    Ok([
-        Posting { account: from, delta: -amount.vnd() },
-        Posting { account: to, delta: amount.vnd() },
-    ])
+    Ok([Posting { account: from, delta: -amount.vnd() }, Posting { account: to, delta: amount.vnd() }])
 }
 
 pub fn ensure_funds(balance: i64, amount: Amount) -> Result<(), LedgerError> {
@@ -59,9 +52,6 @@ mod tests {
     #[test]
     fn rejects_self_transfer() {
         let a = AccountId(Uuid::new_v4());
-        assert_eq!(
-            transfer_postings(a, a, Amount::new(1).unwrap()),
-            Err(LedgerError::SameAccount)
-        );
+        assert_eq!(transfer_postings(a, a, Amount::new(1).unwrap()), Err(LedgerError::SameAccount));
     }
 }

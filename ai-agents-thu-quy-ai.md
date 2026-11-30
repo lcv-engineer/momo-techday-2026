@@ -39,22 +39,30 @@ Vì vậy, AI có hiểu sai thì chỉ sinh ra một thẻ đề xuất sai. Ng
 
 ```mermaid
 flowchart TB
-  U["Tin nhắn người dùng"] --> O
-  E["Sự kiện: job đến hạn, tiền vào, ảnh bill"] --> O
-  O["Orchestrator (code)<br/>chọn agent · nạp dữ liệu · áp quyền"]
-  subgraph AG["6 agent: mỗi agent = 1 lần gọi Claude, không có quyền ghi"]
-    R["Router<br/>hiểu ý định"]
-    P["Planner<br/>kế hoạch, điểm đến"]
-    T["Treasurer<br/>khớp tiền, người kẹt"]
-    B["Bill<br/>đọc bill, ngoại lệ"]
-    M["Messenger<br/>nhắc theo dịp"]
-    RP["Reporter<br/>báo cáo, Wrapped"]
+  U["Tin nhắn người dùng<br/>“Nhóm 5 người đi Đà Lạt…”"] --> O
+  E["Sự kiện hệ thống<br/>job đến hạn · tiền vào · ảnh bill"] --> O
+  O["Orchestrator (code)<br/>lưu câu trước khi gọi AI · chọn agent · nạp dữ liệu theo quyền<br/>nhớ ý định đang chờ cho hội thoại nhiều lượt"]
+  DB[("Postgres<br/>bộ nhớ chung<br/>ý định đang chờ")]
+  O <--> DB
+  subgraph AG["6 agent: mỗi agent một việc hẹp, gọi Claude 1 lần, trả JSON đúng khuôn, không có quyền ghi"]
+    R["Router · intent.route (8s)<br/>7 ý định cố định<br/>hỏi lại tối đa 2 lần · không đưa số tiền"]
+    P["Planner · trip.plan, plan.edit, trip.suggest<br/>chọn hạng mục, không ghi giá<br/>code tra giá seed"]
+    T["Treasurer · reconcile.match, hardship.reply<br/>chỉ gọi khi code không khớp mã<br/>không chắc → hộp “chưa rõ”"]
+    B["Bill · receipt.extract, bill.exception<br/>đọc ảnh qua Lambda · chỉ đề xuất<br/>mơ hồ → hỏi lại trong nhóm"]
+    M["Messenger · remind.compose, gift.suggest<br/>không nêu tên người chưa đóng<br/>dịp tang: chờ chủ quỹ duyệt"]
+    RP["Reporter · report.narrate, wrapped.caption<br/>chỉ viết quanh số code tính<br/>báo cáo tháng chạy theo lô"]
   end
   O --> AG
-  AG --> G["Guard (code)<br/>schema · số phải có trong đầu vào · quyền · riêng tư"]
-  G --> PR["Proposal → người bấm xác nhận → code thực thi"]
-  G --> MS["Tin nhắn, gợi ý → gửi ngay<br/>(dịp tang: chờ chủ quỹ duyệt)"]
+  BR["Anthropic API · Claude Haiku 5.5<br/>structured output<br/>timeout theo từng route"]
+  AG <--> BR
+  EV["Bộ thử từng agent<br/>ngưỡng đạt riêng<br/>ca cài lệnh phải đạt 100%"] -.-> BR
+  AG --> G["Guard (code)<br/>đúng khuôn · số tiền, ngày phải có trong đầu vào · bill phải cộng khớp<br/>quyền xem · nội dung chuyển khoản, bill, tin nhắn chỉ là dữ liệu"]
+  G -.->|"AI lỗi"| F["Câu mẫu dự phòng<br/>lỗi · refusal · quá giờ · sai khuôn"]
+  G --> PR["Proposal<br/>đổi tiền → người bấm xác nhận<br/>→ code thực thi đúng 1 lần"]
+  G --> MS["Tin nhắn, gợi ý<br/>không đổi tiền → gửi ngay<br/>dịp tang: chờ chủ quỹ duyệt"]
 ```
+
+Nét đứt: khi AI lỗi (câu mẫu dự phòng) và bộ thử chạy offline, không nằm trên đường chạy thật. Cùng nội dung với bảng vẽ Multi-agent.
 
 Đọc từ trên xuống:
 1. Có việc cần làm: người dùng nhắn, hoặc hệ thống có sự kiện.
@@ -89,7 +97,7 @@ Khuôn kết quả sinh tự động từ struct Rust (`schemars`), và kết qu
 12 route AI trong TS §5 được gom thành 6 agent theo loại việc **[Đề xuất]**. Timeout lấy từ TS §5 **[Spec]**.
 
 ### 5.1 Router: "người này muốn gì?"
-- **Route:** `intent.route` (4 giây).
+- **Route:** `intent.route` (8 giây).
 - **Đầu vào:** câu người dùng, tên các thành viên, quỹ đang mở.
 - **Đầu ra:** một trong 7 ý định cố định: `create_fund`, `kickoff_trip`, `edit_plan`, `bill_exception`, `need_time`, `query_status`, `other`; cộng các thông tin đã hiểu và danh sách thông tin còn thiếu (`missing[]`).
 - **Không được:** đưa ra số tiền cuối cùng, hay chọn ý định ngoài danh sách.
@@ -242,7 +250,7 @@ Theo cách phân loại trong tài liệu Claude API, việc gồm nhiều bư�
 
 | Mục | Giá trị |
 |---|---|
-| Model | Claude, gọi qua **Amazon Bedrock** để dùng credit AWS (TS §13). Tên model đặt bằng `LLM_MODEL`; mặc định trong code là `claude-opus-5-5` **[Có sẵn]**; với Bedrock thì đặt inference profile ID |
+| Model | Claude, gọi thẳng **Anthropic API** (`LLM_PROVIDER=anthropic`); không dùng Bedrock (tài khoản AWS chưa gọi được Claude, kiểm 29/11, TS §13; code Bedrock đã bỏ). Tên model đặt bằng `LLM_MODEL`; mặc định trong code là `claude-haiku-5-5` (chọn 29/11 vì giá; chưa đo chất lượng) **[Có sẵn]** |
 | Effort | Client hiện hỗ trợ `low` và `medium` **[Có sẵn]**. Đề xuất: `low` cho Router, Treasurer, Messenger, Reporter; `medium` cho Planner, Bill **[Đề xuất]** |
 | Giới hạn | Tối đa 200 lần gọi AI mỗi sandbox mỗi giờ; quá thì dùng câu mẫu **[Spec]** |
 | Đo chi phí | `llm_calls` có cột `input_tokens`, `output_tokens` (migration `0002` trên nhánh `feat/fund-core`). Ghi số token là việc của ngày 30/11 **[Spec]** |
@@ -295,8 +303,8 @@ Bộ thử nằm ở `crates/ai/tests/fixtures/` và chạy bằng tay với Cla
 | # | Việc | Ảnh hưởng |
 |---|---|---|
 | 1 | Client AI chưa gửi được ảnh | Bill agent (`receipt.extract`) |
-| 2 | Chưa gửi thử request Bedrock thật; chưa biết Bedrock có nhận `output_config.format` không (TODO trong `crates/ai/src/client.rs`) | Mọi agent khi chạy qua Bedrock |
-| 3 | Credit AWS có trả được tiền Claude trên Bedrock không | Chi phí |
+| 2 | ~~Bedrock~~: đã bỏ, chỉ gọi thẳng Anthropic API (tài khoản AWS chưa gọi được Claude trên Bedrock, kiểm 29/11, TS §13) | Chi phí: Claude trả ngoài credit AWS |
+| 3 | Lambda đọc bill gọi Claude bằng key nào | Bill agent (`receipt.extract`) |
 | 4 | Cách gom 12 route thành 6 agent, mức effort từng agent, ngưỡng tin cậy của Treasurer | Thiết kế trong file này là đề xuất, team chưa chốt |
 | 5 | Ngày 28/11 tạo quỹ bằng route tạm hay làm luôn Router | Lịch code |
 
@@ -315,7 +323,7 @@ Thiết kế ở trên đã qua hai vòng phản biện. Mọi mục dưới đ�
 | 3 | Router chỉ thấy một câu, không hiểu hội thoại nhiều lượt | Lưu **ý định đang chờ** (intent, các trường đã có, `missing[]`) và đưa vào Router ở lượt sau |
 | 4 | Guard "số phải có trong đầu vào" quá gắt | Chỉ chặn **số tiền** (có đ/k/tr, hoặc từ 1.000 trở lên) và **ngày tháng** bị bịa; có test cả hai chiều |
 | 5 | Có cần AI thứ hai kiểm AI thứ nhất không | **Không.** Kiểm bill bằng phép cộng trong code: Σ món + VAT + phí − giảm giá = tổng |
-| 6 | Bedrock chưa thử | Gửi thử ngay khi tài khoản AWS được xác minh; không chạy được thì demo dùng Anthropic API |
+| 6 | Bedrock chưa thử | Gửi thử ngay khi tài khoản AWS được xác minh; không chạy được thì demo dùng Anthropic API. **29/11:** đã thử, không gọi được, chuyển sang Anthropic API (TS §13) |
 | 7 | Dữ liệu bill bóc sẵn trông như "demo giả" | Giao diện hiện nhãn **"dữ liệu dự phòng"** mỗi khi dùng |
 | 8 | Agent đoán người kẹt tiền muốn được giúp | **Nút bấm làm trước**; AI chỉ được gợi ý hiện các nút, không bao giờ tự nhắc tới vay |
 | 9 | `trip.plan` chậm tới 10 giây | Thẻ hiện "đang lên kế hoạch…"; timeout cho bản demo team chốt |

@@ -14,13 +14,12 @@ use crate::{
 
 /// Tìm tài khoản nhận theo số tài khoản trong sandbox.
 async fn resolve_recipient(conn: &mut PgConnection, ctx: &Ctx, number: &str) -> ApiResult<AccountId> {
-    let row: Option<(Uuid,)> = store::sqlx::query_as(
-        "SELECT id FROM accounts WHERE session_id = $1 AND number = $2 AND type <> 'system'",
-    )
-    .bind(ctx.session.id)
-    .bind(number.trim())
-    .fetch_optional(&mut *conn)
-    .await?;
+    let row: Option<(Uuid,)> =
+        store::sqlx::query_as("SELECT id FROM accounts WHERE session_id = $1 AND number = $2 AND type <> 'system'")
+            .bind(ctx.session.id)
+            .bind(number.trim())
+            .fetch_optional(&mut *conn)
+            .await?;
     let (id,) = row.ok_or(ApiError::NotFound("không tìm thấy tài khoản nhận"))?;
     if id == ctx.account.0 {
         return Err(ApiError::BadRequest("không thể chuyển cho chính mình".into()));
@@ -46,7 +45,11 @@ pub struct TransferResp {
 }
 
 /// `POST /transfers`
-pub async fn create(State(state): State<AppState>, ctx: Ctx, Json(req): Json<TransferReq>) -> ApiResult<Json<TransferResp>> {
+pub async fn create(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Json(req): Json<TransferReq>,
+) -> ApiResult<Json<TransferResp>> {
     if req.idempotency_key.len() < 8 || req.idempotency_key.len() > 100 {
         return Err(ApiError::BadRequest("idempotency_key phải dài 8–100 ký tự".into()));
     }

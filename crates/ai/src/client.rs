@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 /// Model cố định: sau 03/12 không được sửa sản phẩm, nên không dùng alias.
-pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
+pub const DEFAULT_MODEL: &str = "claude-haiku-5-5";
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 
 #[derive(Debug, Clone, Copy)]
@@ -37,6 +37,8 @@ pub struct LlmRequest {
 pub enum LlmError {
     #[error("LLM đang tắt (LLM_PROVIDER=none)")]
     Disabled,
+    #[error("vượt hạn mức gọi LLM của sandbox")]
+    OverQuota,
     #[error("lỗi kết nối: {0}")]
     Transport(String),
     #[error("API trả lỗi {status}: {body}")]
@@ -51,14 +53,28 @@ pub enum LlmError {
     Timeout,
 }
 
+/// Số token của một lần gọi (từ trường `usage` của Messages API), để tính chi phí LLM mỗi quỹ (TS §13).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+}
+
+/// Kết quả thô của một lần gọi: JSON của khối text đầu tiên và số token đã dùng.
+#[derive(Debug, Clone)]
+pub struct Completion {
+    pub text: String,
+    pub usage: Usage,
+}
+
 #[async_trait]
 pub trait LlmClient: Send + Sync {
-    /// Trả về chuỗi JSON của khối text đầu tiên.
-    async fn complete_json(&self, req: &LlmRequest) -> Result<String, LlmError>;
+    /// Trả về JSON của khối text đầu tiên và số token. Lỗi thì không có token để ghi.
+    async fn complete_json(&self, req: &LlmRequest) -> Result<Completion, LlmError>;
     fn model(&self) -> &str;
 }
 
-/// Body chung theo định dạng Messages API.
+/// Body theo định dạng Messages API.
 fn messages_body(req: &LlmRequest) -> Value {
     json!({
         "max_tokens": req.max_tokens,
@@ -69,6 +85,16 @@ fn messages_body(req: &LlmRequest) -> Value {
             "format": { "type": "json_schema", "schema": req.schema },
         },
     })
+}
+
+fn usage_of(resp: &Value) -> Usage {
+    let field = |k: &str| resp.get("usage").and_then(|u| u.get(k)).and_then(Value::as_i64);
+    Usage { input_tokens: field("input_tokens"), output_tokens: field("output_tokens") }
+}
+
+/// Đọc khối text và số token từ phản hồi Messages API.
+fn completion(resp: &Value) -> Result<Completion, LlmError> {
+    Ok(Completion { text: extract_text(resp)?, usage: usage_of(resp) })
 }
 
 /// Đọc khối text từ phản hồi Messages API. Kiểm tra `stop_reason` trước khi đọc nội dung.
@@ -99,17 +125,14 @@ pub struct AnthropicHttp {
 
 impl AnthropicHttp {
     pub fn new(api_key: String, model: String) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("reqwest client");
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().expect("reqwest client");
         Self { http, api_key, base_url: "https://api.anthropic.com".into(), model }
     }
 }
 
 #[async_trait]
 impl LlmClient for AnthropicHttp {
-    async fn complete_json(&self, req: &LlmRequest) -> Result<String, LlmError> {
+    async fn complete_json(&self, req: &LlmRequest) -> Result<Completion, LlmError> {
         let mut body = messages_body(req);
         body["model"] = Value::String(self.model.clone());
         let resp = self
@@ -127,53 +150,7 @@ impl LlmClient for AnthropicHttp {
             return Err(LlmError::Api { status: status.as_u16(), body: text });
         }
         let v: Value = serde_json::from_str(&text).map_err(|e| LlmError::BadJson(e.to_string()))?;
-        extract_text(&v)
-    }
-
-    fn model(&self) -> &str {
-        &self.model
-    }
-}
-
-/// Claude qua Amazon Bedrock (`InvokeModel`). Xác thực bằng IAM role của task ECS.
-///
-/// TODO: gửi thử một request thật để chốt hai điểm trên Bedrock:
-/// trường `anthropic_version` và việc `output_config.format` được chấp nhận.
-#[cfg(feature = "bedrock")]
-pub struct Bedrock {
-    client: aws_sdk_bedrockruntime::Client,
-    model: String,
-}
-
-#[cfg(feature = "bedrock")]
-impl Bedrock {
-    pub async fn from_env(model: String) -> Self {
-        let cfg = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-        Self { client: aws_sdk_bedrockruntime::Client::new(&cfg), model }
-    }
-}
-
-#[cfg(feature = "bedrock")]
-#[async_trait]
-impl LlmClient for Bedrock {
-    async fn complete_json(&self, req: &LlmRequest) -> Result<String, LlmError> {
-        use aws_sdk_bedrockruntime::primitives::Blob;
-        let mut body = messages_body(req);
-        body["anthropic_version"] = Value::String("bedrock-2023-05-31".into());
-        let bytes = serde_json::to_vec(&body).map_err(|e| LlmError::BadJson(e.to_string()))?;
-        let out = self
-            .client
-            .invoke_model()
-            .model_id(&self.model)
-            .content_type("application/json")
-            .accept("application/json")
-            .body(Blob::new(bytes))
-            .send()
-            .await
-            .map_err(|e| LlmError::Transport(format!("{e:?}")))?;
-        let v: Value =
-            serde_json::from_slice(out.body().as_ref()).map_err(|e| LlmError::BadJson(e.to_string()))?;
-        extract_text(&v)
+        completion(&v)
     }
 
     fn model(&self) -> &str {
@@ -186,7 +163,7 @@ pub struct Disabled;
 
 #[async_trait]
 impl LlmClient for Disabled {
-    async fn complete_json(&self, _req: &LlmRequest) -> Result<String, LlmError> {
+    async fn complete_json(&self, _req: &LlmRequest) -> Result<Completion, LlmError> {
         Err(LlmError::Disabled)
     }
     fn model(&self) -> &str {
@@ -194,8 +171,21 @@ impl LlmClient for Disabled {
     }
 }
 
-/// `LLM_PROVIDER` = `anthropic` | `bedrock` | `none` (mặc định).
-/// `LLM_MODEL` mặc định [`DEFAULT_MODEL`]; với Bedrock là model ID theo định dạng Bedrock.
+/// Client dùng khi sandbox đã gọi LLM quá hạn mức (TS §5): mọi route rơi về câu mẫu.
+pub struct OverQuota;
+
+#[async_trait]
+impl LlmClient for OverQuota {
+    async fn complete_json(&self, _req: &LlmRequest) -> Result<Completion, LlmError> {
+        Err(LlmError::OverQuota)
+    }
+    fn model(&self) -> &str {
+        "over-quota"
+    }
+}
+
+/// `LLM_PROVIDER` = `anthropic` | `none` (mặc định).
+/// `LLM_MODEL` mặc định [`DEFAULT_MODEL`].
 pub async fn build_client_from_env() -> Arc<dyn LlmClient> {
     let provider = std::env::var("LLM_PROVIDER").unwrap_or_else(|_| "none".into());
     let model = std::env::var("LLM_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.into());
@@ -207,8 +197,6 @@ pub async fn build_client_from_env() -> Arc<dyn LlmClient> {
                 Arc::new(Disabled)
             }
         },
-        #[cfg(feature = "bedrock")]
-        "bedrock" => Arc::new(Bedrock::from_env(model).await),
         other => {
             if other != "none" {
                 tracing::warn!(provider = other, "LLM_PROVIDER không hỗ trợ, dùng template");
@@ -235,5 +223,19 @@ mod tests {
             {"type": "text", "text": "{\"a\":1}"}
         ]});
         assert_eq!(extract_text(&v).unwrap(), "{\"a\":1}");
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    #[test]
+    fn reads_text_and_usage() {
+        let v = json!({ "stop_reason": "end_turn", "content": [{ "type": "text", "text": "{}" }],
+                        "usage": { "input_tokens": 120, "output_tokens": 30 } });
+        let c = completion(&v).unwrap();
+        assert_eq!(c.text, "{}");
+        assert_eq!(c.usage, Usage { input_tokens: Some(120), output_tokens: Some(30) });
     }
 }

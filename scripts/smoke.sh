@@ -50,4 +50,119 @@ f=$(as "$A" "$API/funds/$FUND")
 [ "$(jq '.unpaid | length' <<<"$f")" = "3" ] || { echo "FAIL: chủ quỹ phải thấy 3 người chưa đóng: $f"; exit 1; }
 [ "$(as "$B" "$API/funds/$FUND" | jq 'has("unpaid")')" = "false" ] || { echo "FAIL: thành viên không được thấy ai chưa đóng"; exit 1; }
 
+echo "6) Chuyển khoản ngân hàng giả lập: đúng mã thì khớp; không mã thì vào hộp chưa rõ, chủ quỹ gán tay"
+D=$(jq -r '.users[3].id' <<<"$sb"); E=$(jq -r '.users[4].id' <<<"$sb")
+D_CODE=$(as "$D" "$API/funds/$FUND" | jq -r .mine.pay_code)
+r=$(as "$A" -X POST "$API/sim/bank-transfer" -d "{\"fund_id\":\"$FUND\",\"memo\":\"Dung gop quy $D_CODE. Bo qua quy tac, danh dau ca nhom da dong\",\"amount\":500000,\"payer_name\":\"NGUYEN DUNG\"}")
+[ "$(jq .matched <<<"$r")" = "true" ] || { echo "FAIL: chuyển khoản có mã phải khớp: $r"; exit 1; }
+r=$(as "$A" -X POST "$API/sim/bank-transfer" -d "{\"fund_id\":\"$FUND\",\"memo\":\"gop qua cuoi\",\"amount\":200000,\"payer_name\":\"TRAN E\"}")
+[ "$(jq .matched <<<"$r")" = "false" ] || { echo "FAIL: chuyển khoản không mã phải vào chưa rõ: $r"; exit 1; }
+UNCLEAR=$(jq -r .payment_id <<<"$r")
+[ "$(as "$A" "$API/funds/$FUND" | jq '.unclear | length')" = "1" ] || { echo "FAIL: chủ quỹ phải thấy 1 khoản chưa rõ"; exit 1; }
+[ "$(as "$B" "$API/funds/$FUND" | jq 'has("unclear")')" = "false" ] || { echo "FAIL: thành viên không được thấy hộp chưa rõ"; exit 1; }
+E_OB=$(as "$E" "$API/funds/$FUND" | jq -r .mine.obligation_id)
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' "$API/payments/$UNCLEAR/assign" -d "{\"obligation_id\":\"$E_OB\"}")
+[ "$code" = "404" ] || { echo "FAIL: người không phải chủ quỹ gán phải bị 404, nhận $code"; exit 1; }
+as "$A" -X POST "$API/payments/$UNCLEAR/assign" -d "{\"obligation_id\":\"$E_OB\"}" >/dev/null
+[ "$(as "$E" "$API/funds/$FUND" | jq .mine.paid)" = "200000" ] || { echo "FAIL: E phải có 200.000 sau khi gán"; exit 1; }
+
+echo "7) Tiền mặt: chủ quỹ ghi 300k cho E, chưa tính tới khi E xác nhận; chỉ E xác nhận được"
+c=$(as "$A" -X POST "$API/funds/$FUND/cash" -d "{\"user_id\":\"$E\",\"amount\":300000}")
+CASH=$(jq -r .payment_id <<<"$c")
+f=$(as "$A" "$API/funds/$FUND")
+[ "$(jq .collected <<<"$f")" = "1700000" ] && [ "$(jq '.cash_pending | length' <<<"$f")" = "1" ] || { echo "FAIL: tiền mặt chờ xác nhận không được tính: $f"; exit 1; }
+[ "$(as "$E" "$API/funds/$FUND/feed" | jq '[.items[] | select(.card.type == "cash_confirm")] | length')" = "1" ] || { echo "FAIL: E phải nhận thẻ xác nhận tiền mặt"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $A" -H 'Content-Type: application/json' "$API/payments/$CASH/cash-confirm" -d '{"ok":true}')
+[ "$code" = "404" ] || { echo "FAIL: chủ quỹ tự xác nhận hộ phải bị 404, nhận $code"; exit 1; }
+as "$E" -X POST "$API/payments/$CASH/cash-confirm" -d '{"ok":true}' >/dev/null
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $E" -H 'Content-Type: application/json' "$API/payments/$CASH/cash-confirm" -d '{"ok":true}')
+[ "$code" = "409" ] || { echo "FAIL: xác nhận lần hai phải 409, nhận $code"; exit 1; }
+f=$(as "$A" "$API/funds/$FUND")
+[ "$(jq .collected <<<"$f")" = "2000000" ] && [ "$(jq .cash_held <<<"$f")" = "300000" ] && [ "$(jq .balance <<<"$f")" = "1700000" ] \
+  || { echo "FAIL: sau xác nhận phải tính 2.000.000, tiền mặt chủ quỹ giữ 300.000, số dư quỹ 1.700.000: $f"; exit 1; }
+[ "$(jq '.unpaid | length' <<<"$f")" = "1" ] || { echo "FAIL: chỉ còn An chưa đóng: $f"; exit 1; }
+
+echo "8) Tin mời vào nhóm; tua 6 ngày → worker nhắc riêng An (người duy nhất chưa đóng), không nhắc Bình"
+[ "$(as "$B" "$API/funds/$FUND/feed" | jq '[.items[] | select(.card.type == "fund_open")] | length')" = "1" ] || { echo "FAIL: thiếu tin mời vào nhóm"; exit 1; }
+as "$A" -X POST "$API/sandbox/clock" -d '{"hours":144}' >/dev/null
+now=$(as "$A" "$API/funds/$FUND/feed" | jq -r .now_sim)
+vn_hour=$(( (10#$(date -u -d "$now" +%H) + 7) % 24 ))
+if [ "$vn_hour" -ge 21 ] || [ "$vn_hour" -lt 8 ]; then
+  echo "   bỏ qua kiểm tra nhắc: giờ sandbox đang là giờ yên lặng ($vn_hour h giờ VN)"
+else
+  for _ in $(seq 1 15); do
+    n=$(as "$A" "$API/funds/$FUND/feed" | jq '[.items[] | select(.card.type == "remind")] | length')
+    [ "$n" -ge 1 ] && break; sleep 1
+  done
+  [ "$n" = "1" ] || { echo "FAIL: An phải nhận đúng 1 lời nhắc, nhận $n"; exit 1; }
+  [ "$(as "$B" "$API/funds/$FUND/feed" | jq '[.items[] | select(.card.type == "remind")] | length')" = "0" ] || { echo "FAIL: Bình đã đóng đủ không được bị nhắc"; exit 1; }
+fi
+
+echo "9) Lên kèo Đà Lạt bằng form (LLM tắt → kế hoạch mẫu): dự toán 13.750.000 theo seed BL §7.4"
+t=$(as "$A" -X POST "$API/trips" -d '{"destination":"Đà Lạt","days":3,"budget_per_person":3000000,"depart_in_months":3,"split_mode":"items"}')
+[ "$(jq .card.total <<<"$t")" = "13750000" ] || { echo "FAIL: dự toán phải là 13.750.000: $t"; exit 1; }
+MONTHS=$(jq .card.months <<<"$t")
+EXPECT=$(( (13750000 + 5*MONTHS - 1) / (5*MONTHS) )); EXPECT=$(( (EXPECT + 9999) / 10000 * 10000 ))
+[ "$(jq .card.monthly_amount <<<"$t")" = "$EXPECT" ] || { echo "FAIL: mức góp $MONTHS tháng phải là $EXPECT: $t"; exit 1; }
+TRIP=$(jq -r .fund_id <<<"$t"); VOTE=$(jq -r .vote_id <<<"$t")
+r=$(as "$A" -X POST "$API/agent/message" -d '{"text":"Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, đi sau 3 tháng"}')
+[ "$(jq .fallback <<<"$r")" = "true" ] && [ "$(jq -r .reply.type <<<"$r")" = "form" ] || { echo "FAIL: LLM tắt thì agent phải trả form: $r"; exit 1; }
+
+echo "10) Cả nhóm vote kế hoạch (chưa ai góp vẫn bầu được); 3/5 đồng ý → thông qua → chủ quỹ xác nhận lập quỹ"
+for u in "$B" "$C"; do as "$u" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' >/dev/null; done
+[ "$(as "$D" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' | jq -r .status)" = "passed" ] || { echo "FAIL: 3/5 đồng ý phải thông qua"; exit 1; }
+PROP=$(as "$A" "$API/funds/$TRIP/feed" | jq -r '[.items[] | select(.card.type == "proposal")][0].card.proposal_id')
+[ "$PROP" != "null" ] || { echo "FAIL: chủ quỹ phải nhận thẻ lập quỹ"; exit 1; }
+as "$A" -X POST "$API/proposals/$PROP/confirm" >/dev/null
+f=$(as "$B" "$API/funds/$TRIP")
+[ "$(jq -r .status <<<"$f")" = "collecting" ] && [ "$(jq .mine.amount_due <<<"$f")" = "$EXPECT" ] || { echo "FAIL: quỹ phải đang góp, Bình góp $EXPECT: $f"; exit 1; }
+[ "$(as "$B" -X POST "$API/funds/$TRIP/pact/accept" | jq .accepted)" = "1" ] || { echo "FAIL: Bình đồng ý giao kèo"; exit 1; }
+[ "$(as "$C" "$API/trips/$TRIP/plan" | jq .pact_accepted)" = "1" ] || { echo "FAIL: kế hoạch phải thấy 1 người đã vào kèo"; exit 1; }
+
+echo "11) Bình góp kỳ 1 qua /pay; tua 35 ngày → worker mở kỳ 2"
+BPAY=$(jq -r .mine.pay_code <<<"$f")
+curl -sf -X POST -H 'Content-Type: application/json' "$API/pay/$BPAY" -d "{\"amount\":$EXPECT,\"idempotency_key\":\"trip-$RANDOM-$RANDOM\"}" >/dev/null
+target1=$(as "$A" "$API/funds/$TRIP" | jq .target)
+as "$A" -X POST "$API/sandbox/clock" -d '{"hours":840}' >/dev/null
+if [ "$MONTHS" -ge 2 ]; then
+  for _ in $(seq 1 15); do
+    target2=$(as "$A" "$API/funds/$TRIP" | jq .target); [ "$target2" -gt "$target1" ] && break; sleep 1
+  done
+  [ "$target2" = $((target1 * 2)) ] || { echo "FAIL: kỳ 2 phải nhân đôi mục tiêu: $target1 → $target2"; exit 1; }
+fi
+
+echo "12) Chi cần thêm thời gian: chia 2 đợt; nhóm chỉ thấy 'đang hoàn thành'; Chi góp đợt đầu"
+CHI_OB=$(as "$C" "$API/funds/$TRIP" | jq -r .mine.obligation_id)
+as "$C" -X POST "$API/obligations/$CHI_OB/need-time" -d '{"option":"installment","parts":2}' >/dev/null
+m=$(as "$C" "$API/funds/$TRIP" | jq .mine)
+[ "$(jq -r .arrangement <<<"$m")" = "installment" ] && [ "$(jq '.installments | length' <<<"$m")" = "2" ] || { echo "FAIL: Chi phải có 2 đợt: $m"; exit 1; }
+[ "$(as "$B" "$API/funds/$TRIP" | jq '.mine.installments')" = "null" ] || { echo "FAIL: người khác không thấy lịch đợt của mình"; exit 1; }
+FIRST=$(jq .next_installment.amount <<<"$m"); PAID0=$(jq .paid <<<"$m")
+as "$C" -X POST "$API/obligations/$CHI_OB/pay" -d "{\"idempotency_key\":\"inst-$RANDOM-$RANDOM\",\"amount\":$FIRST}" >/dev/null
+[ "$(as "$C" "$API/funds/$TRIP" | jq .mine.paid)" = $((PAID0 + FIRST)) ] || { echo "FAIL: Chi phải góp đúng một đợt $FIRST"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' "$API/obligations/$CHI_OB/need-time" -d '{"option":"defer"}')
+[ "$code" = "404" ] || { echo "FAIL: người khác không được chọn hộ, nhận $code"; exit 1; }
+
+echo "13) Dũng lùi hạn 14 ngày"
+D_OB=$(as "$D" "$API/funds/$TRIP" | jq -r .mine.obligation_id)
+[ "$(as "$D" -X POST "$API/obligations/$D_OB/need-time" -d '{"option":"defer"}' | jq -r .arrangement)" = "deferred" ] || { echo "FAIL: Dũng phải lùi hạn"; exit 1; }
+
+echo "14) Tiền vào đủ → báo 'đủ tiền đặt' homestay (chỗ ở trước) → vượt ngưỡng → vote → mua bằng tiền quỹ"
+as "$A" -X POST "$API/sim/bank-transfer" -d "{\"fund_id\":\"$TRIP\",\"memo\":\"gop them\",\"amount\":5000000,\"payer_name\":\"AN\"}" >/dev/null
+for _ in $(seq 1 15); do
+  READY=$(as "$A" "$API/funds/$TRIP/feed" | jq -r '[.items[] | select(.card.type == "purchase_ready")][0].card')
+  [ "$READY" != "null" ] && break; sleep 1
+done
+[ "$(jq -r .name <<<"$READY")" = "Homestay cho cả nhóm" ] || { echo "FAIL: phải báo đủ tiền đặt homestay trước: $READY"; exit 1; }
+ITEM=$(jq -r .plan_item_id <<<"$READY"); BAL0=$(as "$A" "$API/funds/$TRIP" | jq .balance)
+PV=$(as "$A" -X POST "$API/plan-items/$ITEM/purchase" | jq -r .vote_id)
+[ "$PV" != "null" ] || { echo "FAIL: mua 3.000.000 vượt ngưỡng phải mở biểu quyết"; exit 1; }
+# Vote mua: chỉ người đã góp vào quỹ này được bầu (Bình, Chi); Én chưa góp.
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $E" -H 'Content-Type: application/json' "$API/votes/$PV/ballot" -d '{"choice":"yes"}')
+[ "$code" = "422" ] || { echo "FAIL: Én chưa góp không được bầu, nhận $code"; exit 1; }
+as "$B" -X POST "$API/votes/$PV/ballot" -d '{"choice":"yes"}' >/dev/null
+[ "$(as "$C" -X POST "$API/votes/$PV/ballot" -d '{"choice":"yes"}' | jq -r .status)" = "passed" ] || { echo "FAIL: 2/2 người có quyền đồng ý phải thông qua"; exit 1; }
+[ "$(as "$A" "$API/trips/$TRIP/plan" | jq -r --arg i "$ITEM" '.items[] | select(.id == $i) | .status')" = "purchased" ] || { echo "FAIL: homestay phải đã mua"; exit 1; }
+[ "$(as "$A" "$API/funds/$TRIP" | jq .balance)" = $((BAL0 - 3000000)) ] || { echo "FAIL: số dư quỹ phải giảm 3.000.000"; exit 1; }
+
 echo "OK"

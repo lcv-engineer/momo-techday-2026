@@ -39,16 +39,30 @@ Ba nguyên tắc không thương lượng:
 2. **Mọi con số do code tính.** Giá, dự toán, phần chia đều do code tính. Câu AI viết ra mà có con số không nằm trong dữ liệu đầu vào thì bị thay bằng câu mẫu.
 3. **AI lỗi thì sản phẩm vẫn chạy.** Mỗi lần gọi AI có timeout riêng và câu mẫu dự phòng.
 
-AI được chia thành **6 vai**, mỗi vai làm một việc hẹp:
+```mermaid
+flowchart TB
+  U["Tin nhắn người dùng"] --> O
+  E["Sự kiện hệ thống<br/>job đến hạn · tiền vào · ảnh bill"] --> O
+  O["Orchestrator (code)<br/>lưu câu trước khi gọi AI · chọn agent · nạp dữ liệu theo quyền"]
+  O <--> DB[("Postgres<br/>bộ nhớ chung · ý định đang chờ")]
+  O --> AG["6 agent<br/>mỗi agent gọi Claude 1 lần, trả JSON đúng khuôn, không có quyền ghi"]
+  AG <--> LLM["Claude qua Anthropic API<br/>structured output · timeout theo từng route"]
+  AG --> G["Guard (code)<br/>đúng khuôn · số tiền, ngày phải có trong đầu vào · quyền xem"]
+  G -.->|AI lỗi| F["Câu mẫu dự phòng"]
+  G --> PR["Proposal: đổi tiền<br/>người bấm xác nhận → code thực thi đúng 1 lần"]
+  G --> MS["Tin nhắn, gợi ý: không đổi tiền<br/>gửi ngay; dịp tang chờ chủ quỹ duyệt"]
+```
 
-- **Router:** hiểu người dùng muốn gì.
-- **Planner:** lên kế hoạch.
-- **Treasurer:** khớp chuyển khoản.
-- **Bill:** đọc hóa đơn.
-- **Messenger:** viết lời nhắc.
-- **Reporter:** viết báo cáo.
+| Agent | Intent | Việc hẹp |
+|---|---|---|
+| **Router** | `intent.route` | Hiểu người dùng muốn gì (7 ý định cố định); không chắc thì hỏi lại |
+| **Planner** | `trip.plan`, `plan.edit`, `trip.suggest` | Chọn hạng mục, không ghi giá; code tra giá |
+| **Treasurer** | `reconcile.match`, `hardship.reply` | Khớp chuyển khoản; khoản "AI khớp" phải được chủ quỹ duyệt |
+| **Bill** | `receipt.extract`, `bill.exception` | Đọc ảnh hóa đơn, chỉ đề xuất; mơ hồ thì hỏi lại trong nhóm |
+| **Messenger** | `remind.compose`, `gift.suggest` | Viết lời nhắc; không nêu tên người chưa đóng |
+| **Reporter** | `report.narrate`, `wrapped.caption` | Viết quanh số do code tính sẵn |
 
-Một **Orchestrator** (code) chọn vai cần gọi. Một **Guard** (code) kiểm tra kết quả trước khi bất cứ gì được ghi. Chi tiết: [ai-agents-thu-quy-ai.md](ai-agents-thu-quy-ai.md).
+Chi tiết: [ai-agents-thu-quy-ai.md](ai-agents-thu-quy-ai.md).
 
 ## Kiến trúc
 
@@ -58,11 +72,11 @@ flowchart LR
   CF --> API["api (Rust/Axum)<br/>Orchestrator · 6 vai AI · Guard"]
   API --> DB[("Postgres<br/>sổ cái · tiền chỉ ở đây")]
   W["worker<br/>nhắc, hạn, việc theo lịch"] --> DB
-  API --> LLM["Claude Opus 5.5<br/>qua Amazon Bedrock"]
+  API --> LLM["Claude<br/>qua Anthropic API"]
   API --> AUX["DynamoDB · S3 · Lambda<br/>đếm tần suất · ảnh bill · đọc bill"]
 ```
 
-- **Prod:** AWS `ap-southeast-1`. Một máy EC2 chạy Docker Compose (`api`, `worker`, `cloudflared`), Postgres trên RDS. Cloudflare (gói free) đứng phía trước, nên không phải mở cổng nào vào AWS.
+- **Prod:** AWS `ap-southeast-2`. Một máy EC2 chạy Docker Compose (`api`, `worker`, `cloudflared`), Postgres trên RDS. Cloudflare (gói free) đứng phía trước, nên không phải mở cổng nào vào AWS.
 - **Local:** cùng Docker Compose, một lệnh là chạy.
 - Sơ đồ đầy đủ, sơ đồ triển khai AWS và cách các khối giao tiếp: [design-thu-quy-ai.md §A9](design-thu-quy-ai.md).
 
@@ -70,11 +84,11 @@ flowchart LR
 
 | Loại | Dùng |
 |---|---|
-| Backend | Rust, Axum 0.8, Tokio, SQLx 0.8, serde, schemars, reqwest, aws-sdk-bedrockruntime |
+| Backend | Rust, Axum 0.8, Tokio, SQLx 0.8, serde, schemars, reqwest, aws-sdk-dynamodb |
 | Frontend | Next.js 15.5, React 19.1, TypeScript 5, Tailwind CSS 4 (khởi tạo bằng `create-next-app`) |
 | Dữ liệu | PostgreSQL 16 (prod: Amazon RDS), migration bằng SQLx |
-| Hạ tầng | Docker, Docker Compose, GitHub Actions, AWS (EC2, RDS, Bedrock, DynamoDB, S3, Lambda, Secrets Manager), Cloudflare (Tunnel, Turnstile, Workers, Access) |
-| Mô hình AI trong sản phẩm | Claude (`claude-opus-5-5`) qua Amazon Bedrock, dự phòng gọi thẳng Claude API; structured output |
+| Hạ tầng | Docker, Docker Compose, GitHub Actions, AWS (EC2, RDS, DynamoDB, S3, Lambda, Secrets Manager), Cloudflare (Tunnel, Turnstile, Workers, Access) |
+| Mô hình AI trong sản phẩm | Claude gọi thẳng Anthropic API (mặc định `claude-haiku-5-5`, đổi bằng `LLM_MODEL`); structured output |
 | Kiểm thử | `cargo test`, proptest, clippy, `scripts/smoke.sh` |
 | Công cụ AI dùng khi phát triển | Claude Code (hỗ trợ viết code và tài liệu) |
 
@@ -105,15 +119,62 @@ Các phần còn lại theo kế hoạch ở [tech-spec §10](tech-spec-thu-quy-
 ## Cấu trúc
 
 ```
-crates/
-  domain/   lõi nghiệp vụ, không có IO: tiền, sổ cái, nghĩa vụ góp, dự toán, tất toán, bước xác nhận trước tất toán
-  ai/       AI gateway: trait LlmClient (Claude API / Amazon Bedrock), structured output, timeout, câu mẫu dự phòng
-  store/    truy cập Postgres dùng chung cho api và worker
-  api/      HTTP API (Axum): sandbox, đồng hồ ảo, chuyển tiền, đề xuất/xác nhận, quỹ, /pay
-  worker/   chạy các việc theo lịch theo đồng hồ sandbox (chưa có việc nào)
-migrations/ schema Postgres (sqlx)
-web/        Next.js: màn demo
-scripts/    smoke.sh: kịch bản E2E dùng cho CI
+momo-techday-2026/
+├── README.md
+├── Cargo.toml                   Rust workspace: 5 crate, dependency dùng chung
+├── rustfmt.toml                 định dạng code (max_width 120)
+├── docker-compose.yml           chạy local: db (Postgres 16), api, worker, web
+├── Dockerfile                   image distroless cho api và worker
+├── .env.example                 biến môi trường mẫu (LLM, AWS, Cloudflare); .env không commit
+├── .github/workflows/ci.yml     CI: fmt, test, clippy, smoke test với Postgres
+├── CLAUDE.md, .claude/          quy tắc và cấu hình cho Claude Code
+│
+├── crates/                                                              ┐
+│   ├── domain/                  lõi nghiệp vụ, hàm thuần, không IO:     │
+│   │                            tiền, sổ cái, nghĩa vụ góp, dự toán,    │
+│   │                            khớp mã, biểu quyết, ngưỡng, chia đợt,  │
+│   │                            xác nhận, tất toán                      │
+│   ├── ai/                      AI gateway, AI không có quyền ghi       │ Backend
+│   │   ├── src/client.rs        LlmClient: gọi thẳng Anthropic API;     │ (Rust)
+│   │   │                        LLM_PROVIDER=none: câu mẫu              │
+│   │   ├── src/structured.rs    structured output: schema từ struct,    │
+│   │   │                        timeout, lỗi/sai khuôn → câu mẫu        │
+│   │   ├── src/router.rs        agent Router (intent.route, 8s)         │
+│   │   ├── src/planner.rs       agent Planner (trip.plan), chỉ chọn mục │
+│   │   ├── 4 agent (chưa code)  Treasurer, Bill, Messenger, Reporter    │
+│   │   ├── Guard                domain::guard (số tiền phải có trong    │
+│   │   │                        câu); điều phối nằm ở api/routes/agent  │
+│   │   └── tests/fixtures/      bộ thử từng agent, chạy tay (chưa có)   │
+│   ├── store/                   truy cập Postgres dùng chung            │
+│   │   └── src/                 ledger, periods, votes, proposals,      │
+│   │                            purchases, messages, jobs, llm,         │
+│   │                            schedule (lịch giờ VN)                  │
+│   ├── api/                     HTTP API (Axum)                         │
+│   │   ├── src/routes/          mỗi nhóm route một file: trips, funds,  │
+│   │   │                        payments, obligations, purchases, votes,│
+│   │   │                        agent, pay, proposals                   │
+│   │   └── src/rate_limit.rs    đếm tần suất bằng DynamoDB (/pay, AI)   │
+│   └── worker/                  việc theo lịch (SKIP LOCKED)            │
+│       └── src/jobs/            mỗi loại việc một file: remind, cash,   │
+│                                period, lock, purchase; mod.rs chọn     │
+│                                theo jobs.kind                          ┘
+├── migrations/                  schema Postgres (sqlx), chạy khi api khởi động
+│
+├── web/                                                                 ┐
+│   ├── src/app/                 Next.js App Router: màn demo            │ Frontend
+│   ├── src/components/          khung điện thoại thành viên             │
+│   ├── src/lib/api.ts           client gọi API, kiểu dữ liệu            │
+│   └── src/lib/useAction.tsx    nút gọi API dùng chung                  ┘
+│
+├── scripts/smoke.sh             kịch bản E2E gọi API, dùng cho CI
+├── scripts/staging.sh           staging: Compose + Cloudflare Quick Tunnel
+│
+├── idea-thu-quy-ai.md           ý tưởng: vấn đề, giải pháp              ┐
+├── business-logic-thu-quy-ai.md luật nghiệp vụ (BL)                     │
+├── tech-spec-thu-quy-ai.md      tech spec (TS): dữ liệu, API, lịch làm  │ Tài liệu
+├── design-thu-quy-ai.md         kiến trúc, triển khai AWS + Cloudflare  │
+├── ai-agents-thu-quy-ai.md      hệ thống 6 agent, Orchestrator, Guard   │
+└── momo-techday-2026-research.md thể lệ cuộc thi                        ┘
 ```
 
 ## Chạy local
@@ -136,7 +197,14 @@ cargo run --bin worker
 cd web && npm install && npm run dev
 ```
 
-`LLM_PROVIDER=none` (mặc định) không gọi LLM, mọi câu chữ dùng câu mẫu. Để bật Claude: `LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`, hoặc `LLM_PROVIDER=bedrock` với credential AWS.
+Staging cho điện thoại thật mở `/pay` (Cloudflare Quick Tunnel, không cần tài khoản, địa chỉ đổi mỗi lần chạy):
+
+```bash
+bash scripts/staging.sh
+docker compose -p thuquy-staging --profile staging down   # dừng
+```
+
+`LLM_PROVIDER=none` (mặc định) không gọi LLM, mọi câu chữ dùng câu mẫu. Để bật Claude: `LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`.
 
 ## Kiểm thử
 
