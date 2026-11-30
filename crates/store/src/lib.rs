@@ -12,6 +12,7 @@ mod periods;
 mod proposals;
 mod purchases;
 mod schedule;
+mod settlement;
 mod votes;
 
 use chrono::{DateTime, Duration, Utc};
@@ -31,6 +32,10 @@ pub use periods::{new_pay_code, open_trip_period, PAID_SQL};
 pub use proposals::owner_proposal;
 pub use purchases::{purchase_plan_item, queue_purchase_check, same_payee_24h, PURCHASE_ORDER_SQL};
 pub use schedule::{collect_dates, fmt_vnd, one_off_remind_times, period_remind_times, vn_time, COLLECT_DAY};
+pub use settlement::{
+    confirm_settlement, send_settlement, settle_fund, settlement_readiness, settlement_table, Payout,
+    Row as SettlementRow, Settled, Table as SettlementTable, CONFIRM_HOURS,
+};
 pub use sqlx;
 pub use votes::{eligible_voters, open_vote, settle_vote, spend_vote_hours};
 

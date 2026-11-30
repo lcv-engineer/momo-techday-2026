@@ -114,7 +114,7 @@ pub async fn submit(
     admit(&state, &code).await?;
     let mut tx = state.pool.begin().await?;
     let t = find(&mut tx, &code, true).await?;
-    if t.fund_status != "collecting" && t.fund_status != "spending" {
+    if !matches!(t.fund_status.as_str(), "collecting" | "spending" | "confirming") {
         return Err(ApiError::Conflict("quỹ không còn nhận góp"));
     }
 

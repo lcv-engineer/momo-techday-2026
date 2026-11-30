@@ -82,7 +82,8 @@ export type Card =
   | { type: "unclear_payment"; payment_id: string; amount: number; memo: string; payer_name: string }
   | { type: "fund_open"; fund_id: string }
   | { type: "bill"; expense_id: string }
-  | { type: "bill_duplicate"; expense_id: string; duplicate_of: string };
+  | { type: "bill_duplicate"; expense_id: string; duplicate_of: string }
+  | { type: "settlement"; fund_id: string };
 
 export type FeedItem = {
   id: string;
@@ -324,6 +325,75 @@ export const bills = {
   cancel: (sb: Sandbox, as: string, id: string) => post(`/expenses/${id}/cancel`, sb, as),
   object: (sb: Sandbox, as: string, id: string) =>
     call<Expense>(`/expenses/${id}/object`, { method: "POST", sandbox: sb, as }),
+};
+
+export type SettleRow = {
+  user_id: string;
+  name: string;
+  paid_in: number;
+  advanced: number;
+  contributed: number;
+  spent: number;
+  balance: number;
+};
+
+/** GET /funds/:id/settlement: phần của mình; chủ quỹ thấy thêm ai báo sai và việc còn chặn tất toán. */
+export type Settlement = {
+  status: string;
+  until_sim: string | null;
+  readiness: "ready" | "waiting" | "disputed";
+  mine: SettleRow | null;
+  my_confirm: { status: "ok" | "dispute"; note: string | null } | null;
+  members: number;
+  confirmed: number;
+  fund_balance: number;
+  contributed: number;
+  spent: number;
+  is_owner: boolean;
+  disputes?: { name: string; note: string | null }[];
+  cash_held?: number;
+  unassigned?: number;
+  open_bills?: string[];
+  can_settle?: boolean;
+};
+
+export type Report = {
+  title: string;
+  summary: string;
+  income: { source: string; amount: number }[];
+  income_total: number;
+  expenses: {
+    id: string;
+    merchant: string;
+    category: string;
+    amount: number;
+    payer: "fund" | "member";
+    advanced_by: string | null;
+    has_receipt: boolean;
+    no_receipt_reason: string | null;
+  }[];
+  spent: number;
+  budget: number;
+  by_category: { category: string; budget: number | null; actual: number }[];
+  fund_balance: number;
+  balances: SettleRow[];
+};
+
+export type Wrapped = { title: string; destination: string | null; lines: string[] };
+
+export type Settled =
+  | { result: "done"; payouts: { user_id: string; name: string; amount: number }[]; owner_extra: number }
+  | { result: "waiting"; owing: { user_id: string; name: string; amount: number }[] };
+
+export const settlement = {
+  get: (sb: Sandbox, as: string, fundId: string) => call<Settlement>(`/funds/${fundId}/settlement`, { sandbox: sb, as }),
+  confirm: (sb: Sandbox, as: string, fundId: string, status: "ok" | "dispute", note?: string) =>
+    post(`/funds/${fundId}/settlement/confirm`, sb, as, { status, note }),
+  resend: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/settlement/resend`, sb, as),
+  settle: (sb: Sandbox, as: string, fundId: string) =>
+    call<Settled>(`/funds/${fundId}/settle`, { method: "POST", sandbox: sb, as, body: "{}" }),
+  report: (sb: Sandbox, as: string, fundId: string) => call<Report>(`/funds/${fundId}/report`, { sandbox: sb, as }),
+  wrapped: (sb: Sandbox, as: string, fundId: string) => call<Wrapped>(`/funds/${fundId}/wrapped`, { sandbox: sb, as }),
 };
 
 export const pay = {

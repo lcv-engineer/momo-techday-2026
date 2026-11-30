@@ -1,0 +1,307 @@
+//! Tất toán, báo cáo, Trip Wrapped (BL §6.6, §6.7, §7.7, §7.8; TS §6).
+//!
+//! Mọi con số do code tính từ dữ liệu; câu chữ là câu mẫu ghép từ đúng các số đó.
+
+use axum::{
+    extract::{Path, State},
+    Json,
+};
+use chrono::{DateTime, Utc};
+use domain::confirm::Readiness;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use store::{fmt_vnd, sqlx::PgConnection};
+use uuid::Uuid;
+
+use crate::{
+    ctx::Ctx,
+    error::{ApiError, ApiResult},
+    routes::access::member_role,
+    state::AppState,
+};
+
+async fn owner_of(conn: &mut PgConnection, fund_id: Uuid) -> ApiResult<Uuid> {
+    let (owner,): (Uuid,) =
+        store::sqlx::query_as("SELECT owner_id FROM funds WHERE id = $1").bind(fund_id).fetch_one(&mut *conn).await?;
+    Ok(owner)
+}
+
+/// `GET /funds/:id/settlement`: phần của mình + tổng của quỹ. Chủ quỹ thấy thêm ai báo sai và việc còn chặn tất toán.
+pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let mut conn = state.pool.acquire().await?;
+    member_role(&mut conn, &ctx, fund_id).await?;
+    let is_owner = owner_of(&mut conn, fund_id).await? == ctx.user.0;
+    let (status, until): (String, Option<DateTime<Utc>>) =
+        store::sqlx::query_as("SELECT status, settle_until_sim FROM funds WHERE id = $1")
+            .bind(fund_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let t = store::settlement_table(&mut conn, fund_id).await?;
+    let now = ctx.session.now();
+    let readiness = store::settlement_readiness(&mut conn, fund_id, now).await?;
+    let confirms: Vec<(Uuid, String, Option<String>, String)> = store::sqlx::query_as(
+        "SELECT c.user_id, c.status, c.note, u.display_name FROM settlement_confirms c JOIN users u ON u.id = c.user_id
+          WHERE c.fund_id = $1 ORDER BY c.at_sim",
+    )
+    .bind(fund_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mine = t.rows.iter().find(|r| r.user_id == ctx.user.0);
+    let my_confirm = confirms.iter().find(|c| c.0 == ctx.user.0).map(|c| json!({ "status": c.1, "note": c.2 }));
+    let mut out = json!({
+        "status": status, "until_sim": until, "readiness": readiness,
+        "mine": mine, "my_confirm": my_confirm,
+        "members": t.rows.len(),
+        "confirmed": confirms.iter().filter(|c| c.1 == "ok").count(),
+        "fund_balance": t.fund_balance,
+        "contributed": t.rows.iter().map(|r| r.contributed).sum::<i64>(),
+        "spent": t.rows.iter().map(|r| r.spent).sum::<i64>(),
+        "is_owner": is_owner,
+    });
+    if is_owner {
+        out["disputes"] =
+            confirms.iter().filter(|c| c.1 == "dispute").map(|c| json!({ "name": c.3, "note": c.2 })).collect();
+        out["cash_held"] = json!(t.cash_held);
+        out["unassigned"] = json!(t.unassigned);
+        out["open_bills"] = json!(t.open_bills);
+        out["can_settle"] = json!(
+            status == "confirming" && readiness == Readiness::Ready && t.unassigned == 0 && t.open_bills.is_empty()
+        );
+    }
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmReq {
+    status: String,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// `POST /funds/:id/settlement/confirm {status: ok|dispute, note?}`: chỉ ghi cho chính người gọi (TS §11).
+pub async fn confirm(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(fund_id): Path<Uuid>,
+    Json(req): Json<ConfirmReq>,
+) -> ApiResult<Json<Value>> {
+    let dispute = match req.status.as_str() {
+        "ok" => false,
+        "dispute" => true,
+        _ => return Err(ApiError::BadRequest("status phải là ok hoặc dispute".into())),
+    };
+    let note = req.note.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    if dispute && note.is_none() {
+        return Err(ApiError::Unprocessable("ghi rõ khoản nào sai".into()));
+    }
+    if note.is_some_and(|n| n.chars().count() > 500) {
+        return Err(ApiError::BadRequest("ghi chú tối đa 500 ký tự".into()));
+    }
+    let mut tx = state.pool.begin().await?;
+    member_role(&mut tx, &ctx, fund_id).await?;
+    let readiness = store::confirm_settlement(&mut tx, fund_id, ctx.user.0, dispute, note, ctx.session.now()).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "status": req.status, "readiness": readiness })))
+}
+
+/// `POST /funds/:id/settlement/resend`: chủ quỹ gửi lại bảng sau khi sửa (xóa xác nhận cũ, hạn 48h mới).
+pub async fn resend(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    member_role(&mut tx, &ctx, fund_id).await?;
+    if owner_of(&mut tx, fund_id).await? != ctx.user.0 {
+        return Err(ApiError::NotFound("không tìm thấy quỹ"));
+    }
+    let (status,): (String,) = store::sqlx::query_as("SELECT status FROM funds WHERE id = $1 FOR UPDATE")
+        .bind(fund_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if status != "confirming" {
+        return Err(ApiError::Conflict("quỹ chưa gửi bảng số dư hoặc đã tất toán"));
+    }
+    store::send_settlement(&mut tx, fund_id, ctx.session.now()).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "fund_id": fund_id, "status": "confirming" })))
+}
+
+/// `POST /funds/:id/settle`: chủ quỹ hoàn tiền khi đã đủ xác nhận (BL §6.7 bước 2).
+pub async fn settle(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    member_role(&mut tx, &ctx, fund_id).await?;
+    if owner_of(&mut tx, fund_id).await? != ctx.user.0 {
+        return Err(ApiError::NotFound("không tìm thấy quỹ"));
+    }
+    let res = store::settle_fund(&mut tx, fund_id, ctx.session.now()).await?;
+    tx.commit().await?;
+    Ok(Json(json!(res)))
+}
+
+fn category_label(c: &str) -> &'static str {
+    match c {
+        "transport" => "Đi lại",
+        "stay" => "Chỗ ở",
+        "food" => "Ăn uống",
+        "activity" => "Vui chơi",
+        "buffer" => "Dự phòng",
+        _ => "Bill trong chuyến",
+    }
+}
+
+type ExpenseRow = (Uuid, String, String, i64, String, Option<String>, bool, Option<String>, DateTime<Utc>);
+
+/// Số liệu dùng chung cho báo cáo và Wrapped.
+struct Facts {
+    title: String,
+    expenses: Vec<ExpenseRow>,
+    /// (hạng mục, dự toán, thực chi)
+    by_category: Vec<(String, Option<i64>, i64)>,
+    budget: i64,
+    trip: Option<(i32, Option<DateTime<Utc>>, Option<String>)>,
+}
+
+async fn facts(conn: &mut PgConnection, fund_id: Uuid) -> ApiResult<Facts> {
+    let (title,): (String,) =
+        store::sqlx::query_as("SELECT title FROM funds WHERE id = $1").bind(fund_id).fetch_one(&mut *conn).await?;
+    // Khoản chi đã tính vào tất toán: `paid` (bill bị phản đối người ứng tự chịu, không tính).
+    let expenses: Vec<ExpenseRow> = store::sqlx::query_as(
+        "SELECT e.id, e.merchant, COALESCE(p.category, e.category), e.amount, e.payer, a.display_name,
+                e.receipt_id IS NOT NULL, e.no_receipt_reason, e.created_at_sim
+           FROM expenses e LEFT JOIN plan_items p ON p.id = e.plan_item_id LEFT JOIN users a ON a.id = e.advanced_by
+          WHERE e.fund_id = $1 AND e.status = 'paid' ORDER BY e.created_at_sim, e.id",
+    )
+    .bind(fund_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let planned: Vec<(String, i64)> = store::sqlx::query_as(
+        "SELECT category, SUM(est_amount)::BIGINT FROM plan_items WHERE fund_id = $1 AND status <> 'cancelled'
+          GROUP BY category ORDER BY category",
+    )
+    .bind(fund_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut by_category: Vec<(String, Option<i64>, i64)> =
+        planned.iter().map(|(c, est)| (c.clone(), Some(*est), 0)).collect();
+    for e in &expenses {
+        let key = if planned.iter().any(|(c, _)| *c == e.2) { e.2.clone() } else { String::new() };
+        match by_category.iter_mut().find(|c| c.0 == key) {
+            Some(c) => c.2 += e.3,
+            None => by_category.push((key, None, e.3)),
+        }
+    }
+    let budget = planned.iter().map(|p| p.1).sum();
+    let trip: Option<(i32, Option<DateTime<Utc>>, Option<String>)> =
+        store::sqlx::query_as("SELECT days, depart_sim, destination FROM trips WHERE fund_id = $1")
+            .bind(fund_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    Ok(Facts { title, expenses, by_category, budget, trip })
+}
+
+/// `GET /funds/:id/report` (BL §6.6, §7.8): thu theo nguồn, từng khoản chi, dự toán so với thực chi, bảng số dư.
+pub async fn report(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let mut conn = state.pool.acquire().await?;
+    member_role(&mut conn, &ctx, fund_id).await?;
+    let f = facts(&mut conn, fund_id).await?;
+    let t = store::settlement_table(&mut conn, fund_id).await?;
+    let income: Vec<(String, i64)> = store::sqlx::query_as(
+        "SELECT source, SUM(amount)::BIGINT FROM payments
+          WHERE fund_id = $1 AND (source <> 'cash' OR cash_state = 'confirmed') GROUP BY source ORDER BY source",
+    )
+    .bind(fund_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let income_total: i64 = income.iter().map(|i| i.1).sum();
+    let spent: i64 = f.expenses.iter().map(|e| e.3).sum();
+    let advanced: i64 = t.rows.iter().map(|r| r.advanced).sum();
+    let mut summary = format!(
+        "{}: thu {}, đã chi {} (gồm {} tiền túi ứng trả hộ), quỹ còn {}.",
+        f.title,
+        fmt_vnd(income_total),
+        fmt_vnd(spent),
+        fmt_vnd(advanced),
+        fmt_vnd(t.fund_balance)
+    );
+    if f.budget > 0 {
+        let diff = f.budget - spent;
+        summary.push_str(&if diff >= 0 {
+            format!(" Thấp hơn dự toán {}.", fmt_vnd(diff))
+        } else {
+            format!(" Vượt dự toán {}.", fmt_vnd(-diff))
+        });
+    }
+    Ok(Json(json!({
+        "title": f.title,
+        "summary": summary,
+        "income": income.iter().map(|(s, a)| json!({ "source": s, "amount": a })).collect::<Vec<_>>(),
+        "income_total": income_total,
+        "expenses": f.expenses.iter().map(|e| json!({
+            "id": e.0, "merchant": e.1, "category": category_label(&e.2), "amount": e.3, "payer": e.4,
+            "advanced_by": e.5, "has_receipt": e.6, "no_receipt_reason": e.7, "at_sim": e.8,
+        })).collect::<Vec<_>>(),
+        "spent": spent,
+        "budget": f.budget,
+        "by_category": f.by_category.iter().map(|(c, est, actual)| json!({
+            "category": category_label(c), "budget": est, "actual": actual,
+        })).collect::<Vec<_>>(),
+        "fund_balance": t.fund_balance,
+        "cash_held": t.cash_held,
+        "balances": t.rows,
+        // Code chưa mô phỏng sinh lời (Túi Thần Tài), nên không có dòng tiền lãi; không ghi số không có.
+        "interest": Value::Null,
+    })))
+}
+
+/// `GET /funds/:id/wrapped` (BL §7.8): thẻ tổng kết, không có thông tin riêng (ai thiếu, ai chia đợt, ai rút).
+pub async fn wrapped(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let mut conn = state.pool.acquire().await?;
+    member_role(&mut conn, &ctx, fund_id).await?;
+    let f = facts(&mut conn, fund_id).await?;
+    let (people,): (i64,) = store::sqlx::query_as(
+        "SELECT COUNT(*) FROM fund_members m JOIN funds f ON f.id = m.fund_id
+          WHERE m.fund_id = $1 AND m.left_at IS NULL AND m.user_id IS DISTINCT FROM f.honoree_id",
+    )
+    .bind(fund_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let (first_pay,): (Option<DateTime<Utc>>,) =
+        store::sqlx::query_as("SELECT MIN(created_at_sim) FROM payments WHERE fund_id = $1")
+            .bind(fund_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let total: i64 = f.expenses.iter().map(|e| e.3).sum();
+    let days = f.trip.as_ref().map(|t| i64::from(t.0));
+    let per_person_day = days.filter(|d| *d > 0 && people > 0).map(|d| total / people / d);
+    let biggest = f.expenses.iter().max_by_key(|e| e.3);
+    let top = f.by_category.iter().filter(|c| c.2 > 0).max_by_key(|c| c.2);
+    let saving_days = match (first_pay, f.trip.as_ref().and_then(|t| t.1)) {
+        (Some(a), Some(b)) if b > a => Some((b - a).num_days()),
+        _ => None,
+    };
+    let destination = f.trip.as_ref().and_then(|t| t.2.clone());
+
+    let mut lines = vec![format!("{} người, tổng chi {}.", people, fmt_vnd(total))];
+    if let (Some(v), Some(d)) = (per_person_day, days) {
+        lines.push(format!("Trung bình mỗi người {} một ngày trong {d} ngày.", fmt_vnd(v)));
+    }
+    if let Some(b) = biggest {
+        let name = if b.1.is_empty() { "một khoản chi" } else { b.1.as_str() };
+        lines.push(format!("Khoản lớn nhất: {name}, {}.", fmt_vnd(b.3)));
+    }
+    if let Some(c) = top {
+        lines.push(format!("Tốn nhất: {}, {}.", category_label(&c.0), fmt_vnd(c.2)));
+    }
+    if let Some(d) = saving_days {
+        lines.push(format!("Cả nhóm tích lũy {d} ngày trước khi đi."));
+    }
+    if f.budget > 0 {
+        lines.push(format!("Dự toán {}, thực chi {}.", fmt_vnd(f.budget), fmt_vnd(total)));
+    }
+    Ok(Json(json!({
+        "title": f.title, "destination": destination, "people": people, "total_spent": total,
+        "per_person_per_day": per_person_day, "days": days,
+        "biggest": biggest.map(|b| json!({ "merchant": b.1, "amount": b.3 })),
+        "top_category": top.map(|c| json!({ "category": category_label(&c.0), "amount": c.2 })),
+        "saving_days": saving_days, "budget": f.budget, "interest": Value::Null,
+        "lines": lines,
+    })))
+}

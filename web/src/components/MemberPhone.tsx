@@ -7,9 +7,10 @@ import { FeedCard } from "@/components/FeedCard";
 import { FundView } from "@/components/FundView";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
+import { SettleView } from "@/components/SettleView";
 import { AgentReply, FeedItem, Fund, funds, KickoffForm, Sandbox, SeededUser, TripPlan, vnd } from "@/lib/api";
 
-type Tab = "chat" | "fund" | "plan" | "bill";
+type Tab = "chat" | "fund" | "plan" | "bill" | "settle";
 type Bubble = { id: string; mine: boolean; text: string };
 
 /** Hỏi tin mới mỗi 1,5 giây (TS §8). */
@@ -126,6 +127,7 @@ export function MemberPhone({
     ["fund", "Quỹ"],
     ...(plan ? ([["plan", "Kế hoạch"]] as [Tab, string][]) : []),
     ...(fund ? ([["bill", "Bill"]] as [Tab, string][]) : []),
+    ...(fund && ["confirming", "closed"].includes(fund.status) ? ([["settle", "Tất toán"]] as [Tab, string][]) : []),
   ];
 
   return (
@@ -152,7 +154,7 @@ export function MemberPhone({
                   {m.status === "draft" && " · nháp, chờ chủ quỹ duyệt"}
                 </p>
                 <p>{m.text}</p>
-                {m.card && <FeedCard card={m.card} sandbox={sandbox} as={user.id} onOpenBill={showBill} />}
+                {m.card && <FeedCard card={m.card} sandbox={sandbox} as={user.id} onOpenBill={showBill} onOpenSettle={() => setTab("settle")} />}
               </div>
             ))}
             {bubbles.map((b) => (
@@ -212,6 +214,7 @@ export function MemberPhone({
       )}
       {tab === "fund" && (fund ? <FundView fund={fund} sandbox={sandbox} as={user.id} /> : <p className="text-sm text-neutral-500">Chưa có quỹ.</p>)}
       {tab === "plan" && plan && <PlanView plan={plan} fund={fund} sandbox={sandbox} as={user.id} />}
+      {tab === "settle" && fundId && fund && <SettleView sandbox={sandbox} as={user.id} fundId={fundId} closed={fund.status === "closed"} />}
       {tab === "bill" && fundId && (
         <BillView sandbox={sandbox} as={user.id} fundId={fundId} openId={openBill} onOpen={setOpenBill} />
       )}

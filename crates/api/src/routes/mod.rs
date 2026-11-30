@@ -8,6 +8,7 @@ pub mod payments;
 pub mod proposals;
 pub mod purchases;
 pub mod sandbox;
+pub mod settlement;
 pub mod transfers;
 pub mod trips;
 pub mod votes;
@@ -58,6 +59,12 @@ pub fn router(state: AppState) -> Router {
         .route("/expenses/{id}/cancel", post(expenses::cancel))
         .route("/expenses/{id}/object", post(expenses::object))
         .route("/trips/{id}/phase", post(trips::set_phase))
+        .route("/funds/{id}/settlement", get(settlement::get))
+        .route("/funds/{id}/settlement/confirm", post(settlement::confirm))
+        .route("/funds/{id}/settlement/resend", post(settlement::resend))
+        .route("/funds/{id}/settle", post(settlement::settle))
+        .route("/funds/{id}/report", get(settlement::report))
+        .route("/funds/{id}/wrapped", get(settlement::wrapped))
         .route("/pay/{code}", get(pay::show).post(pay::submit))
         .with_state(state)
 }

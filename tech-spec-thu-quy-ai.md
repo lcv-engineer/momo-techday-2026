@@ -251,6 +251,7 @@ Tất toán
 GET  /funds/:id/settlement                    (bảng số dư, mỗi người chỉ thấy chi tiết của mình)
 POST /funds/:id/settlement/confirm {status: ok|dispute, note?}
 POST /funds/:id/settle                        (chỉ chạy khi domain::confirm::ready = Ready)
+POST /funds/:id/settlement/resend             (chủ quỹ gửi lại bảng sau khi sửa: xóa xác nhận cũ, hạn 48h mới)
 GET  /funds/:id/report                        GET  /funds/:id/wrapped
 
 Không cần đăng nhập (mở bằng điện thoại thật qua QR, chỉ là mô phỏng):
@@ -435,6 +436,7 @@ Hệ thống chạy khoảng 1 tháng, nhưng phải cho giám khảo thấy sca
 - **Bill trùng:** cùng quỹ, cùng quán, cùng tổng, gửi cách nhau ≤ 2 giờ (giờ sandbox) → agent hỏi lại, người gửi sau bấm Hủy bill (quyết định 30/11).
 - **Biểu quyết chi từ quỹ khi đang đi** (quyết định 30/11): `trips.phase = traveling` thì mọi vote chi từ quỹ (bill, mua dịch vụ) tự hết hạn sau 1 giờ, các pha khác 24 giờ; không có nút chọn. Chủ quỹ chuyển pha bằng `POST /trips/:fund_id/phase`, chỉ đi tới.
 - **Phản đối khoản ứng** (BL §7.6, quyết định 30/11): khoản ứng tiền túi vượt ngưỡng mở 24 giờ phản đối (`contest_window`). Quá nửa người có quyền bầu phản đối → khoản chi `contested`: người ứng tự chịu, không tính vào phần đã góp. Hết hạn chưa đủ quá nửa → giữ nguyên.
+- **Tất toán** (BL §6.7, §7.7, quyết định 30/11): chủ quỹ chuyển `traveling → settling` là bảng số dư tự gửi (nhóm + nhắn riêng từng người phần của họ), hạn xác nhận 48 giờ (`funds.settle_until_sim`, việc `settle_confirm_timeout`). Bảng tính lại từ dữ liệu mỗi lần xem: đã góp = góp qua nghĩa vụ góp + tiền túi ứng (bill `paid`, bill `contested` bỏ ra); đã tiêu = phần chia của mọi khoản `paid` (dịch vụ mua bằng quỹ chia đều cả nhóm). Báo sai → chủ quỹ sửa rồi "Gửi lại bảng". **Người còn thiếu góp trước:** chủ quỹ bấm Tất toán mà còn người số dư âm → mở kỳ góp phần thiếu (`periods.shortfall`), nhắn riêng, chưa hoàn; quỹ đủ trả mọi số dư dương mới hoàn một lần. Làm tròn xuống 1.000đ, phần lẻ vào phần của chủ quỹ; chủ quỹ đang giữ tiền mặt mà quỹ không đủ → chủ quỹ góp phần đó vào. Còn tiền chưa gán người góp hoặc bill chưa chia xong → chưa tất toán được. Báo cáo và Wrapped dùng câu mẫu ghép từ số (chưa gọi `report.narrate`, `wrapped.caption`); chưa có tiền lãi vì quỹ chưa mô phỏng sinh lời.
 - **Chống chia nhỏ cho bill quỹ trả** (BL §6.5, quyết định 30/11): lúc gửi chưa biết tên quán nên chỉ so ngưỡng với chính khoản đó. Khi đọc bill hoặc sửa tay có tên quán, cộng tiền quỹ đã chi cho quán đó trong 24 giờ; vượt ngưỡng → bỏ proposal chờ chủ quỹ, chuyển biểu quyết. Quỹ minh bạch: chủ quỹ chưa chi được bill chưa có tên quán.
 - **Người trả bill** (quyết định 30/11): "Tôi ứng tiền túi" (khoản chi `paid` ngay, cộng vào phần đã góp khi tất toán) hoặc "Quỹ trả" (không vượt số dư; vượt ngưỡng §6.5 → biểu quyết, dưới ngưỡng → chủ quỹ xác nhận).
 - **Dựng:** `scripts/lambda.sh` build `target/lambda/receipt.zip` (Amazon Linux 2023, x86_64); `scripts/aws-bill.sh` chạy trong CloudShell tạo bucket, role, hàm và thêm quyền cho role EC2 (README).

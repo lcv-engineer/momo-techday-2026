@@ -6,6 +6,7 @@ mod lock;
 mod period;
 mod purchase;
 mod remind;
+mod settle;
 
 use anyhow::Context;
 use chrono::{DateTime, NaiveTime, Timelike, Utc};
@@ -46,6 +47,7 @@ pub async fn run(conn: &mut PgConnection, job: &Job, deps: &Deps) -> anyhow::Res
         "receipt_result" => bill::result(conn, job, deps).await,
         "claim_timeout" => bill::claim_timeout(conn, job).await,
         "contest_window" => bill::contest_window(conn, job).await,
+        "settle_confirm_timeout" => settle::run(conn, job).await,
         "vote_close" => {
             let vote_id = uuid_field(&job.payload, "vote_id")?;
             store::settle_vote(conn, vote_id, job.now).await?;

@@ -533,6 +533,10 @@ pub async fn set_phase(
         at_sim: ctx.session.now(),
     };
     store::post_message(&mut tx, m).await?;
+    // Sang pha tất toán là gửi bảng số dư luôn (quyết định 30/11).
+    if next == "settling" {
+        store::send_settlement(&mut tx, fund_id, ctx.session.now()).await?;
+    }
     tx.commit().await?;
     Ok(Json(json!({ "fund_id": fund_id, "phase": next })))
 }

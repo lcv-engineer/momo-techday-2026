@@ -34,7 +34,7 @@ fn arrangement(s: Option<&str>) -> Option<Arrangement> {
 }
 
 type FundRow = (String, String, String, Uuid, Uuid, Option<chrono::DateTime<chrono::Utc>>, String);
-type ObRow = (Uuid, Uuid, String, i64, Option<String>, String, i64);
+type ObRow = (Uuid, Uuid, String, i64, Option<String>, String, i64, bool);
 
 /// `GET /funds/:id`
 pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
@@ -55,7 +55,7 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
     let balance = store::balance(&mut conn, AccountId(account_id)).await?;
 
     let rows: Vec<ObRow> = store::sqlx::query_as(&format!(
-        "SELECT o.id, o.user_id, u.display_name, o.amount_due, o.arrangement, o.pay_code, {PAID_SQL}
+        "SELECT o.id, o.user_id, u.display_name, o.amount_due, o.arrangement, o.pay_code, {PAID_SQL}, pe.shortfall
            FROM obligations o JOIN periods pe ON pe.id = o.period_id JOIN users u ON u.id = o.user_id
           WHERE pe.fund_id = $1 AND o.parent_id IS NULL ORDER BY u.display_name, pe.no"
     ))
@@ -72,7 +72,9 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
     // (dòng của mình, còn thiếu?)
     let mut mine_id: Option<(Uuid, bool)> = None;
     let mut mine_paid = 0;
-    for (ob_id, user_id, name, due, arr, pay_code, paid) in rows {
+    // Đang tất toán: kỳ góp tháng chưa đóng không còn ý nghĩa, phần của mình chỉ là khoản góp phần thiếu.
+    let settling = status == "confirming" || status == "closed";
+    for (ob_id, user_id, name, due, arr, pay_code, paid, shortfall) in rows {
         target += due;
         collected += paid;
         let st = obligation::status(due, paid, arrangement(arr.as_deref()));
@@ -87,7 +89,7 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
         }
         // Phần của mình: kỳ cũ nhất còn thiếu; đã đủ hết thì kỳ mới nhất (dòng xếp theo kỳ tăng dần).
         let found_owing = mine_id.is_some_and(|(_, owing)| owing);
-        if user_id == ctx.user.0 && !found_owing {
+        if user_id == ctx.user.0 && !found_owing && (shortfall || !settling) {
             mine = json!({
                 "obligation_id": ob_id, "amount_due": due, "paid": paid, "status": st,
                 "credit": obligation::credit(due, paid), "pay_code": pay_code, "arrangement": arr,
@@ -193,7 +195,7 @@ pub async fn pay_obligation(
         .fetch_optional(&mut *tx)
         .await?;
     if done.is_none() {
-        if fund_status != "collecting" && fund_status != "spending" {
+        if !matches!(fund_status.as_str(), "collecting" | "spending" | "confirming") {
             return Err(ApiError::Conflict("quỹ không còn nhận góp"));
         }
         let remaining = due - paid;

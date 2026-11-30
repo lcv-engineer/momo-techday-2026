@@ -19,11 +19,13 @@ export function FeedCard({
   sandbox,
   as,
   onOpenBill,
+  onOpenSettle,
 }: {
   card: Card;
   sandbox: Sandbox;
   as: string;
   onOpenBill?: (expenseId: string) => void;
+  onOpenSettle?: () => void;
 }) {
   const a = useAction();
   const note = <ActionNote message={a.message} />;
@@ -104,6 +106,12 @@ export function FeedCard({
       return onOpenBill ? (
         <button className="btn-ghost mt-2" onClick={() => onOpenBill(card.expense_id)}>
           Xem bill
+        </button>
+      ) : null;
+    case "settlement":
+      return onOpenSettle ? (
+        <button className="btn-ghost mt-2" onClick={onOpenSettle}>
+          Xem tất toán
         </button>
       ) : null;
     default:
