@@ -510,7 +510,7 @@ AWS trả bằng $100 credit. Đặt cảnh báo ngân sách AWS ở mức $50 v
 **Quy tắc giữ bí mật:**
 - Local: chỉ để trong `.env` (đã có trong `.gitignore`).
 - Prod: để trong AWS Secrets Manager; script khởi động trên EC2 đọc ra biến môi trường cho Docker Compose. Không để file `.env` chứa bí mật nằm lâu trên máy, không đưa vào image.
-- Không tạo access key AWS dài hạn. Nếu deploy bằng GitHub Actions thì dùng OIDC để assume role.
+- Không tạo access key AWS dài hạn. GitHub Actions deploy bằng OIDC: role `thuquy-github-deploy` chỉ nhánh `main` của repo assume được, chỉ có `ssm:SendCommand` (`AWS-RunShellScript` trên đúng EC2 prod) và `ssm:GetCommandInvocation` (`.github/workflows/deploy.yml`, `scripts/aws-deploy.sh`).
 - Biến có tiền tố `NEXT_PUBLIC_` lộ ra trình duyệt, nên không bao giờ chứa bí mật.
 - Không dán khóa vào chat, tài liệu hay commit.
 

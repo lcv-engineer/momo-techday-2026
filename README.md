@@ -203,7 +203,9 @@ nohup bash scripts/prod.sh > ~/deploy.log 2>&1 &
 tail -f ~/deploy.log   # thấy dòng "api: …" và "web: …" thì Ctrl+C (app vẫn chạy)
 ```
 
-**Mỗi lần deploy:** Session Manager → `sudo -iu ubuntu`, rồi `cd momo-techday-2026 && nohup bash scripts/prod.sh > ~/deploy.log 2>&1 & tail -f ~/deploy.log` (tự `git pull` nhánh `main`). Kiểm tra từ máy mình: `bash scripts/smoke.sh <địa chỉ api>`.
+**Tự deploy (CI/CD):** mỗi lần workflow `ci` xanh trên `main`, workflow `deploy` assume role `thuquy-github-deploy` bằng OIDC (không access key) và gửi lệnh SSM để EC2 chạy `scripts/prod.sh`; job in ra địa chỉ api, web và gọi thử `/healthz`. Log build nằm ở `~/deploy.log` trên EC2. Dựng một lần: CloudShell → Upload file `scripts/aws-deploy.sh` → `bash aws-deploy.sh`, rồi chạy hai lệnh `gh variable set …` nó in ra ở máy mình. Chưa đặt biến `AWS_DEPLOY_ROLE` thì job deploy tự bỏ qua. Deploy tay: Actions → deploy → Run workflow.
+
+**Deploy tay qua Session Manager:** `sudo -iu ubuntu`, rồi `cd momo-techday-2026 && nohup bash scripts/prod.sh > ~/deploy.log 2>&1 & tail -f ~/deploy.log` (tự `git pull` nhánh `main`). Kiểm tra từ máy mình: `bash scripts/smoke.sh <địa chỉ api>`.
 
 **Kiểm tra prod có gọi Claude và DynamoDB thật không:**
 - `curl <địa chỉ api>/healthz` trả `"model":"claude-haiku-5-5"` (không phải `none`).
