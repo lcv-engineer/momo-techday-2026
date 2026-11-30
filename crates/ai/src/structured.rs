@@ -48,8 +48,13 @@ fn sanitize(v: &mut Value) {
             if is_number {
                 obj.remove("format");
             }
-            if obj.contains_key("properties") {
+            // Mọi trường đều phải có mặt (trường `Option` vẫn được `null`). Không bắt buộc thì model bỏ hẳn các trường
+            // tuỳ chọn và serde coi là `None`: router từng trả mọi tham số rỗng dù câu đã nói đủ (đo 30/11).
+            if let Some(keys) =
+                obj.get("properties").and_then(Value::as_object).map(|p| p.keys().cloned().collect::<Vec<_>>())
+            {
                 obj.insert("additionalProperties".into(), Value::Bool(false));
+                obj.insert("required".into(), Value::Array(keys.into_iter().map(Value::String).collect()));
             }
             obj.values_mut().for_each(sanitize);
         }
@@ -108,6 +113,16 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_property_is_required_but_option_stays_nullable() {
+        let schema = schema_of::<crate::router::Route>();
+        let required: Vec<&str> = schema["required"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert!(
+            required.contains(&"destination") && required.contains(&"budget_scope") && required.contains(&"intent")
+        );
+        assert_eq!(schema["properties"]["destination"]["type"], serde_json::json!(["string", "null"]));
+    }
 
     #[derive(JsonSchema)]
     #[allow(dead_code)]
