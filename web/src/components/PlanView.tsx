@@ -50,7 +50,7 @@ export function PlanView({ plan, fund, sandbox, as }: { plan: TripPlan; fund: Fu
         )}
       </div>
 
-      <TripMap origin={plan.origin} destination={plan.destination} collected={fund?.collected ?? 0} total={plan.total} />
+      <TripMap origin={plan.origin} destination={plan.destination} collected={fund?.collected ?? 0} total={plan.total} waiting={fund?.waiting ?? false} />
 
       {plan.plan_days && (
         <ol className="space-y-2">

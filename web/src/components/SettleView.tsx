@@ -52,7 +52,19 @@ function downloadWrapped(w: Wrapped) {
 }
 
 /** Tab Tất toán (BL §6.7, §7.7, §7.8): bảng của mình, OK / Sai chỗ này; chủ quỹ gửi lại bảng, tất toán; báo cáo và Wrapped. */
-export function SettleView({ sandbox, as, fundId, closed }: { sandbox: Sandbox; as: string; fundId: string; closed: boolean }) {
+export function SettleView({
+  sandbox,
+  as,
+  fundId,
+  closed,
+  onNextTrip,
+}: {
+  sandbox: Sandbox;
+  as: string;
+  fundId: string;
+  closed: boolean;
+  onNextTrip?: (fromFundId: string) => void;
+}) {
   const [s, setS] = useState<Settlement | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [wrapped, setWrapped] = useState<Wrapped | null>(null);
@@ -99,6 +111,51 @@ export function SettleView({ sandbox, as, fundId, closed }: { sandbox: Sandbox; 
               {m.balance > 0 ? `được hoàn ${vnd(m.balance)}` : m.balance < 0 ? `còn thiếu ${vnd(-m.balance)}` : vnd(0)}
             </dd>
           </dl>
+        </div>
+      )}
+
+      {s.status === "confirming" && m && (m.balance > 0 || s.carry.can_defer || s.carry.my_choice === "defer") && (
+        <div className="rounded-lg bg-sky-50 p-3 text-xs">
+          <p className="font-medium">Tiền sang chuyến sau</p>
+          {m.balance > 0 ? (
+            <>
+              <p className="mt-1">
+                {s.carry.my_choice === "keep" ? "Bạn đang giữ phần dư cho chuyến sau." : "Mặc định phần dư hoàn về ví khi tất toán."}
+              </p>
+              <button
+                className="btn-ghost mt-1"
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    () => settlement.carry(sandbox, as, fundId, s.carry.my_choice === "keep" ? null : "keep"),
+                    s.carry.my_choice === "keep" ? "Sẽ hoàn về ví" : "Đã giữ cho chuyến sau",
+                  )
+                }
+              >
+                {s.carry.my_choice === "keep" ? "Hoàn về ví" : "Giữ cho chuyến sau"}
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="mt-1">
+                {s.carry.my_choice === "defer"
+                  ? "Phần thiếu của bạn sẽ cộng vào kỳ góp đầu của chuyến sau."
+                  : "Tiền nhóm giữ cho chuyến sau đủ bù phần thiếu của bạn: có thể trừ vào chuyến sau thay vì góp ngay."}
+              </p>
+              <button
+                className="btn-ghost mt-1"
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    () => settlement.carry(sandbox, as, fundId, s.carry.my_choice === "defer" ? null : "defer"),
+                    s.carry.my_choice === "defer" ? "Sẽ góp ngay khi tất toán" : "Đã chọn trừ vào chuyến sau",
+                  )
+                }
+              >
+                {s.carry.my_choice === "defer" ? "Góp ngay thay vì trừ" : "Trừ vào chuyến sau"}
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -188,15 +245,31 @@ export function SettleView({ sandbox, as, fundId, closed }: { sandbox: Sandbox; 
               <li key={l}>{l}</li>
             ))}
           </ul>
-          <button className="mt-3 rounded-lg bg-white px-3 py-1 text-xs font-medium text-neutral-900" onClick={() => downloadWrapped(wrapped)}>
-            Tải ảnh PNG
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className="rounded-lg bg-white px-3 py-1 text-xs font-medium text-neutral-900" onClick={() => downloadWrapped(wrapped)}>
+              Tải ảnh PNG
+            </button>
+            {s.is_owner && !s.carry.carried_to && onNextTrip && (
+              <button className="rounded-lg bg-emerald-400 px-3 py-1 text-xs font-medium text-neutral-900" onClick={() => onNextTrip(fundId)}>
+                Chuyến sau đi đâu?{s.carry.reserved > 0 && ` (mang theo ${vnd(s.carry.reserved)})`}
+              </button>
+            )}
+          </div>
+          {wrapped.ai_written && <p className="mt-2 text-[11px] text-neutral-400">Câu do AI viết từ số liệu của chuyến</p>}
         </div>
       )}
 
       {report && (
         <div className="space-y-3">
           <p>{report.summary}</p>
+          {report.highlights.length > 0 && (
+            <ul className="list-disc pl-4 text-xs text-neutral-700">
+              {report.highlights.map((h) => (
+                <li key={h}>{h}</li>
+              ))}
+            </ul>
+          )}
+          <p className="text-[11px] text-neutral-400">{report.ai_written ? "Câu do AI viết từ số liệu của quỹ" : "Câu mẫu ghép từ số liệu"}</p>
           <div>
             <p className="font-medium">Thu</p>
             {report.income.map((i) => (

@@ -34,7 +34,7 @@ fn arrangement(s: Option<&str>) -> Option<Arrangement> {
 }
 
 type FundRow = (String, String, String, Uuid, Uuid, Option<chrono::DateTime<chrono::Utc>>, String);
-type ObRow = (Uuid, Uuid, String, i64, Option<String>, String, i64, bool);
+type ObRow = (Uuid, Uuid, String, i64, Option<String>, String, i64, bool, bool);
 
 /// `GET /funds/:id`
 pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
@@ -55,11 +55,13 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
     let balance = store::balance(&mut conn, AccountId(account_id)).await?;
 
     let rows: Vec<ObRow> = store::sqlx::query_as(&format!(
-        "SELECT o.id, o.user_id, u.display_name, o.amount_due, o.arrangement, o.pay_code, {PAID_SQL}, pe.shortfall
+        "SELECT o.id, o.user_id, u.display_name, o.amount_due, o.arrangement, o.pay_code, {PAID_SQL}, pe.shortfall,
+                o.due_at_sim < $2
            FROM obligations o JOIN periods pe ON pe.id = o.period_id JOIN users u ON u.id = o.user_id
           WHERE pe.fund_id = $1 AND o.parent_id IS NULL ORDER BY u.display_name, pe.no"
     ))
     .bind(id)
+    .bind(ctx.session.now())
     .fetch_all(&mut *conn)
     .await?;
 
@@ -72,9 +74,11 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
     // (dòng của mình, còn thiếu?)
     let mut mine_id: Option<(Uuid, bool)> = None;
     let mut mine_paid = 0;
+    // Tới hạn mà còn người chưa góp (không chia đợt / lùi hạn): xe trên bản đồ chờ ở trạm dừng, không nêu tên.
+    let mut waiting = false;
     // Đang tất toán: kỳ góp tháng chưa đóng không còn ý nghĩa, phần của mình chỉ là khoản góp phần thiếu.
     let settling = status == "confirming" || status == "closed";
-    for (ob_id, user_id, name, due, arr, pay_code, paid, shortfall) in rows {
+    for (ob_id, user_id, name, due, arr, pay_code, paid, shortfall, overdue) in rows {
         target += due;
         collected += paid;
         let st = obligation::status(due, paid, arrangement(arr.as_deref()));
@@ -82,6 +86,7 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
             Status::Paid | Status::Over => paid_names.push(json!(name)),
             Status::InProgress => in_progress.push(json!(name)),
             Status::Unpaid | Status::Partial => {
+                waiting |= overdue && !settling;
                 if is_owner {
                     unpaid.push(json!({ "obligation_id": ob_id, "name": name, "status": st, "remaining": due - paid }))
                 }
@@ -128,22 +133,24 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) 
 
     let mut out = json!({
         "id": id, "title": title, "occasion": occasion, "status": status, "deadline_sim": deadline,
-        "my_role": my_role, "balance": balance, "target": target, "collected": collected,
+        "my_role": my_role, "balance": balance, "target": target, "collected": collected, "waiting": waiting,
         "paid": paid_names, "in_progress": in_progress, "mine": mine,
         "cash_pending": cash_pending, "cash_held": cash_held,
     });
     if is_owner {
         out["unpaid"] = Value::Array(unpaid);
-        let unclear: Vec<(Uuid, i64, String, String)> = store::sqlx::query_as(
-            "SELECT id, amount, memo, payer_name FROM payments
-              WHERE fund_id = $1 AND obligation_id IS NULL ORDER BY created_at_sim",
+        // Hộp "chưa rõ" + các khoản agent tự khớp (chủ quỹ gán lại được nếu sai).
+        let unclear: Vec<(Uuid, i64, String, String, Option<String>)> = store::sqlx::query_as(
+            "SELECT p.id, p.amount, p.memo, p.payer_name, u.display_name FROM payments p
+               LEFT JOIN obligations o ON o.id = p.obligation_id LEFT JOIN users u ON u.id = o.user_id
+              WHERE p.fund_id = $1 AND (p.obligation_id IS NULL OR p.match = 'ai') ORDER BY p.created_at_sim",
         )
         .bind(id)
         .fetch_all(&mut *conn)
         .await?;
         out["unclear"] = unclear
             .into_iter()
-            .map(|u| json!({ "payment_id": u.0, "amount": u.1, "memo": u.2, "payer_name": u.3 }))
+            .map(|u| json!({ "payment_id": u.0, "amount": u.1, "memo": u.2, "payer_name": u.3, "ai_matched_to": u.4 }))
             .collect();
     }
     Ok(Json(out))

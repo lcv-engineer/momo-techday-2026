@@ -8,8 +8,10 @@
 
 pub mod bill;
 pub mod client;
+pub mod narrate;
 pub mod planner;
 pub mod receipt;
+pub mod reconcile;
 pub mod router;
 mod structured;
 

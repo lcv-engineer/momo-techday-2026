@@ -48,6 +48,9 @@ pub struct KickoffForm {
     /// Người đi chuyến này; rỗng = cả nhóm. Người lên kèo luôn đi.
     #[serde(default)]
     pub member_ids: Vec<Uuid>,
+    /// "Chuyến sau đi đâu?": quỹ đã tất toán của cùng nhóm, chuyển phần tiền giữ lại sang quỹ mới.
+    #[serde(default)]
+    pub carry_from: Option<Uuid>,
 }
 
 /// `POST /trips`: form lên kèo thủ công (cũng là đường dự phòng khi Router lỗi).
@@ -287,6 +290,19 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     let vote_id =
         store::open_vote(&mut tx, ctx.session.id, fund_id, "plan", Some(fund_id), ctx.user.0, &question, closes, now)
             .await?;
+    let carried = match f.carry_from {
+        Some(old) => {
+            // Quỹ cũ phải cùng sandbox; `carry_into` kiểm chủ quỹ, đã tất toán, chưa chuyển.
+            let same: Option<(i32,)> = store::sqlx::query_as("SELECT 1 FROM funds WHERE id = $1 AND session_id = $2")
+                .bind(old)
+                .bind(ctx.session.id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            same.ok_or(ApiError::NotFound("không tìm thấy chuyến trước"))?;
+            store::carry_into(&mut tx, old, fund_id, ctx.user.0, now).await?
+        }
+        None => 0,
+    };
     tx.commit().await?;
 
     let items: Vec<Value> = lines
@@ -296,6 +312,7 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     Ok(json!({
         "fund_id": fund_id,
         "vote_id": vote_id,
+        "carried": carried,
         "card": {
             "type": "trip_plan", "destination": destination, "origin": origin, "people": people, "days": f.days,
             "plan_days": plan_days, "items": items, "total": total, "monthly_amount": monthly, "months": months,

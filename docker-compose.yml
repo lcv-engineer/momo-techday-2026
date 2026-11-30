@@ -33,7 +33,9 @@ services:
     # NEXT_PUBLIC_API_URL được nhúng lúc build (web/Dockerfile); staging truyền địa chỉ tunnel của api.
     build:
       context: ./web
-      args: { NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:8080}" }
+      args:
+        NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:8080}"
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: "${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}"
     ports: ["3000:3000"]
     depends_on: [api]
 

@@ -4,7 +4,7 @@
 //! - `POST /funds/:id/members/:user_id/swipe {enabled, daily_limit?}`: chủ quỹ bật / tắt cho từng người.
 //! - `POST /expenses/:id/swipe-approve`: một thành viên khác duyệt khoản quẹt vượt hạn mức.
 //! - `GET/POST /shop/:code`: trang điểm bán mở từ QR mã quẹt trên điện thoại thật, không cần đăng nhập.
-//!   Giới hạn 30 request/phút mỗi mã như `/pay`. shortcut: chưa có Turnstile (TS §13), giống `/pay`.
+//!   Giới hạn 30 request/phút mỗi mã như `/pay`. Turnstile bật khi có `TURNSTILE_SECRET`, giống `/pay`.
 
 use axum::{
     extract::{Path, State},
@@ -170,6 +170,8 @@ pub struct SwipeBody {
     /// `true` = của riêng tôi; `false` = chung cả nhóm.
     mine: bool,
     idempotency_key: String,
+    #[serde(default)]
+    turnstile_token: Option<String>,
 }
 
 /// `POST /shop/:code`
@@ -185,6 +187,7 @@ pub async fn submit(
         return Err(ApiError::BadRequest("số tiền phải từ 1.000 đến 100.000.000".into()));
     }
     let code = admit(&state, &code).await?;
+    state.turnstile.check(req.turnstile_token.as_deref()).await?;
     let mut tx = state.pool.begin().await?;
     let s = find(&mut tx, &code, true).await?;
     let now = store::sim_now(s.clock_offset_s);

@@ -35,3 +35,15 @@ pub(super) async fn run(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Ne
     }
     Ok(Next::Done)
 }
+
+/// `progress_check` (TS §7): sau hạn kỳ, báo quỹ chậm (không nêu tên) và hỏi riêng người trễ 2 kỳ (giao kèo).
+/// Có tin nhắn riêng nên tránh giờ yên lặng.
+pub(super) async fn progress(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Next> {
+    if let Some(at) = super::quiet_until(job.now) {
+        return Ok(Next::Later(at));
+    }
+    let fund_id = super::uuid_field(&job.payload, "fund_id")?;
+    let no = job.payload.get("no").and_then(serde_json::Value::as_i64).unwrap_or(0) as i32;
+    store::progress_check(conn, job.session_id, fund_id, no, job.now).await?;
+    Ok(Next::Done)
+}

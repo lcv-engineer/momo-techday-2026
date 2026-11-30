@@ -107,6 +107,7 @@ export type Pact = {
   amend: string;
 };
 
+
 export type ObligationStatus = "unpaid" | "partial" | "in_progress" | "paid" | "over";
 
 export type Fund = {
@@ -119,6 +120,7 @@ export type Fund = {
   balance: number;
   target: number;
   collected: number;
+  waiting: boolean;
   paid: string[];
   in_progress: string[];
   cash_pending: { payment_id: string; name: string; amount: number }[];
@@ -135,7 +137,7 @@ export type Fund = {
     next_installment?: { amount: number; due_at_sim: string } | null;
   } | null;
   unpaid?: { obligation_id: string; name: string; status: ObligationStatus; remaining: number }[];
-  unclear?: { payment_id: string; amount: number; memo: string; payer_name: string }[];
+  unclear?: { payment_id: string; amount: number; memo: string; payer_name: string; ai_matched_to: string | null }[];
 };
 
 export type TripPlan = {
@@ -200,6 +202,8 @@ export type KickoffForm = {
   depart_in_months: number;
   split_mode?: "equal" | "items";
   member_ids?: string[];
+  /** "Chuyến sau đi đâu?": quỹ đã tất toán, chuyển phần tiền giữ lại sang quỹ mới. */
+  carry_from?: string;
 };
 
 export type VoteOption = { key: string; label: string };
@@ -226,7 +230,7 @@ export const funds = {
   /** Góp từ ví; bỏ `amount` = góp hết phần còn thiếu. */
   pay: (sb: Sandbox, as: string, obligationId: string, amount?: number) =>
     post(`/obligations/${obligationId}/pay`, sb, as, { idempotency_key: crypto.randomUUID(), amount }),
-  needTime: (sb: Sandbox, as: string, obligationId: string, option: "installment" | "defer", parts?: 2 | 3) =>
+  needTime: (sb: Sandbox, as: string, obligationId: string, option: "installment" | "defer" | "bnpl", parts?: 2 | 3) =>
     post(`/obligations/${obligationId}/need-time`, sb, as, { option, parts }),
   /** Trả `{ proposal_id }` (chủ quỹ bấm xác nhận) hoặc `{ vote_id }` (vượt ngưỡng, cả nhóm biểu quyết). */
   purchase: (sb: Sandbox, as: string, planItemId: string) => post(`/plan-items/${planItemId}/purchase`, sb, as),
@@ -381,11 +385,20 @@ export type Settlement = {
   unassigned?: number;
   open_bills?: string[];
   can_settle?: boolean;
+  carry: {
+    my_choice: "keep" | "defer" | null;
+    kept_total: number;
+    can_defer: boolean;
+    carried_to: string | null;
+    reserved: number;
+  };
 };
 
 export type Report = {
   title: string;
   summary: string;
+  highlights: string[];
+  ai_written: boolean;
   income: { source: string; amount: number }[];
   income_total: number;
   expenses: {
@@ -405,7 +418,7 @@ export type Report = {
   balances: SettleRow[];
 };
 
-export type Wrapped = { title: string; destination: string | null; lines: string[] };
+export type Wrapped = { title: string; destination: string | null; lines: string[]; ai_written: boolean };
 
 export type Settled =
   | { result: "done"; payouts: { user_id: string; name: string; amount: number }[]; owner_extra: number }
@@ -416,6 +429,8 @@ export const settlement = {
   confirm: (sb: Sandbox, as: string, fundId: string, status: "ok" | "dispute", note?: string) =>
     post(`/funds/${fundId}/settlement/confirm`, sb, as, { status, note }),
   resend: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/settlement/resend`, sb, as),
+  carry: (sb: Sandbox, as: string, fundId: string, choice: "keep" | "defer" | null) =>
+    post(`/funds/${fundId}/settlement/carry`, sb, as, { choice }),
   settle: (sb: Sandbox, as: string, fundId: string) =>
     call<Settled>(`/funds/${fundId}/settle`, { method: "POST", sandbox: sb, as, body: "{}" }),
   report: (sb: Sandbox, as: string, fundId: string) => call<Report>(`/funds/${fundId}/report`, { sandbox: sb, as }),
@@ -457,19 +472,19 @@ export type ShopView = {
 
 export const shop = {
   show: (code: string) => call<ShopView>(`/shop/${encodeURIComponent(code)}`),
-  submit: (code: string, merchantId: string, amount: number, mine: boolean, key: string) =>
+  submit: (code: string, merchantId: string, amount: number, mine: boolean, key: string, turnstile: string | null) =>
     call<ShopView>(`/shop/${encodeURIComponent(code)}`, {
       method: "POST",
-      body: JSON.stringify({ merchant_id: merchantId, amount, mine, idempotency_key: key }),
+      body: JSON.stringify({ merchant_id: merchantId, amount, mine, idempotency_key: key, turnstile_token: turnstile }),
     }),
 };
 
 export const pay = {
   show: (code: string) => call<PayView>(`/pay/${encodeURIComponent(code)}`),
-  submit: (code: string, amount: number, payerName: string, key: string) =>
+  submit: (code: string, amount: number, payerName: string, key: string, turnstile: string | null) =>
     call<PayView>(`/pay/${encodeURIComponent(code)}`, {
       method: "POST",
-      body: JSON.stringify({ amount, payer_name: payerName, idempotency_key: key }),
+      body: JSON.stringify({ amount, payer_name: payerName, idempotency_key: key, turnstile_token: turnstile }),
     }),
 };
 

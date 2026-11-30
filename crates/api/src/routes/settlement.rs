@@ -1,6 +1,7 @@
 //! Tất toán, báo cáo, Trip Wrapped (BL §6.6, §6.7, §7.7, §7.8; TS §6).
 //!
-//! Mọi con số do code tính từ dữ liệu; câu chữ là câu mẫu ghép từ đúng các số đó.
+//! Mọi con số do code tính từ dữ liệu. Câu chữ: câu mẫu ghép từ đúng các số đó; khi quỹ đã đóng,
+//! LLM viết lại một lần (`report.narrate`, `wrapped.caption`, mọi số phải có trong dữ liệu) và được giữ lại.
 
 use axum::{
     extract::{Path, State},
@@ -19,6 +20,39 @@ use crate::{
     routes::access::member_role,
     state::AppState,
 };
+
+/// Quỹ đã đóng: lấy câu LLM đã viết (cột `column`), chưa có thì gọi `write` một lần và giữ lại.
+/// Quỹ chưa đóng: `None`, dùng câu mẫu (số liệu còn đổi). Trả về (giá trị, LLM viết hay câu mẫu).
+async fn ai_text<T, F, Fut>(
+    state: &AppState,
+    ctx: &Ctx,
+    fund_id: Uuid,
+    column: &str,
+    route: &str,
+    write: F,
+) -> ApiResult<Option<(T, bool)>>
+where
+    T: serde::Serialize + serde::de::DeserializeOwned,
+    F: FnOnce(std::sync::Arc<dyn ai::LlmClient>) -> Fut,
+    Fut: std::future::Future<Output = ai::Outcome<T>>,
+{
+    let sql = format!("SELECT status, {column} FROM funds WHERE id = $1");
+    let (status, cached): (String, Option<Value>) =
+        store::sqlx::query_as(&sql).bind(fund_id).fetch_one(&state.pool).await?;
+    if status != "closed" {
+        return Ok(None);
+    }
+    if let Some(v) = cached.and_then(|v| serde_json::from_value::<(T, bool)>(v).ok()) {
+        return Ok(Some(v));
+    }
+    let llm = state.llm_for(ctx.session.id).await;
+    let out = write(llm.clone()).await;
+    state.log_llm(ctx.session.id, route, llm.as_ref(), &out).await;
+    let pair = (out.value, !out.fallback_used);
+    let sql = format!("UPDATE funds SET {column} = $2 WHERE id = $1 AND {column} IS NULL");
+    store::sqlx::query(&sql).bind(fund_id).bind(json!(pair)).execute(&state.pool).await?;
+    Ok(Some(pair))
+}
 
 async fn owner_of(conn: &mut PgConnection, fund_id: Uuid) -> ApiResult<Uuid> {
     let (owner,): (Uuid,) =
@@ -58,6 +92,27 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uu
         "spent": t.rows.iter().map(|r| r.spent).sum::<i64>(),
         "is_owner": is_owner,
     });
+    // Tiền sang chuyến sau: lựa chọn của mình, tổng đang giữ (không nêu ai giữ), có trừ vào chuyến sau được không.
+    let choices: Vec<(Uuid, String, Option<i64>)> =
+        store::sqlx::query_as("SELECT user_id, kind, amount FROM carry_choices WHERE fund_id = $1")
+            .bind(fund_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    let bal = |u: Uuid| t.rows.iter().find(|r| r.user_id == u).map_or(0, |r| r.balance);
+    let kept: i64 = choices.iter().filter(|c| c.1 == "keep").map(|c| bal(c.0).max(0)).sum();
+    let deferred: i64 = choices.iter().filter(|c| c.1 == "defer").map(|c| (-bal(c.0)).max(0)).sum();
+    let (carried_to,): (Option<Uuid>,) =
+        store::sqlx::query_as("SELECT carried_to FROM funds WHERE id = $1").bind(fund_id).fetch_one(&mut *conn).await?;
+    let my_choice = choices.iter().find(|c| c.0 == ctx.user.0).map(|c| c.1.clone());
+    let my_balance = mine.map_or(0, |r| r.balance);
+    out["carry"] = json!({
+        "my_choice": my_choice,
+        "kept_total": kept,
+        "can_defer": my_balance < 0 && my_choice.as_deref() != Some("defer") && kept - deferred >= -my_balance,
+        "carried_to": carried_to,
+        // Sau tất toán: tiền còn trong quỹ là phần giữ cho chuyến sau.
+        "reserved": if status == "closed" && carried_to.is_none() { t.fund_balance } else { 0 },
+    });
     if is_owner {
         out["disputes"] =
             confirms.iter().filter(|c| c.1 == "dispute").map(|c| json!({ "name": c.3, "note": c.2 })).collect();
@@ -69,6 +124,27 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uu
         );
     }
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CarryReq {
+    /// `keep` (giữ cho chuyến sau), `defer` (trừ vào chuyến sau) hoặc `null` (hoàn / góp như thường).
+    choice: Option<String>,
+}
+
+/// `POST /funds/:id/settlement/carry {choice}`: chỉ cho phần của chính người gọi.
+pub async fn carry(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(fund_id): Path<Uuid>,
+    Json(req): Json<CarryReq>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    member_role(&mut tx, &ctx, fund_id).await?;
+    store::set_carry_choice(&mut tx, fund_id, ctx.user.0, req.choice.as_deref()).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "choice": req.choice })))
 }
 
 #[derive(Deserialize)]
@@ -204,8 +280,9 @@ pub async fn report(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path
     let f = facts(&mut conn, fund_id).await?;
     let t = store::settlement_table(&mut conn, fund_id).await?;
     let income: Vec<(String, i64)> = store::sqlx::query_as(
-        "SELECT source, SUM(amount)::BIGINT FROM payments
-          WHERE fund_id = $1 AND (source <> 'cash' OR cash_state = 'confirmed') GROUP BY source ORDER BY source",
+        // Ví Trả Sau gộp vào "ví": không ai biết ai dùng Ví Trả Sau (BL §8.3).
+        "SELECT CASE source WHEN 'bnpl_sim' THEN 'wallet' ELSE source END AS s, SUM(amount)::BIGINT FROM payments
+          WHERE fund_id = $1 AND (source <> 'cash' OR cash_state = 'confirmed') GROUP BY s ORDER BY s",
     )
     .bind(fund_id)
     .fetch_all(&mut *conn)
@@ -229,9 +306,34 @@ pub async fn report(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path
             format!(" Vượt dự toán {}.", fmt_vnd(-diff))
         });
     }
+    let biggest = f.expenses.iter().max_by_key(|e| e.3);
+    let narr_facts = json!({
+        "fund": f.title,
+        "income_total": income_total, "income_total_text": fmt_vnd(income_total),
+        "spent": spent, "spent_text": fmt_vnd(spent),
+        "advanced": advanced, "advanced_text": fmt_vnd(advanced),
+        "fund_balance": t.fund_balance, "fund_balance_text": fmt_vnd(t.fund_balance),
+        "budget": f.budget, "budget_text": fmt_vnd(f.budget),
+        "budget_minus_spent": f.budget - spent, "budget_minus_spent_text": fmt_vnd((f.budget - spent).abs()),
+        "by_category": f.by_category.iter().map(|(c, est, actual)| json!({
+            "category": category_label(c), "budget_text": est.map(fmt_vnd), "actual_text": fmt_vnd(*actual),
+            "budget": est, "actual": actual,
+        })).collect::<Vec<_>>(),
+        "biggest": biggest.map(|b| json!({ "merchant": b.1, "amount": b.3, "amount_text": fmt_vnd(b.3) })),
+        "no_receipt_count": f.expenses.iter().filter(|e| !e.6).count(),
+        "template_summary": summary,
+    });
+    let fallback = ai::narrate::Narration { summary: summary.clone(), highlights: vec![] };
+    let written = ai_text(&state, &ctx, fund_id, "report_ai", ai::narrate::REPORT_ROUTE, |llm| async move {
+        ai::narrate::report(llm.as_ref(), &narr_facts, fallback).await
+    })
+    .await?;
+    let (narration, ai_written) = written.unwrap_or((ai::narrate::Narration { summary, highlights: vec![] }, false));
     Ok(Json(json!({
         "title": f.title,
-        "summary": summary,
+        "summary": narration.summary,
+        "highlights": narration.highlights,
+        "ai_written": ai_written,
         "income": income.iter().map(|(s, a)| json!({ "source": s, "amount": a })).collect::<Vec<_>>(),
         "income_total": income_total,
         "expenses": f.expenses.iter().map(|e| json!({
@@ -296,7 +398,27 @@ pub async fn wrapped(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pat
     if f.budget > 0 {
         lines.push(format!("Dự toán {}, thực chi {}.", fmt_vnd(f.budget), fmt_vnd(total)));
     }
+    let cap_facts = json!({
+        "destination": destination, "people": people, "days": days,
+        "total_spent": total, "total_spent_text": fmt_vnd(total),
+        "per_person_per_day": per_person_day, "per_person_per_day_text": per_person_day.map(fmt_vnd),
+        "biggest": biggest.map(|b| json!({ "merchant": b.1, "amount": b.3, "amount_text": fmt_vnd(b.3) })),
+        "top_category": top.map(|c| json!({ "category": category_label(&c.0), "amount": c.2, "amount_text": fmt_vnd(c.2) })),
+        "saving_days": saving_days,
+        "budget": f.budget, "budget_text": fmt_vnd(f.budget),
+        "template_lines": lines,
+    });
+    let fallback = lines.clone();
+    let written = ai_text(&state, &ctx, fund_id, "wrapped_ai", ai::narrate::WRAPPED_ROUTE, |llm| async move {
+        ai::narrate::wrapped(llm.as_ref(), &cap_facts, fallback).await
+    })
+    .await?;
+    let (lines, ai_written) = match written {
+        Some((c, w)) => (c.lines, w),
+        None => (lines, false),
+    };
     Ok(Json(json!({
+        "ai_written": ai_written,
         "title": f.title, "destination": destination, "people": people, "total_spent": total,
         "per_person_per_day": per_person_day, "days": days,
         "biggest": biggest.map(|b| json!({ "merchant": b.1, "amount": b.3 })),

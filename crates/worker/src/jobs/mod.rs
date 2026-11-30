@@ -43,6 +43,7 @@ pub async fn run(conn: &mut PgConnection, job: &Job, deps: &Deps) -> anyhow::Res
         "remind" => remind::run(conn, job).await,
         "cash_reminder" => cash::run(conn, job).await,
         "period_open" => period::run(conn, job).await,
+        "progress_check" => period::progress(conn, job).await,
         "purchase_ready" => purchase::run(conn, job).await,
         "lock_check" => lock::run(conn, job).await,
         "receipt_result" => bill::result(conn, job, deps).await,

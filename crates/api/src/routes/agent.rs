@@ -153,6 +153,7 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                     depart_in_months: r.depart_in_months.unwrap_or_default(),
                     split_mode,
                     member_ids: vec![],
+                    carry_from: None,
                 };
                 kickoff(&state, &ctx, form).await?
             }

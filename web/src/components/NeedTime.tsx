@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 
+// Ví Trả Sau giả lập: khớp BNPL_FEE / BNPL_DAYS ở crates/api/src/routes/obligations.rs (không phải biểu phí MoMo).
+const BNPL_FEE = 0;
+const BNPL_DAYS = 30;
+
 import { funds, Sandbox } from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
 
@@ -43,6 +47,19 @@ export function NeedTime({ sandbox, as, obligationId }: { sandbox: Sandbox; as: 
           onClick={() => a.run(() => funds.needTime(sandbox, as, obligationId, "defer"), "Đã lùi hạn 14 ngày")}
         >
           Lùi hạn 14 ngày
+        </button>
+      </div>
+      <div className="rounded-lg border border-neutral-200 p-2 text-xs text-neutral-600">
+        <p>
+          Ví Trả Sau (giả lập): góp đủ phần còn thiếu ngay, bạn trả lại trong {BNPL_DAYS} ngày, phí {BNPL_FEE.toLocaleString("vi-VN")}đ. Chỉ
+          bạn biết; nhóm và chủ quỹ chỉ thấy bạn đã góp đủ.
+        </p>
+        <button
+          className="btn-ghost mt-1"
+          disabled={a.busy}
+          onClick={() => a.run(() => funds.needTime(sandbox, as, obligationId, "bnpl"), "Ví Trả Sau đã góp thay bạn")}
+        >
+          Dùng Ví Trả Sau
         </button>
       </div>
       <ActionNote message={a.message} />

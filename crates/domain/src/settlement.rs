@@ -41,6 +41,7 @@ pub fn balances(contribs: &[(UserId, i64)], advances: &[(UserId, i64)], shares: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use proptest::prelude::*;
     use uuid::Uuid;
 

@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::{
     rate_limit::{RateLimiter, LLM_LIMIT},
     receipts::Receipts,
+    turnstile::Turnstile,
 };
 
 #[derive(Clone)]
@@ -15,6 +16,7 @@ pub struct AppState {
     pub llm: Arc<dyn LlmClient>,
     pub limiter: Arc<RateLimiter>,
     pub receipts: Arc<Receipts>,
+    pub turnstile: Arc<Turnstile>,
 }
 
 impl AppState {

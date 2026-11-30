@@ -112,18 +112,19 @@ export function FundView({ fund, sandbox, as }: { fund: Fund; sandbox: Sandbox; 
           ))}
           {fund.unclear && fund.unclear.length > 0 && (
             <>
-              <p className="mt-3 text-xs text-neutral-600">Khoản chưa rõ của ai</p>
+              <p className="mt-3 text-xs text-neutral-600">Khoản chưa rõ của ai, hoặc agent đã khớp (gán lại nếu sai)</p>
               {fund.unclear.map((p) => (
                 <div key={p.payment_id} className="mt-1">
                   <p>
                     {vnd(p.amount)} · {p.payer_name || "không tên"} · “{p.memo}”
                   </p>
+                  {p.ai_matched_to && <p className="text-xs text-sky-700">Agent khớp cho {p.ai_matched_to}</p>}
                   <select
                     className="input text-sm"
                     defaultValue=""
                     onChange={(e) => e.target.value && act(() => funds.assign(sandbox, as, p.payment_id, e.target.value), "Đã gán")}
                   >
-                    <option value="">Gán cho…</option>
+                    <option value="">{p.ai_matched_to ? "Gán lại cho…" : "Gán cho…"}</option>
                     {fund.unpaid!.map((u) => (
                       <option key={u.obligation_id} value={u.obligation_id}>
                         {u.name}

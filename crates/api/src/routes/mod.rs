@@ -65,6 +65,7 @@ pub fn router(state: AppState) -> Router {
         .route("/funds/{id}/settlement", get(settlement::get))
         .route("/funds/{id}/settlement/confirm", post(settlement::confirm))
         .route("/funds/{id}/settlement/resend", post(settlement::resend))
+        .route("/funds/{id}/settlement/carry", post(settlement::carry))
         .route("/funds/{id}/settle", post(settlement::settle))
         .route("/funds/{id}/report", get(settlement::report))
         .route("/funds/{id}/wrapped", get(settlement::wrapped))

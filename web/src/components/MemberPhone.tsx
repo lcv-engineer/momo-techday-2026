@@ -45,6 +45,8 @@ export function MemberPhone({
   const [text, setText] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [proposal, setProposal] = useState<string | null>(null);
+  // "Chuyến sau đi đâu?": quỹ cũ mang tiền giữ lại sang chuyến mới lên kèo bằng form.
+  const [carryFrom, setCarryFrom] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [openBill, setOpenBill] = useState<string | null>(null);
   const [askBills, setAskBills] = useState<{ expense_id: string; merchant: string }[]>([]);
@@ -111,11 +113,13 @@ export function MemberPhone({
       budget_per_person: Number(d.get("budget")),
       depart_in_months: Number(d.get("months")),
       split_mode: d.get("split") === "items" ? "items" : "equal",
+      ...(carryFrom ? { carry_from: carryFrom } : {}),
     };
     setBusy(true);
     try {
       const r = (await funds.kickoff(sandbox, user.id, form)) as { fund_id: string };
       setShowForm(false);
+      setCarryFrom(null);
       say(false, "Đã lên kế hoạch. Cả nhóm vote ở tab Kế hoạch nhé.");
       onFundCreated(r.fund_id);
       setTab("plan");
@@ -195,7 +199,7 @@ export function MemberPhone({
             )}
             {showForm && (
               <form onSubmit={submitKickoff} className="space-y-2 rounded-xl border border-neutral-200 p-2">
-                <p className="text-xs font-medium">Lên kèo chuyến đi</p>
+                <p className="text-xs font-medium">{carryFrom ? "Chuyến sau (mang theo tiền giữ lại)" : "Lên kèo chuyến đi"}</p>
                 <input name="destination" className="input" placeholder="Điểm đến" defaultValue="Đà Lạt" required />
                 <div className="flex gap-2">
                   <input name="days" type="number" min={1} max={14} className="input" defaultValue={3} aria-label="Số ngày" />
@@ -232,7 +236,17 @@ export function MemberPhone({
       {tab === "fund" && (fund ? <FundView fund={fund} sandbox={sandbox} as={user.id} /> : <p className="text-sm text-neutral-500">Chưa có quỹ.</p>)}
       {tab === "plan" && plan && <PlanView plan={plan} fund={fund} sandbox={sandbox} as={user.id} />}
       {tab === "travel" && fundId && <TravelView sandbox={sandbox} as={user.id} fundId={fundId} />}
-      {tab === "settle" && fundId && fund && <SettleView sandbox={sandbox} as={user.id} fundId={fundId} closed={fund.status === "closed"} />}
+      {tab === "settle" && fundId && fund && <SettleView
+          sandbox={sandbox}
+          as={user.id}
+          fundId={fundId}
+          closed={fund.status === "closed"}
+          onNextTrip={(from) => {
+            setCarryFrom(from);
+            setShowForm(true);
+            setTab("chat");
+          }}
+        />}
       {tab === "bill" && fundId && (
         <BillView sandbox={sandbox} as={user.id} fundId={fundId} openId={openBill} onOpen={setOpenBill} />
       )}

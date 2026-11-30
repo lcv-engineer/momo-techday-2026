@@ -4,12 +4,14 @@
 //! Khi schema ổn định, chuyển dần sang `sqlx::query!` + `cargo sqlx prepare` (`.sqlx/`).
 
 mod bills;
+mod carry;
 mod jobs;
 mod leave;
 mod ledger;
 mod llm;
 mod messages;
 mod periods;
+mod progress;
 mod proposals;
 mod purchases;
 mod schedule;
@@ -26,12 +28,14 @@ pub use bills::{
     pay_expense, question_text, recheck_threshold, set_bill_lines, settle_contest, split_expense, user_names,
     CLAIM_HOURS, CONTEST_HOURS,
 };
+pub use carry::{carry_into, set_carry_choice};
 pub use jobs::schedule_job;
 pub use leave::{apply_leave, apply_rebalance, Leave};
 pub use ledger::{balance, execute_transfer, NewTransfer};
 pub use llm::{log_llm_call, LlmCall};
 pub use messages::{post_message, NewMessage};
 pub use periods::{new_pay_code, open_trip_period, PAID_SQL};
+pub use progress::progress_check;
 pub use proposals::owner_proposal;
 pub use purchases::{purchase_plan_item, queue_purchase_check, same_payee_24h, PURCHASE_ORDER_SQL};
 pub use schedule::{collect_dates, fmt_vnd, one_off_remind_times, period_remind_times, vn_time, COLLECT_DAY};

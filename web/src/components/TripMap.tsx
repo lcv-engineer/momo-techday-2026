@@ -6,11 +6,13 @@ export function TripMap({
   destination,
   collected,
   total,
+  waiting = false,
 }: {
   origin: string;
   destination: string;
   collected: number;
   total: number;
+  waiting?: boolean;
 }) {
   const pct = total > 0 ? Math.min(1, Math.max(0, collected / total)) : 0;
   const x0 = 24;
@@ -31,7 +33,9 @@ export function TripMap({
       </svg>
       <figcaption className="flex justify-between text-xs text-neutral-600">
         <span>{origin || "Nơi đi"}</span>
-        <span className="font-medium text-emerald-700">{Math.round(pct * 100)}%</span>
+        <span className="font-medium text-emerald-700">
+          {Math.round(pct * 100)}%{waiting && " · xe đang chờ ở trạm dừng"}
+        </span>
         <span>{destination}</span>
       </figcaption>
     </figure>
