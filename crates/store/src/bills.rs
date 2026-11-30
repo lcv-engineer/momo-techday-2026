@@ -335,19 +335,20 @@ pub async fn close_claims(conn: &mut PgConnection, expense_id: Uuid, now: DateTi
     Ok(())
 }
 
-type PayRow = (Uuid, Uuid, Uuid, String, String, i64, String);
+type PayRow = (Uuid, Uuid, Uuid, String, String, i64, String, bool, String);
 
 /// Chi bill bằng tiền quỹ (sau khi chủ quỹ xác nhận hoặc nhóm biểu quyết thông qua). Trả `fund_id`.
 /// Quỹ không đủ tiền → `StoreError::Ledger`; bill đã chi, đã hủy hoặc không phải quỹ trả → `StoreError::State`.
 pub async fn pay_expense(conn: &mut PgConnection, expense_id: Uuid, now: DateTime<Utc>) -> Result<Uuid, StoreError> {
     let row: Option<PayRow> = sqlx::query_as(
-        "SELECT f.id, f.session_id, f.account_id, e.payer, e.status, e.amount, e.merchant
-           FROM expenses e JOIN funds f ON f.id = e.fund_id WHERE e.id = $1 FOR UPDATE OF e",
+        "SELECT f.id, f.session_id, f.account_id, e.payer, e.status, e.amount, e.merchant, e.swipe, u.display_name
+           FROM expenses e JOIN funds f ON f.id = e.fund_id JOIN users u ON u.id = e.created_by
+          WHERE e.id = $1 FOR UPDATE OF e",
     )
     .bind(expense_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (fund_id, session_id, fund_account, payer, status, amount, merchant) =
+    let (fund_id, session_id, fund_account, payer, status, amount, merchant, swipe, by_name) =
         row.ok_or(StoreError::State("không tìm thấy khoản chi"))?;
     if payer != "fund" || !matches!(status.as_str(), "draft" | "voting" | "approved") {
         return Err(StoreError::State("khoản chi đã chi, đã hủy hoặc không phải quỹ trả"));
@@ -378,7 +379,11 @@ pub async fn pay_expense(conn: &mut PgConnection, expense_id: Uuid, now: DateTim
         .bind(tx_id)
         .execute(&mut *conn)
         .await?;
-    let text = format!("Đã chi {} từ quỹ cho {memo}.", fmt_vnd(amount));
+    let text = if swipe {
+        format!("{by_name} quẹt {} từ quỹ tại {merchant}.", fmt_vnd(amount))
+    } else {
+        format!("Đã chi {} từ quỹ cho {memo}.", fmt_vnd(amount))
+    };
     let card = json!({ "type": "bill", "expense_id": expense_id });
     post_message(
         conn,

@@ -247,7 +247,42 @@ object_code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization
 object_code "$D" >/dev/null; object_code "$A" >/dev/null   # An có thể chưa có quyền bầu: 409, bỏ qua
 [ "$(as "$C" "$API/expenses/$EX" | jq -r .status)" = "contested" ] || { echo "FAIL: quá nửa phản đối thì khoản ứng thành contested"; exit 1; }
 
-echo "22) Kết thúc chuyến → bảng số dư tự gửi; Σ số dư = tiền quỹ; báo sai → gửi lại bảng; đủ OK → người thiếu góp trước → hoàn tiền, quỹ về 0"
+echo "22) Đang đi: ngân sách sống 300k/người (ăn uống 4,5tr ÷ 3 ngày ÷ 5 người); quẹt chung từ quỹ trong hạn mức trả ngay, vượt thì người khác duyệt, quá 15 phút tự hủy"
+for _ in $(seq 1 20); do as "$B" "$API/funds/$TRIP/feed" | jq -e '[.items[] | select(.card.type == "allowance")] | length > 0' >/dev/null && break; sleep 1; done
+as "$B" "$API/funds/$TRIP/feed" | jq -e '[.items[] | select(.card.type == "allowance" and .card.per_person == 300000)] | length > 0' >/dev/null \
+  || { echo "FAIL: worker phải báo ngân sách sống 300.000 khi bắt đầu đi"; exit 1; }
+swipe_set() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $1" -H 'Content-Type: application/json' "$API/funds/$TRIP/members/$B/swipe" -d "$2"; }
+[ "$(swipe_set "$C" '{"enabled":true}')" = "404" ] || { echo "FAIL: chỉ chủ quỹ bật quẹt chung"; exit 1; }
+[ "$(swipe_set "$A" '{"enabled":true}')" = "200" ] || { echo "FAIL: chủ quỹ phải bật được quẹt chung cho Bình"; exit 1; }
+w=$(as "$B" "$API/funds/$TRIP/swipe"); CODE=$(jq -r .me.code <<<"$w")
+[ "$(jq .me.limit_today <<<"$w")" = "300000" ] && [ "${#CODE}" = "20" ] || { echo "FAIL: hạn mức mặc định = ngân sách sống, có mã quẹt: $w"; exit 1; }
+shop=$(curl -sf "$API/shop/$CODE"); SHOP=$(jq -r '.merchants[0].id' <<<"$shop")
+[ "$(jq '.merchants | length' <<<"$shop")" = "3" ] && [ "$(jq -r .member <<<"$shop")" = "Bình" ] || { echo "FAIL: trang quán phải có 3 quán giả lập: $shop"; exit 1; }
+swipe() { curl -sf -X POST -H 'Content-Type: application/json' "$API/shop/$CODE" -d "{\"merchant_id\":\"$SHOP\",\"amount\":$1,\"mine\":$2,\"idempotency_key\":\"$3\"}"; }
+BAL1=$(as "$A" "$API/funds/$TRIP" | jq .balance)
+r=$(swipe 200000 false "sw-1-$RANDOM$RANDOM"); [ "$(jq -r .result.status <<<"$r")" = "paid" ] || { echo "FAIL: 200k trong hạn mức phải trả ngay: $r"; exit 1; }
+as "$C" "$API/funds/$TRIP/feed" | jq -e '[.items[] | select(.text | startswith("Bình quẹt 200.000"))] | length > 0' >/dev/null || { echo "FAIL: giao dịch quẹt phải hiện ngay trong nhóm"; exit 1; }
+K2="sw-2-$RANDOM$RANDOM"; r=$(swipe 150000 false "$K2"); SW=$(jq -r .result.expense_id <<<"$r")
+[ "$(jq -r .result.status <<<"$r")" = "awaiting_approval" ] || { echo "FAIL: 200k + 150k vượt 300k phải chờ duyệt: $r"; exit 1; }
+[ "$(swipe 150000 false "$K2" | jq -r .result.status)" = "existing" ] || { echo "FAIL: gửi lại cùng key không tạo khoản mới"; exit 1; }
+approve_code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $1" "$API/expenses/$SW/swipe-approve"; }
+[ "$(approve_code "$B")" = "409" ] || { echo "FAIL: người quẹt không tự duyệt"; exit 1; }
+[ "$(approve_code "$C")" = "200" ] || { echo "FAIL: Chi duyệt được khoản vượt hạn mức"; exit 1; }
+r=$(swipe 120000 false "sw-3-$RANDOM$RANDOM"); SW=$(jq -r .result.expense_id <<<"$r")
+as "$A" -X POST "$API/sandbox/clock" -d '{"hours":1}' >/dev/null
+for _ in $(seq 1 20); do [ "$(as "$B" "$API/expenses/$SW" | jq -r .status)" = "cancelled" ] && break; sleep 1; done
+[ "$(as "$B" "$API/expenses/$SW" | jq -r .status)" = "cancelled" ] || { echo "FAIL: quá 15 phút chưa ai duyệt phải tự hủy"; exit 1; }
+[ "$(approve_code "$C")" = "409" ] || { echo "FAIL: khoản đã hủy không duyệt được"; exit 1; }
+[ "$(as "$A" "$API/funds/$TRIP" | jq .balance)" = $((BAL1 - 350000)) ] || { echo "FAIL: quỹ chỉ bị trừ 200k + 150k"; exit 1; }
+[ "$(swipe_set "$A" '{"enabled":true,"daily_limit":1000000}')" = "200" ] || { echo "FAIL: chủ quỹ đặt hạn mức riêng"; exit 1; }
+r=$(swipe 50000 true "sw-4-$RANDOM$RANDOM"); [ "$(jq -r .result.status <<<"$r")" = "paid" ] || { echo "FAIL: hạn mức 1tr thì 50k trả ngay: $r"; exit 1; }
+[ "$(as "$B" "$API/expenses/$(jq -r .result.expense_id <<<"$r")" | jq '[.present[].name] == ["Bình"]')" = "true" ] || { echo "FAIL: khoản của riêng chỉ Bình chịu"; exit 1; }
+# Ăn uống còn 4.500.000 − 400.000 = 4.100.000; ngày đầu → ÷ 3 ÷ 5 = 270.000 (tua 1 giờ qua nửa đêm thì còn 2 ngày).
+al=$(as "$C" "$API/funds/$TRIP/swipe" | jq .allowance)
+[ "$(jq .per_person <<<"$al")" = $(( 4100000 / $(jq .days_left <<<"$al") / 5 / 10000 * 10000 )) ] || { echo "FAIL: ngân sách sống phải trừ phần đã quẹt: $al"; exit 1; }
+[ "$(swipe_set "$A" '{"enabled":false}')" = "200" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' "$API/shop/$CODE")" = "404" ] || { echo "FAIL: tắt quẹt thì mã cũ hết dùng"; exit 1; }
+
+echo "23) Kết thúc chuyến → bảng số dư tự gửi; Σ số dư = tiền quỹ; báo sai → gửi lại bảng; đủ OK → người thiếu góp trước → hoàn tiền, quỹ về 0"
 as "$A" -X POST "$API/trips/$TRIP/phase" -d '{"to":"settling"}' >/dev/null
 s=$(as "$A" "$API/funds/$TRIP/settlement")
 # 5.000.000 chuyển khoản không mã ở bước 14 chưa gán cho ai → chưa tất toán được; chủ quỹ gán cho An.

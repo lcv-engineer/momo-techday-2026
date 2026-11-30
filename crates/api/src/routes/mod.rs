@@ -9,6 +9,7 @@ pub mod proposals;
 pub mod purchases;
 pub mod sandbox;
 pub mod settlement;
+pub mod swipe;
 pub mod transfers;
 pub mod trips;
 pub mod votes;
@@ -66,6 +67,10 @@ pub fn router(state: AppState) -> Router {
         .route("/funds/{id}/report", get(settlement::report))
         .route("/funds/{id}/wrapped", get(settlement::wrapped))
         .route("/pay/{code}", get(pay::show).post(pay::submit))
+        .route("/shop/{code}", get(swipe::show).post(swipe::submit))
+        .route("/funds/{id}/swipe", get(swipe::get))
+        .route("/funds/{id}/members/{user_id}/swipe", post(swipe::set))
+        .route("/expenses/{id}/swipe-approve", post(swipe::approve))
         .with_state(state)
 }
 

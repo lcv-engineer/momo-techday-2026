@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { NeedTime } from "@/components/NeedTime";
-import { Card, dateVn, funds, Sandbox, vnd } from "@/lib/api";
+import { Card, dateVn, funds, Sandbox, swipe, vnd } from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
 
 const subjectLabel: Record<string, string> = {
@@ -114,6 +114,15 @@ export function FeedCard({
           Xem tất toán
         </button>
       ) : null;
+    case "swipe_approve":
+      return card.by === as ? null : (
+        <div className="mt-2">
+          <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => swipe.approve(sandbox, as, card.expense_id), "Đã duyệt, quỹ đã trả")}>
+            Duyệt khoản quẹt
+          </button>
+          {note}
+        </div>
+      );
     default:
       return null;
   }

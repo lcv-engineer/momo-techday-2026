@@ -533,6 +533,17 @@ pub async fn set_phase(
         at_sim: ctx.session.now(),
     };
     store::post_message(&mut tx, m).await?;
+    // Bắt đầu đi: báo ngân sách sống ngay, sau đó 07:00 mỗi sáng (worker `allowance`).
+    if next == "traveling" {
+        let now = ctx.session.now();
+        store::sqlx::query("UPDATE trips SET traveling_at_sim = $2 WHERE fund_id = $1")
+            .bind(fund_id)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        store::schedule_job(&mut tx, ctx.session.id, Some(fund_id), "allowance", now, json!({ "fund_id": fund_id }))
+            .await?;
+    }
     // Sang pha tất toán là gửi bảng số dư luôn (quyết định 30/11).
     if next == "settling" {
         store::send_settlement(&mut tx, fund_id, ctx.session.now()).await?;

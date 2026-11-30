@@ -9,6 +9,48 @@ const POLL_MS = 1500;
 
 const sourceLabel: Record<string, string> = { wallet: "Ví", bank_qr: "QR ngân hàng", cash: "Tiền mặt", bnpl_sim: "Ví Trả Sau" };
 
+/** Vẽ thẻ Wrapped ra PNG bằng canvas phía trình duyệt (TS §8), rồi tải về. */
+function downloadWrapped(w: Wrapped) {
+  const width = 1080;
+  const pad = 80;
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  // Ngắt dòng theo bề rộng trước để biết chiều cao ảnh.
+  ctx.font = "40px system-ui, sans-serif";
+  const lines = w.lines.flatMap((text) => {
+    const out: string[] = [];
+    let cur = "";
+    for (const word of text.split(" ")) {
+      const next = cur ? `${cur} ${word}` : word;
+      if (ctx.measureText(next).width > width - 2 * pad && cur) {
+        out.push(cur);
+        cur = word;
+      } else cur = next;
+    }
+    return [...out, cur, ""];
+  });
+  const canvas = ctx.canvas;
+  canvas.width = width;
+  canvas.height = pad * 2 + 200 + lines.length * 56;
+  const c = canvas.getContext("2d")!;
+  c.fillStyle = "#171717";
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.fillStyle = "#a3a3a3";
+  c.font = "600 32px system-ui, sans-serif";
+  c.fillText("TRIP WRAPPED", pad, pad + 32);
+  c.fillStyle = "#ffffff";
+  c.font = "700 72px system-ui, sans-serif";
+  c.fillText(w.destination ?? w.title, pad, pad + 130);
+  c.font = "40px system-ui, sans-serif";
+  lines.forEach((l, i) => c.fillText(l, pad, pad + 230 + i * 56));
+  c.fillStyle = "#737373";
+  c.font = "28px system-ui, sans-serif";
+  c.fillText("Ví mô phỏng, dữ liệu tổng hợp", pad, canvas.height - pad / 2);
+  const a = document.createElement("a");
+  a.download = "trip-wrapped.png";
+  a.href = canvas.toDataURL("image/png");
+  a.click();
+}
+
 /** Tab Tất toán (BL §6.7, §7.7, §7.8): bảng của mình, OK / Sai chỗ này; chủ quỹ gửi lại bảng, tất toán; báo cáo và Wrapped. */
 export function SettleView({ sandbox, as, fundId, closed }: { sandbox: Sandbox; as: string; fundId: string; closed: boolean }) {
   const [s, setS] = useState<Settlement | null>(null);
@@ -146,6 +188,9 @@ export function SettleView({ sandbox, as, fundId, closed }: { sandbox: Sandbox; 
               <li key={l}>{l}</li>
             ))}
           </ul>
+          <button className="mt-3 rounded-lg bg-white px-3 py-1 text-xs font-medium text-neutral-900" onClick={() => downloadWrapped(wrapped)}>
+            Tải ảnh PNG
+          </button>
         </div>
       )}
 

@@ -8,9 +8,10 @@ import { FundView } from "@/components/FundView";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
 import { SettleView } from "@/components/SettleView";
+import { TravelView } from "@/components/TravelView";
 import { AgentReply, FeedItem, Fund, funds, KickoffForm, Sandbox, SeededUser, TripPlan, vnd } from "@/lib/api";
 
-type Tab = "chat" | "fund" | "plan" | "bill" | "settle";
+type Tab = "chat" | "fund" | "plan" | "travel" | "bill" | "settle";
 type Bubble = { id: string; mine: boolean; text: string };
 
 /** Hỏi tin mới mỗi 1,5 giây (TS §8). */
@@ -126,6 +127,7 @@ export function MemberPhone({
     ["chat", "Chat"],
     ["fund", "Quỹ"],
     ...(plan ? ([["plan", "Kế hoạch"]] as [Tab, string][]) : []),
+    ...(plan?.phase === "traveling" ? ([["travel", "Đang đi"]] as [Tab, string][]) : []),
     ...(fund ? ([["bill", "Bill"]] as [Tab, string][]) : []),
     ...(fund && ["confirming", "closed"].includes(fund.status) ? ([["settle", "Tất toán"]] as [Tab, string][]) : []),
   ];
@@ -214,6 +216,7 @@ export function MemberPhone({
       )}
       {tab === "fund" && (fund ? <FundView fund={fund} sandbox={sandbox} as={user.id} /> : <p className="text-sm text-neutral-500">Chưa có quỹ.</p>)}
       {tab === "plan" && plan && <PlanView plan={plan} fund={fund} sandbox={sandbox} as={user.id} />}
+      {tab === "travel" && fundId && <TravelView sandbox={sandbox} as={user.id} fundId={fundId} />}
       {tab === "settle" && fundId && fund && <SettleView sandbox={sandbox} as={user.id} fundId={fundId} closed={fund.status === "closed"} />}
       {tab === "bill" && fundId && (
         <BillView sandbox={sandbox} as={user.id} fundId={fundId} openId={openBill} onOpen={setOpenBill} />

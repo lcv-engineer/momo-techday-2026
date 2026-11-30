@@ -83,7 +83,9 @@ export type Card =
   | { type: "fund_open"; fund_id: string }
   | { type: "bill"; expense_id: string }
   | { type: "bill_duplicate"; expense_id: string; duplicate_of: string }
-  | { type: "settlement"; fund_id: string };
+  | { type: "settlement"; fund_id: string }
+  | { type: "swipe_approve"; expense_id: string; by: string; until: string }
+  | { type: "allowance"; per_person: number; days_left: number };
 
 export type FeedItem = {
   id: string;
@@ -394,6 +396,48 @@ export const settlement = {
     call<Settled>(`/funds/${fundId}/settle`, { method: "POST", sandbox: sb, as, body: "{}" }),
   report: (sb: Sandbox, as: string, fundId: string) => call<Report>(`/funds/${fundId}/report`, { sandbox: sb, as }),
   wrapped: (sb: Sandbox, as: string, fundId: string) => call<Wrapped>(`/funds/${fundId}/wrapped`, { sandbox: sb, as }),
+};
+
+export type Allowance = { per_person: number; days_left: number; remaining: number };
+export type SwipeInfo = {
+  transparent: boolean;
+  phase: string | null;
+  allowance: Allowance | null;
+  me: { enabled: boolean; code: string | null; daily_limit: number | null; limit_today: number | null; used_today: number };
+  members?: { user_id: string; name: string; enabled: boolean; daily_limit: number | null }[];
+};
+
+export const swipe = {
+  get: (sb: Sandbox, as: string, fundId: string) => call<SwipeInfo>(`/funds/${fundId}/swipe`, { sandbox: sb, as }),
+  set: (sb: Sandbox, as: string, fundId: string, userId: string, enabled: boolean, dailyLimit: number | null) =>
+    post(`/funds/${fundId}/members/${userId}/swipe`, sb, as, { enabled, daily_limit: dailyLimit }),
+  approve: (sb: Sandbox, as: string, expenseId: string) => post(`/expenses/${expenseId}/swipe-approve`, sb, as),
+};
+
+export type SwipeResult =
+  | { status: "paid"; expense_id: string }
+  | { status: "awaiting_approval"; expense_id: string; until: string }
+  | { status: "voting"; expense_id: string; vote_id: string }
+  | { status: "existing"; expense_id: string; expense_status: string };
+export type ShopView = {
+  fund_title: string;
+  member: string;
+  active: boolean;
+  merchants: { id: string; name: string; category: string }[];
+  limit_today: number;
+  used_today: number;
+  left_today: number;
+  recent: { expense_id: string; merchant: string; amount: number; status: string }[];
+  result?: SwipeResult;
+};
+
+export const shop = {
+  show: (code: string) => call<ShopView>(`/shop/${encodeURIComponent(code)}`),
+  submit: (code: string, merchantId: string, amount: number, mine: boolean, key: string) =>
+    call<ShopView>(`/shop/${encodeURIComponent(code)}`, {
+      method: "POST",
+      body: JSON.stringify({ merchant_id: merchantId, amount, mine, idempotency_key: key }),
+    }),
 };
 
 export const pay = {

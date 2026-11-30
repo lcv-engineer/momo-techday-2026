@@ -13,6 +13,7 @@ mod proposals;
 mod purchases;
 mod schedule;
 mod settlement;
+mod swipe;
 mod votes;
 
 use chrono::{DateTime, Duration, Utc};
@@ -37,6 +38,10 @@ pub use settlement::{
     Row as SettlementRow, Settled, Table as SettlementTable, CONFIRM_HOURS,
 };
 pub use sqlx;
+pub use swipe::{
+    allowance, announce_allowance, approve_swipe, daily_limit, expire_swipe, find_swiper, next_morning, set_swipe,
+    swipe, swiped_today, Allowance, SwipeReq, Swiped, Swiper, APPROVE_MINUTES,
+};
 pub use votes::{eligible_voters, open_vote, settle_vote, spend_vote_hours};
 
 #[derive(Debug, thiserror::Error)]
