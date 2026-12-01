@@ -1,11 +1,14 @@
 //! `POST /agent/message` (TS §5): lưu câu → Router → Guard → code dựng proposal hoặc kế hoạch.
 //!
 //! Lưu câu người dùng thất bại thì trả lỗi thật và không gọi LLM. LLM lỗi thì trả form thủ công.
-//! shortcut: chưa nhớ "ý định đang chờ" giữa các lượt (ai-agents §15.1 mục 3); thiếu thông tin thì hỏi lại
-//! trong câu trả lời, người dùng gõ lại cả câu. Thêm bảng ý định chờ khi làm hội thoại nhiều lượt.
+//!
+//! Ý định đang chờ (ai-agents §15.1 mục 3, §15.2 mục 3; quyết định 01/12): thiếu thông tin thì agent hỏi lại và
+//! nhớ phần đã có; lượt sau Router thấy phần đó, code gộp các trường qua các lượt. Mỗi (người, quỹ) tối đa một,
+//! hết hạn 30 phút giờ sandbox, "thôi" / "hủy" để bỏ. Hỏi tối đa 2 lần (BL §6.2), vẫn thiếu thì hiện form điền sẵn.
 
 use ai::router::{BudgetScope, Intent, Occasion as RouterOccasion, Route, SplitMode};
 use axum::{extract::State, Json};
+use chrono::{DateTime, Duration, Utc};
 use domain::{guard, Amount};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -45,13 +48,120 @@ fn label(field: &str) -> &'static str {
 }
 
 fn ask(missing: &[&str]) -> Value {
-    let list: Vec<&str> = missing.iter().map(|m| label(m)).collect();
-    json!({ "type": "ask", "text": format!("Mình cần thêm: {}.", list.join(", ")), "missing": missing })
+    json!({ "type": "ask", "text": format!("Mình cần thêm: {}.", labels(missing)), "missing": missing })
 }
 
 /// Guard: số tiền Router trả về phải có trong câu người dùng (ai-agents §15.1 mục 4). Không có thì bỏ.
 fn guarded(amount: Option<i64>, said: &[i64]) -> Option<i64> {
     amount.filter(|a| said.contains(a))
+}
+
+/// Số lần agent hỏi lại tối đa (BL §6.2); lần sau đó hiện form điền sẵn.
+const MAX_ASKS: i32 = 2;
+/// Ý định đang chờ hết hạn sau 30 phút giờ sandbox (quyết định 01/12).
+const PENDING_MINUTES: i64 = 30;
+
+/// Câu bỏ yêu cầu đang dở.
+fn is_cancel(text: &str) -> bool {
+    let t = text.trim().trim_end_matches(['.', '!']).to_lowercase();
+    matches!(t.as_str(), "thôi" | "hủy" | "huỷ" | "thôi khỏi" | "hủy bỏ" | "huỷ bỏ")
+}
+
+/// Gộp lượt này vào ý định đang chờ: trường lượt này không nói thì lấy từ lượt trước.
+fn merge(mut r: Route, prev: &Route) -> Route {
+    r.title = r.title.or_else(|| prev.title.clone());
+    r.occasion = r.occasion.or(prev.occasion);
+    r.amount_per_member = r.amount_per_member.or(prev.amount_per_member);
+    r.deadline_days = r.deadline_days.or(prev.deadline_days);
+    r.destination = r.destination.or_else(|| prev.destination.clone());
+    r.origin = r.origin.or_else(|| prev.origin.clone());
+    r.people = r.people.or(prev.people);
+    r.days = r.days.or(prev.days);
+    r.budget = r.budget.or(prev.budget);
+    r.budget_scope = r.budget_scope.or(prev.budget_scope);
+    r.depart_in_months = r.depart_in_months.or(prev.depart_in_months);
+    r.split_mode = r.split_mode.or(prev.split_mode);
+    r
+}
+
+struct Pending {
+    route: Route,
+    said: Vec<i64>,
+    asks: i32,
+}
+
+async fn load_pending(
+    conn: &mut store::sqlx::PgConnection,
+    user: Uuid,
+    scope: Uuid,
+    now: DateTime<Utc>,
+) -> ApiResult<Option<Pending>> {
+    store::sqlx::query("DELETE FROM pending_intents WHERE user_id = $1 AND expires_at_sim <= $2")
+        .bind(user)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
+    let row: Option<(Value, Vec<i64>, i32)> =
+        store::sqlx::query_as("SELECT route, said, asks FROM pending_intents WHERE user_id = $1 AND scope = $2")
+            .bind(user)
+            .bind(scope)
+            .fetch_optional(&mut *conn)
+            .await?;
+    // Dòng hỏng (khuôn Route đổi) thì coi như không có.
+    Ok(row.and_then(|(v, said, asks)| serde_json::from_value(v).ok().map(|route| Pending { route, said, asks })))
+}
+
+async fn clear_pending(state: &AppState, user: Uuid, scope: Uuid) -> ApiResult<()> {
+    store::sqlx::query("DELETE FROM pending_intents WHERE user_id = $1 AND scope = $2")
+        .bind(user)
+        .bind(scope)
+        .execute(&state.pool)
+        .await?;
+    Ok(())
+}
+
+/// Còn thiếu thông tin: hỏi lại và nhớ phần đã có; đã hỏi đủ `MAX_ASKS` lần thì bỏ ý định chờ và trả form điền sẵn.
+#[allow(clippy::too_many_arguments)]
+async fn follow_up(
+    state: &AppState,
+    user: Uuid,
+    scope: Uuid,
+    r: &Route,
+    said: &[i64],
+    asks: i32,
+    missing: &[&str],
+    now: DateTime<Utc>,
+) -> ApiResult<Value> {
+    if asks >= MAX_ASKS {
+        clear_pending(state, user, scope).await?;
+        let text = format!("Mình vẫn thiếu: {}. Bạn điền nốt trong form nhé.", labels(missing));
+        return Ok(match r.intent {
+            Intent::KickoffTrip => json!({
+                "type": "form", "text": text, "forms": ["kickoff_trip"],
+                "prefill": { "destination": r.destination, "days": r.days, "depart_in_months": r.depart_in_months,
+                             "budget": guarded(r.budget, said), "budget_scope": r.budget_scope },
+            }),
+            _ => json!({ "type": "form", "text": text, "forms": ["create_fund"] }),
+        });
+    }
+    store::sqlx::query(
+        "INSERT INTO pending_intents (user_id, scope, route, said, asks, expires_at_sim) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (user_id, scope) DO UPDATE
+            SET route = EXCLUDED.route, said = EXCLUDED.said, asks = EXCLUDED.asks, expires_at_sim = EXCLUDED.expires_at_sim",
+    )
+    .bind(user)
+    .bind(scope)
+    .bind(json!(r))
+    .bind(said)
+    .bind(asks + 1)
+    .bind(now + Duration::minutes(PENDING_MINUTES))
+    .execute(&state.pool)
+    .await?;
+    Ok(ask(missing))
+}
+
+fn labels(missing: &[&str]) -> String {
+    missing.iter().map(|m| label(m)).collect::<Vec<_>>().join(", ")
 }
 
 /// `POST /agent/message`
@@ -86,10 +196,18 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     .fetch_all(&mut *conn)
     .await?;
     let names: Vec<String> = group.iter().map(|n| n.1.clone()).collect();
+    let user = ctx.user.0;
+    let scope = req.fund_id.unwrap_or(Uuid::nil());
+    let pending = load_pending(&mut conn, user, scope, now).await?;
     drop(conn);
+    if pending.is_some() && is_cancel(&text) {
+        clear_pending(&state, user, scope).await?;
+        let reply = json!({ "type": "text", "text": "Mình đã bỏ yêu cầu đang dở." });
+        return Ok(Json(json!({ "intent": "other", "fallback": false, "reply": reply })));
+    }
     let today = store::vn_time(now).format("%Y-%m-%d").to_string();
     let llm = state.llm_for(ctx.session.id).await;
-    let out = ai::router::route(llm.as_ref(), &text, &today, &names).await;
+    let out = ai::router::route(llm.as_ref(), &text, &today, &names, pending.as_ref().map(|p| &p.route)).await;
     state.log_llm(ctx.session.id, ai::router::ROUTE, llm.as_ref(), &out).await;
     if out.fallback_used {
         return Ok(Json(json!({
@@ -98,8 +216,20 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                        "forms": ["kickoff_trip", "create_fund"] },
         })));
     }
-    let said = guard::amounts_in(&text);
-    let r: Route = out.value;
+    let mut said = guard::amounts_in(&text);
+    let mut r: Route = out.value;
+    let mut asks = 0;
+    if let Some(p) = pending {
+        // Câu không gắn được vào yêu cầu đang dở (Router trả other) → vẫn hỏi lại phần còn thiếu.
+        if r.intent == Intent::Other {
+            r.intent = p.route.intent;
+        }
+        if r.intent == p.route.intent {
+            r = merge(r, &p.route);
+            said.extend(p.said);
+            asks = p.asks;
+        }
+    }
     let reply = match r.intent {
         Intent::KickoffTrip => {
             let budget = guarded(r.budget, &said);
@@ -122,8 +252,9 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             });
             let people_mismatch = r.people.is_some_and(|p| p as usize != group.len());
             if !missing.is_empty() {
-                ask(&missing)
+                follow_up(&state, user, scope, &r, &said, asks, &missing, now).await?
             } else if people_mismatch || r.budget_scope.is_none() {
+                clear_pending(&state, user, scope).await?;
                 // Hỏi lại bằng nút (đi thẳng tới `POST /trips`, không qua Router): ai đi, budget cho ai.
                 let amount = budget.unwrap_or_default();
                 let mut questions = vec![];
@@ -142,6 +273,7 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                     "ask_people": people_mismatch, "members": members,
                 })
             } else {
+                clear_pending(&state, user, scope).await?;
                 let amount = Amount::new(budget.unwrap_or_default())?;
                 let total = r.budget_scope == Some(BudgetScope::Total);
                 let form = KickoffForm {
@@ -170,8 +302,9 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                 missing.push("deadline_days");
             }
             if !missing.is_empty() {
-                ask(&missing)
+                follow_up(&state, user, scope, &r, &said, asks, &missing, now).await?
             } else {
+                clear_pending(&state, user, scope).await?;
                 let form = CreateFundForm {
                     title: r.title.clone().unwrap_or_default(),
                     occasion: match r.occasion {
@@ -195,4 +328,48 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
         _ => json!({ "type": "text", "text": "Việc này mình chưa làm được trong bản demo." }),
     };
     Ok(Json(json!({ "intent": r.intent, "fallback": false, "reply": reply })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn route(v: Value) -> Route {
+        let mut base = json!({
+            "intent": "kickoff_trip", "title": null, "occasion": null, "amount_per_member": null, "deadline_days": null,
+            "destination": null, "origin": null, "people": null, "days": null, "budget": null, "budget_scope": null,
+            "depart_in_months": null, "split_mode": null, "missing": [],
+        });
+        for (k, val) in v.as_object().unwrap() {
+            base[k] = val.clone();
+        }
+        serde_json::from_value(base).unwrap()
+    }
+
+    #[test]
+    fn merge_keeps_earlier_fields_and_takes_new_ones() {
+        // Lượt 1: "đi Đà Nẵng 3 ngày"; lượt 2: "3 triệu, tháng sau".
+        let prev = route(json!({ "destination": "Đà Nẵng", "days": 3 }));
+        let now = route(json!({ "budget": 3_000_000, "depart_in_months": 1 }));
+        let m = merge(now, &prev);
+        assert_eq!(m.destination.as_deref(), Some("Đà Nẵng"));
+        assert_eq!(m.days, Some(3));
+        assert_eq!(m.budget, Some(3_000_000));
+        assert_eq!(m.depart_in_months, Some(1));
+    }
+
+    #[test]
+    fn merge_prefers_this_turn_when_both_say() {
+        let prev = route(json!({ "destination": "Đà Nẵng", "days": 3 }));
+        let m = merge(route(json!({ "days": 4 })), &prev);
+        assert_eq!(m.days, Some(4));
+    }
+
+    #[test]
+    fn cancel_words() {
+        assert!(is_cancel("thôi"));
+        assert!(is_cancel(" Hủy! "));
+        assert!(!is_cancel("thôi đi Đà Lạt"));
+        assert!(!is_cancel("3 triệu"));
+    }
 }

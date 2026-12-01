@@ -94,6 +94,8 @@ export type FeedItem = {
   card: Card | null;
   status: "sent" | "draft";
   created_at_sim: string;
+  /** Thẻ chủ quỹ cần xử lý (proposal còn chờ, hạng mục chưa mua): true; thẻ khác: null. */
+  open?: boolean | null;
 };
 
 export type Pact = {
@@ -166,7 +168,19 @@ export type TripPlan = {
 };
 
 export type AgentReply =
-  | { type: "form"; text: string; forms: string[] }
+  | {
+      type: "form";
+      text: string;
+      forms: string[];
+      /** Hỏi lại 2 lần vẫn thiếu: phần agent đã biết, điền sẵn vào form lên kèo. */
+      prefill?: {
+        destination: string | null;
+        days: number | null;
+        depart_in_months: number | null;
+        budget: number | null;
+        budget_scope: "per_person" | "total" | null;
+      };
+    }
   | { type: "ask"; text: string; missing: string[] }
   | { type: "text"; text: string }
   | { type: "bill_ask"; text: string; bills: { expense_id: string; merchant: string }[] }

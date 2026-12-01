@@ -310,7 +310,7 @@ Tua đồng hồ xong, worker chạy hết các việc đến hạn ở nhịp k
 | **`/pay/[code]`, `/shop/[id]`** | Trang điện thoại thật mở từ QR |
 | **P1** | Một màn mỗi mục: gia đình (báo cáo làm sẵn), sinh nhật, kho hóa đơn |
 
-Không dùng logo, màu nhận diện hay tên "MoMo" trên giao diện (thể lệ). Trình bày là "ví mô phỏng".
+Không dùng logo hay tên "MoMo" trên giao diện (thể lệ). Trình bày là "ví mô phỏng". Màu: dùng tông hồng của MoMo (quyết định 01/12 của team, vì cuộc thi do MoMo tổ chức; trước đó spec ghi không dùng màu nhận diện, cần đối chiếu lại thể lệ). Màu định nghĩa một chỗ trong `web/src/app/globals.css` (`--color-brand-*`).
 
 ---
 

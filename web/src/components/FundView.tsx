@@ -13,7 +13,7 @@ const statusLabel: Record<string, string> = {
   over: "góp dư",
 };
 
-/** Màn Quỹ (TS §8): tiến độ không nêu tên người chưa đóng; chủ quỹ thấy thêm ai chưa đóng và hộp "chưa rõ". */
+/** Màn Quỹ (TS §8): tiến độ không nêu tên người chưa đóng. Phần chủ quỹ thấy thêm nằm ở `OwnerFundPanel`. */
 export function FundView({ fund, sandbox, as }: { fund: Fund; sandbox: Sandbox; as: string }) {
   const { run: act, message } = useAction();
   const next = fund.mine?.next_installment ?? null;
@@ -88,55 +88,64 @@ export function FundView({ fund, sandbox, as }: { fund: Fund; sandbox: Sandbox; 
         </div>
       )}
 
-      {fund.unpaid && (
-        <div className="rounded-xl bg-amber-50 p-3">
-          <p className="text-xs font-medium text-amber-800">Chỉ chủ quỹ thấy</p>
-          <p className="mt-1 text-xs text-neutral-600">Chưa góp đủ</p>
-          {fund.unpaid.length === 0 && <p>Mọi người đã góp đủ</p>}
-          {fund.unpaid.map((u) => (
-            <div key={u.obligation_id} className="flex items-center justify-between gap-2">
-              <span>
-                {u.name}: còn {vnd(u.remaining)}
-              </span>
-              <button
-                className="text-xs text-rose-700 underline"
-                onClick={() => {
-                  const users = sandbox.users;
-                  const who = users.find((x) => x.name === u.name);
-                  if (who) act(() => funds.recordCash(sandbox, as, fund.id, who.id, u.remaining), `Đã ghi tiền mặt, chờ ${u.name} xác nhận`);
-                }}
-              >
-                Ghi tiền mặt
-              </button>
-            </div>
-          ))}
-          {fund.unclear && fund.unclear.length > 0 && (
-            <>
-              <p className="mt-3 text-xs text-neutral-600">Khoản chưa rõ của ai</p>
-              {fund.unclear.map((p) => (
-                <div key={p.payment_id} className="mt-1">
-                  <p>
-                    {vnd(p.amount)} · {p.payer_name || "không tên"} · “{p.memo}”
-                  </p>
-                  <select
-                    className="input text-sm"
-                    defaultValue=""
-                    onChange={(e) => e.target.value && act(() => funds.assign(sandbox, as, p.payment_id, e.target.value), "Đã gán")}
-                  >
-                    <option value="">Gán cho…</option>
-                    {fund.unpaid!.map((u) => (
-                      <option key={u.obligation_id} value={u.obligation_id}>
-                        {u.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-            </>
-          )}
-        </div>
-      )}
       <ActionNote message={message} />
     </div>
+  );
+}
+
+/** Phần chỉ chủ quỹ thấy (BL §6.3): ai chưa góp đủ, khoản chuyển khoản chưa rõ của ai. Hiện ở tab Quản lý. */
+export function OwnerFundPanel({ fund, sandbox, as }: { fund: Fund; sandbox: Sandbox; as: string }) {
+  const { run: act, message } = useAction();
+  if (!fund.unpaid) return null;
+  return (
+    <>
+      <div className="rounded-xl bg-amber-50 p-3">
+        <p className="text-xs font-medium text-amber-800">Tiến độ góp (chỉ chủ quỹ thấy)</p>
+        <p className="mt-1 text-xs text-neutral-600">Chưa góp đủ</p>
+        {fund.unpaid.length === 0 && <p>Mọi người đã góp đủ</p>}
+        {fund.unpaid.map((u) => (
+          <div key={u.obligation_id} className="flex items-center justify-between gap-2">
+            <span>
+              {u.name}: còn {vnd(u.remaining)}
+            </span>
+            <button
+              className="text-xs text-brand-700 underline"
+              onClick={() => {
+                const users = sandbox.users;
+                const who = users.find((x) => x.name === u.name);
+                if (who) act(() => funds.recordCash(sandbox, as, fund.id, who.id, u.remaining), `Đã ghi tiền mặt, chờ ${u.name} xác nhận`);
+              }}
+            >
+              Ghi tiền mặt
+            </button>
+          </div>
+        ))}
+        {fund.unclear && fund.unclear.length > 0 && (
+          <>
+            <p className="mt-3 text-xs text-neutral-600">Khoản chưa rõ của ai</p>
+            {fund.unclear.map((p) => (
+              <div key={p.payment_id} className="mt-1">
+                <p>
+                  {vnd(p.amount)} · {p.payer_name || "không tên"} · “{p.memo}”
+                </p>
+                <select
+                  className="input text-sm"
+                  defaultValue=""
+                  onChange={(e) => e.target.value && act(() => funds.assign(sandbox, as, p.payment_id, e.target.value), "Đã gán")}
+                >
+                  <option value="">Gán cho…</option>
+                  {fund.unpaid!.map((u) => (
+                    <option key={u.obligation_id} value={u.obligation_id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+      <ActionNote message={message} />
+    </>
   );
 }

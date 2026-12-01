@@ -258,7 +258,8 @@ pub struct FeedQuery {
     since: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-type FeedRow = (Uuid, Option<Uuid>, String, Option<Value>, String, chrono::DateTime<chrono::Utc>);
+/// Cột cuối `open`: thẻ chủ quỹ cần xử lý (proposal còn chờ, hạng mục chưa mua) → true; thẻ khác → NULL.
+type FeedRow = (Uuid, Option<Uuid>, String, Option<Value>, String, chrono::DateTime<chrono::Utc>, Option<bool>);
 
 /// `GET /funds/:id/feed?since=`: tin nhóm + tin riêng của người xem + thẻ, cho polling.
 /// Tin nháp (dịp tang, chờ duyệt) chỉ chủ quỹ thấy; người nhận chỉ thấy khi đã gửi.
@@ -271,10 +272,17 @@ pub async fn feed(
     let mut conn = state.pool.acquire().await?;
     let is_owner = member_role(&mut conn, &ctx, id).await? == "owner";
     let rows: Vec<FeedRow> = store::sqlx::query_as(
-        "SELECT id, to_user, text, card, status, created_at_sim FROM messages
-          WHERE fund_id = $1 AND ($3::timestamptz IS NULL OR created_at_sim > $3)
-            AND ((status = 'sent' AND (to_user IS NULL OR to_user = $2)) OR (status = 'draft' AND $4))
-          ORDER BY created_at_sim, id LIMIT 200",
+        "SELECT m.id, m.to_user, m.text, m.card, m.status, m.created_at_sim,
+                CASE m.card->>'type'
+                  WHEN 'proposal' THEN
+                    (SELECT p.status = 'pending' FROM proposals p WHERE p.id::text = m.card->>'proposal_id')
+                  WHEN 'purchase_ready' THEN
+                    (SELECT i.status = 'planned' FROM plan_items i WHERE i.id::text = m.card->>'plan_item_id')
+                END
+           FROM messages m
+          WHERE m.fund_id = $1 AND ($3::timestamptz IS NULL OR m.created_at_sim > $3)
+            AND ((m.status = 'sent' AND (m.to_user IS NULL OR m.to_user = $2)) OR (m.status = 'draft' AND $4))
+          ORDER BY m.created_at_sim, m.id LIMIT 200",
     )
     .bind(id)
     .bind(ctx.user.0)
@@ -284,9 +292,9 @@ pub async fn feed(
     .await?;
     let items: Vec<Value> = rows
         .into_iter()
-        .map(|(mid, to, text, card, status, at)| {
+        .map(|(mid, to, text, card, status, at, open)| {
             json!({ "id": mid, "private": to.is_some(), "to_user": to, "text": text, "card": card,
-                    "status": status, "created_at_sim": at })
+                    "status": status, "created_at_sim": at, "open": open })
         })
         .collect();
     Ok(Json(json!({ "items": items, "now_sim": ctx.session.now() })))

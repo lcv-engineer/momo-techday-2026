@@ -335,7 +335,7 @@ Thiết kế ở trên đã qua hai vòng phản biện. Mọi mục dưới đ�
 |---|---|---|---|
 | 1 | "Một lần gọi mỗi lượt" là nói quá: lên kèo là Router + Planner | Ghi đúng: **mỗi agent gọi một lần, mỗi luồng tối đa 2 lần**. Ngân sách thời gian theo luồng (ví dụ lên kèo ≤ 12 giây), quá thì dùng câu mẫu | Phải sửa trước demo (câu chữ trên slide) |
 | 2 | Router là điểm hỏng duy nhất | Nút bấm đi thẳng tới code, không qua Router. Router không chắc thì trả `other` và hỏi lại. Bộ thử Router có các cặp câu dễ nhầm, báo nhầm theo từng cặp ý định | Nên làm |
-| 3 | "Ý định đang chờ" chưa có luật hết hạn | Mỗi cặp (người, quỹ) tối đa một ý định chờ, tự hết hạn (số phút team chốt), có câu "thôi / hủy" | Nên làm |
+| 3 | "Ý định đang chờ" chưa có luật hết hạn | Mỗi cặp (người, quỹ) tối đa một ý định chờ, tự hết hạn sau **30 phút** giờ sandbox, có câu "thôi / hủy". Hỏi lại tối đa 2 lần, vẫn thiếu thì hiện form điền sẵn phần đã có (quyết định 01/12) | Nên làm |
 | 4 | Treasurer đưa dữ liệu tài chính của cả nhóm cho model | Chỉ gửi mã góp, tên viết tắt, số tiền. Khoản AI khớp hiện nhãn **"AI khớp"** và **chủ quỹ bấm một lần để chấp nhận** | Phải sửa trước demo |
 | 5 | Global inference profile có thể xử lý dữ liệu ở region khác | Chuẩn bị câu trả lời: dữ liệu gửi đi tối thiểu, không gửi lý do kẹt tiền; bản thật chọn profile theo vùng. Chưa kiểm global profile đi qua những region nào | Chuẩn bị câu trả lời |
 | 6 | Opus cho việc phân loại một câu là quá tay | Đo bộ thử Router với Opus `effort: low` trước; đổi model là quyết định của team, dựa trên số đo | Chuẩn bị câu trả lời |

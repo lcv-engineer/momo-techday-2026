@@ -576,7 +576,7 @@ Ready ─▶ chủ quỹ bấm settle ─▶ (1) hoàn tín dụng (2) hoàn s�
 | Nhà cung cấp dịch vụ | `service_catalog` (seed) | B4 → B2 | **[Spec]** |
 | Tua giờ, reset | `/sandbox/clock` (≤ 2.160h), `/sandbox/reset` | B3, B2 | **[Spec]**; clock hiện giới hạn 1..336 giờ **[Code + TS §1]** |
 
-Trên giao diện mọi giả lập đều ghi "giả lập"; không dùng logo, màu nhận diện hay tên MoMo (TS §8) **[Spec]**.
+Trên giao diện mọi giả lập đều ghi "giả lập"; không dùng logo hay tên MoMo; màu dùng tông hồng MoMo theo quyết định 01/12 (TS §8) **[Spec]**.
 
 ### B11. Web
 

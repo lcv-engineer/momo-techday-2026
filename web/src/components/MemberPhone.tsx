@@ -6,13 +6,14 @@ import { BillView } from "@/components/BillView";
 import { FeedCard } from "@/components/FeedCard";
 import { FundView } from "@/components/FundView";
 import { KickoffConfirm } from "@/components/KickoffConfirm";
+import { OwnerView } from "@/components/OwnerView";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
 import { SettleView } from "@/components/SettleView";
 import { TravelView } from "@/components/TravelView";
 import { AgentReply, FeedItem, Fund, funds, KickoffForm, Sandbox, SeededUser, TripPlan, vnd } from "@/lib/api";
 
-type Tab = "chat" | "fund" | "plan" | "travel" | "bill" | "settle";
+type Tab = "chat" | "fund" | "plan" | "manage" | "travel" | "bill" | "settle";
 type Bubble = { id: string; mine: boolean; text: string };
 
 /** Hỏi tin mới mỗi 1,5 giây (TS §8). */
@@ -44,6 +45,8 @@ export function MemberPhone({
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [text, setText] = useState("");
   const [showForm, setShowForm] = useState(false);
+  // Agent hỏi lại 2 lần vẫn thiếu → form điền sẵn phần đã biết, phần thiếu để trống (không đoán).
+  const [prefill, setPrefill] = useState<Extract<AgentReply, { type: "form" }>["prefill"]>(undefined);
   const [proposal, setProposal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [openBill, setOpenBill] = useState<string | null>(null);
@@ -87,7 +90,10 @@ export function MemberPhone({
     try {
       const res = await funds.agent(sandbox, user.id, t, fundId ?? undefined);
       say(false, replyText(res.reply));
-      if (res.reply.type === "form") setShowForm(true);
+      if (res.reply.type === "form" && res.reply.forms.includes("kickoff_trip")) {
+        setPrefill(res.reply.prefill);
+        setShowForm(true);
+      }
       setAskBills(res.reply.type === "bill_ask" ? res.reply.bills : []);
       setConfirm(res.reply.type === "kickoff_confirm" ? res.reply : null);
       if ("vote_id" in res.reply) {
@@ -126,22 +132,25 @@ export function MemberPhone({
     }
   };
 
+  const isOwner = fund?.my_role === "owner";
+  const waiting = feed.filter((m) => m.open).length;
   const tabs: [Tab, string][] = [
     ["chat", "Chat"],
     ["fund", "Quỹ"],
     ...(plan ? ([["plan", "Kế hoạch"]] as [Tab, string][]) : []),
+    ...(isOwner ? ([["manage", waiting ? `Quản lý (${waiting})` : "Quản lý"]] as [Tab, string][]) : []),
     ...(plan?.phase === "traveling" ? ([["travel", "Đang đi"]] as [Tab, string][]) : []),
     ...(fund ? ([["bill", "Bill"]] as [Tab, string][]) : []),
     ...(fund && ["confirming", "closed"].includes(fund.status) ? ([["settle", "Tất toán"]] as [Tab, string][]) : []),
   ];
 
   return (
-    <Phone title={fund ? fund.title : "Thành viên"} subtitle={user.name}>
+    <Phone title={fund?.title} subtitle={user.name} role={fund?.my_role}>
       <nav className="-mx-4 -mt-4 mb-3 flex border-b border-neutral-200 text-sm">
         {tabs.map(([k, label]) => (
           <button
             key={k}
-            className={`flex-1 py-2 ${tab === k ? "border-b-2 border-neutral-900 font-medium" : "text-neutral-500"}`}
+            className={`flex-1 py-2 ${tab === k ? "border-b-2 border-brand-600 font-medium text-brand-700" : "text-neutral-500"}`}
             onClick={() => setTab(k)}
           >
             {label}
@@ -194,14 +203,53 @@ export function MemberPhone({
               </div>
             )}
             {showForm && (
-              <form onSubmit={submitKickoff} className="space-y-2 rounded-xl border border-neutral-200 p-2">
+              <form
+                key={JSON.stringify(prefill ?? null)}
+                onSubmit={submitKickoff}
+                className="space-y-2 rounded-xl border border-neutral-200 p-2"
+              >
                 <p className="text-xs font-medium">Lên kèo chuyến đi</p>
-                <input name="destination" className="input" placeholder="Điểm đến" defaultValue="Đà Lạt" required />
+                <input
+                  name="destination"
+                  className="input"
+                  placeholder="Điểm đến"
+                  defaultValue={prefill ? (prefill.destination ?? "") : "Đà Lạt"}
+                  required
+                />
                 <div className="flex gap-2">
-                  <input name="days" type="number" min={1} max={14} className="input" defaultValue={3} aria-label="Số ngày" />
-                  <input name="months" type="number" min={1} max={12} className="input" defaultValue={3} aria-label="Đi sau mấy tháng" />
+                  <input
+                    name="days"
+                    type="number"
+                    min={1}
+                    max={14}
+                    className="input"
+                    placeholder="Số ngày"
+                    defaultValue={prefill ? (prefill.days ?? "") : 3}
+                    aria-label="Số ngày"
+                    required
+                  />
+                  <input
+                    name="months"
+                    type="number"
+                    min={1}
+                    max={12}
+                    className="input"
+                    placeholder="Đi sau mấy tháng"
+                    defaultValue={prefill ? (prefill.depart_in_months ?? "") : 3}
+                    aria-label="Đi sau mấy tháng"
+                    required
+                  />
                 </div>
-                <input name="budget" type="number" min={1} className="input" defaultValue={3000000} aria-label="Budget mỗi người" />
+                <input
+                  name="budget"
+                  type="number"
+                  min={1}
+                  className="input"
+                  placeholder="Budget mỗi người"
+                  defaultValue={prefill ? (prefill.budget_scope === "per_person" ? (prefill.budget ?? "") : "") : 3000000}
+                  aria-label="Budget mỗi người"
+                  required
+                />
                 <select name="split" className="input" defaultValue="items" aria-label="Chia bill">
                   <option value="items">Chia bill theo món</option>
                   <option value="equal">Chia đều</option>
@@ -224,13 +272,22 @@ export function MemberPhone({
               Gửi
             </button>
           </form>
-          <button className="mt-1 text-left text-xs text-neutral-500 underline" onClick={() => setShowForm((s) => !s)}>
+          <button
+            className="mt-1 text-left text-xs text-neutral-500 underline"
+            onClick={() => {
+              setPrefill(undefined);
+              setShowForm((s) => !s);
+            }}
+          >
             Điền form lên kèo
           </button>
         </div>
       )}
       {tab === "fund" && (fund ? <FundView fund={fund} sandbox={sandbox} as={user.id} /> : <p className="text-sm text-neutral-500">Chưa có quỹ.</p>)}
       {tab === "plan" && plan && <PlanView plan={plan} fund={fund} sandbox={sandbox} as={user.id} />}
+      {tab === "manage" && fund && isOwner && (
+        <OwnerView fund={fund} plan={plan} feed={feed} sandbox={sandbox} as={user.id} onOpenTab={setTab} />
+      )}
       {tab === "travel" && fundId && <TravelView sandbox={sandbox} as={user.id} fundId={fundId} />}
       {tab === "settle" && fundId && fund && <SettleView sandbox={sandbox} as={user.id} fundId={fundId} closed={fund.status === "closed"} />}
       {tab === "bill" && fundId && (
