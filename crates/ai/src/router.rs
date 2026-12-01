@@ -151,6 +151,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_route_field_is_required_and_nullable() {
+        let s = crate::structured::schema_of::<Route>();
+        let props = s["properties"].as_object().unwrap();
+        let required: Vec<&str> = s["required"].as_array().unwrap().iter().filter_map(|k| k.as_str()).collect();
+        for key in props.keys() {
+            assert!(required.contains(&key.as_str()), "{key} phải nằm trong required");
+        }
+        assert_eq!(s["properties"]["destination"]["type"], json!(["string", "null"]));
+    }
+
+    #[test]
     fn route_json_parses_with_nulls() {
         let s = r#"{"intent":"kickoff_trip","title":null,"occasion":null,"amount_per_member":null,
             "deadline_days":null,"destination":"Đà Lạt","origin":null,"people":5,"days":3,
