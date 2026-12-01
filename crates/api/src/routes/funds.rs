@@ -299,6 +299,35 @@ pub async fn feed(
     Ok(Json(json!({ "items": items, "now_sim": ctx.session.now() })))
 }
 
+/// `POST /messages/:id/approve`: chủ quỹ duyệt tin nhắc dịp tang đang nháp, tin được gửi ngay (BL §6.4).
+/// Tin không thuộc quỹ người gọi làm chủ → 404; đã gửi rồi → 409.
+pub async fn approve_message(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    let row: Option<(Uuid, String)> = store::sqlx::query_as(
+        "SELECT fund_id, status FROM messages WHERE id = $1 AND session_id = $2 AND fund_id IS NOT NULL FOR UPDATE",
+    )
+    .bind(id)
+    .bind(ctx.session.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (fund_id, status) = row.ok_or(ApiError::NotFound("không tìm thấy tin"))?;
+    if member_role(&mut tx, &ctx, fund_id).await.map_err(|_| ApiError::NotFound("không tìm thấy tin"))? != "owner" {
+        return Err(ApiError::NotFound("không tìm thấy tin"));
+    }
+    if status != "draft" {
+        return Err(ApiError::Conflict("tin đã được gửi"));
+    }
+    // Gửi lúc duyệt: giờ tin là giờ người nhận thấy nó.
+    store::sqlx::query("UPDATE messages SET status = 'sent', approved_by = $3, created_at_sim = $2 WHERE id = $1")
+        .bind(id)
+        .bind(ctx.session.now())
+        .bind(ctx.user.0)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "id": id, "status": "sent" })))
+}
+
 /// `GET /funds`: các quỹ người xem là thành viên, mới nhất trước.
 pub async fn list(State(state): State<AppState>, ctx: Ctx) -> ApiResult<Json<Value>> {
     let rows: Vec<(Uuid, String, String, String, Uuid, chrono::DateTime<chrono::Utc>)> = store::sqlx::query_as(

@@ -6,6 +6,7 @@ import { BillView } from "@/components/BillView";
 import { FeedCard } from "@/components/FeedCard";
 import { FundView } from "@/components/FundView";
 import { KickoffConfirm } from "@/components/KickoffConfirm";
+import { NeedTime } from "@/components/NeedTime";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
 import { SettleView } from "@/components/SettleView";
@@ -53,6 +54,8 @@ export function MemberPhone({
   const [confirm, setConfirm] = useState<Extract<AgentReply, { type: "kickoff_confirm" }> | null>(null);
   // Mỗi thẻ mới một key: thẻ giữ lựa chọn trong state, không được dùng lại state của thẻ trước.
   const [confirmKey, setConfirmKey] = useState(0);
+  // "Đang kẹt": agent trả về khoản của chính người nhắn, hiện chia đợt / lùi hạn ngay trong chat.
+  const [needTime, setNeedTime] = useState<string | null>(null);
   const showBill = (id: string) => {
     setOpenBill(id);
     setTab("bill");
@@ -93,6 +96,7 @@ export function MemberPhone({
       say(false, replyText(res.reply));
       if (res.reply.type === "form") setShowForm(true);
       setAskBills(res.reply.type === "bill_ask" ? res.reply.bills : []);
+      setNeedTime(res.reply.type === "need_time" ? res.reply.obligation_id : null);
       // Câu ngoài luồng (trả lời dạng text) không xoá thẻ lên kèo đang mở.
       if (res.reply.type === "kickoff_confirm") {
         setConfirm(res.reply);
@@ -170,6 +174,15 @@ export function MemberPhone({
                   {m.status === "draft" && " · nháp, chờ chủ quỹ duyệt"}
                 </p>
                 <p>{m.text}</p>
+                {m.status === "draft" && (
+                  <button
+                    className="btn-primary mt-1"
+                    disabled={busy}
+                    onClick={() => funds.approveMessage(sandbox, user.id, m.id).then(refresh, (err) => say(false, err instanceof Error ? err.message : "Lỗi"))}
+                  >
+                    Duyệt và gửi
+                  </button>
+                )}
                 {m.card && <FeedCard card={m.card} sandbox={sandbox} as={user.id} onOpenBill={showBill} onOpenSettle={() => setTab("settle")} />}
               </div>
             ))}
@@ -187,6 +200,7 @@ export function MemberPhone({
                 ))}
               </div>
             )}
+            {needTime && <NeedTime sandbox={sandbox} as={user.id} obligationId={needTime} />}
             {confirm && (
               <KickoffConfirm
                 key={confirmKey}

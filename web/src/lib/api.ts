@@ -173,6 +173,7 @@ export type AgentReply =
   | { type: "text"; text: string }
   | { type: "bill_ask"; text: string; bills: { expense_id: string; merchant: string }[] }
   | { type: "bill_updated"; text: string; expense_id: string }
+  | { type: "need_time"; text: string; obligation_id: string }
   | {
       type: "kickoff_confirm";
       text: string;
@@ -221,6 +222,7 @@ const post = (path: string, sb: Sandbox, as: string, body: unknown = {}) =>
 export const funds = {
   list: (sb: Sandbox, as: string) => call<{ items: FundSummary[] }>("/funds", { sandbox: sb, as }),
   get: (sb: Sandbox, as: string, id: string) => call<Fund>(`/funds/${id}`, { sandbox: sb, as }),
+  approveMessage: (sb: Sandbox, as: string, messageId: string) => post(`/messages/${messageId}/approve`, sb, as),
   feed: (sb: Sandbox, as: string, id: string) =>
     call<{ items: FeedItem[]; now_sim: string }>(`/funds/${id}/feed`, { sandbox: sb, as }),
   plan: (sb: Sandbox, as: string, id: string) => call<TripPlan>(`/trips/${id}/plan`, { sandbox: sb, as }),

@@ -42,6 +42,7 @@ pub fn router(state: AppState) -> Router {
         .route("/payments/{id}/assign", post(payments::assign))
         .route("/sim/bank-transfer", post(payments::sim_bank_transfer))
         .route("/votes/{id}/ballot", post(votes::ballot))
+        .route("/messages/{id}/approve", post(funds::approve_message))
         .route("/agent/message", post(agent::message))
         .route("/trips", post(trips::create))
         .route("/trips/{id}/plan", get(trips::get_plan))

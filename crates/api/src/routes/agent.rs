@@ -5,7 +5,10 @@
 //! trong câu trả lời, người dùng gõ lại cả câu. Thêm bảng ý định chờ khi làm hội thoại nhiều lượt.
 
 use ai::router::{BudgetScope, Intent, Occasion as RouterOccasion, Route, SplitMode};
-use axum::{extract::State, Json};
+use axum::{
+    extract::{Path, State},
+    Json,
+};
 use domain::{guard, Amount};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -16,7 +19,7 @@ use crate::{
     error::{ApiError, ApiResult},
     routes::{
         access::member_role,
-        expenses,
+        expenses, funds,
         proposals::{create_fund_proposal, CreateFundForm, Occasion},
         trips,
     },
@@ -50,6 +53,41 @@ fn guarded(amount: Option<i64>, said: &[i64]) -> Option<i64> {
     amount.filter(|a| said.contains(a))
 }
 
+/// Câu trả lời cho `need_time` / `query_status` từ bảng quỹ của người hỏi. Không nêu tên ai chưa đóng.
+fn status_reply(intent: Intent, f: &Value) -> Value {
+    let mine = &f["mine"];
+    let owing = mine["status"].as_str().is_some_and(|s| s == "unpaid" || s == "partial");
+    let (due, paid) = (mine["amount_due"].as_i64().unwrap_or(0), mine["paid"].as_i64().unwrap_or(0));
+    if intent == Intent::NeedTime {
+        return match mine["obligation_id"].as_str() {
+            Some(_) if !mine["arrangement"].is_null() => {
+                json!({ "type": "text", "text": "Bạn đã chọn chia đợt hoặc lùi hạn rồi, mình nhắc theo lịch mới nhé." })
+            }
+            Some(ob) if owing => json!({
+                "type": "need_time", "obligation_id": ob,
+                "text": format!("Không sao, phần còn lại của bạn là {}. Bạn chọn cách nào cũng được, nhóm chỉ thấy bạn đang hoàn thành phần góp.",
+                                store::fmt_vnd(due - paid)),
+            }),
+            Some(_) => json!({ "type": "text", "text": "Bạn đã góp đủ kỳ này rồi, không cần thêm thời gian đâu." }),
+            None => json!({ "type": "text", "text": "Quỹ này chưa có khoản góp nào của bạn." }),
+        };
+    }
+    let mut text = format!(
+        "Quỹ “{}”: đã góp {}/{}, số dư {}.",
+        f["title"].as_str().unwrap_or(""),
+        store::fmt_vnd(f["collected"].as_i64().unwrap_or(0)),
+        store::fmt_vnd(f["target"].as_i64().unwrap_or(0)),
+        store::fmt_vnd(f["balance"].as_i64().unwrap_or(0)),
+    );
+    if mine["obligation_id"].is_string() {
+        text += &format!(" Phần của bạn: đã góp {}/{}.", store::fmt_vnd(paid), store::fmt_vnd(due));
+    }
+    if let Some(n) = f["unpaid"].as_array().map(Vec::len).filter(|n| *n > 0) {
+        text += &format!(" Còn {n} khoản chưa đóng, bạn xem ở tab Quỹ.");
+    }
+    json!({ "type": "text", "text": text })
+}
+
 /// `POST /agent/message`
 pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<MessageReq>) -> ApiResult<Json<Value>> {
     let text = req.text.trim().to_string();
@@ -60,13 +98,15 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     if let Some(fund_id) = req.fund_id {
         member_role(&mut conn, &ctx, fund_id).await?;
     }
-    // Lưu câu trước khi gọi LLM; lỗi lưu thì dừng ở đây (TS §5).
+    // Lưu câu trước khi gọi LLM; lỗi lưu thì dừng ở đây (TS §5). Lưu riêng cho người gửi: chưa biết ý định thì
+    // nhóm chưa đọc được (xin thêm thời gian là chuyện riêng, TS §11). Router xong mới mở cho nhóm.
     let now = ctx.session.now();
+    let msg_id = Uuid::new_v4();
     store::sqlx::query(
         "INSERT INTO messages (id, session_id, from_user, to_user, channel, text, fund_id, created_at_sim)
-         VALUES ($1,$2,$3,NULL,'agent',$4,$5,$6)",
+         VALUES ($1,$2,$3,$3,'agent',$4,$5,$6)",
     )
-    .bind(Uuid::new_v4())
+    .bind(msg_id)
     .bind(ctx.session.id)
     .bind(ctx.user.0)
     .bind(&text)
@@ -94,8 +134,18 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                        "forms": ["kickoff_trip", "create_fund"] },
         })));
     }
-    let said = guard::amounts_in(&text);
     let r: Route = out.value;
+    // Xin thêm thời gian: không lưu lý do (TS §11), chỉ giữ câu trung tính và vẫn riêng. Hỏi tình hình: giữ riêng.
+    // Ý định khác: mở cho nhóm như tin chat thường.
+    let visibility = match r.intent {
+        Intent::NeedTime => Some("UPDATE messages SET text = 'Tôi cần thêm thời gian.' WHERE id = $1"),
+        Intent::QueryStatus => None,
+        _ => Some("UPDATE messages SET to_user = NULL WHERE id = $1"),
+    };
+    if let Some(sql) = visibility {
+        store::sqlx::query(sql).bind(msg_id).execute(&state.pool).await?;
+    }
+    let said = guard::amounts_in(&text);
     let reply = match r.intent {
         Intent::KickoffTrip => {
             // Luồng chốt 01/12: Router chỉ trích; code chuẩn hóa rồi LUÔN trả một thẻ "Mình hiểu: …" chỉ hỏi phần
@@ -161,7 +211,10 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             if budget.is_none() {
                 lines.push("Budget bao nhiêu?".into());
             } else if r.budget_scope.is_none() {
-                lines.push(format!("Budget {} là cho cả nhóm hay mỗi người?", store::fmt_vnd(budget.unwrap_or_default())));
+                lines.push(format!(
+                    "Budget {} là cho cả nhóm hay mỗi người?",
+                    store::fmt_vnd(budget.unwrap_or_default())
+                ));
             }
             if depart.is_none() {
                 lines.push("Khi nào đi? (sớm nhất 1 tháng nữa)".into());
@@ -226,8 +279,18 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             Some(fund_id) => expenses::exception_from_chat(&state, &ctx, fund_id, &text).await?,
             None => json!({ "type": "text", "text": "Bạn nhắn trong quỹ chuyến đi để mình chỉnh bill nhé." }),
         },
-        Intent::Other => json!({ "type": "text", "text": "Mình giúp được hai việc: lên kèo chuyến đi chung và lập quỹ góp. \
-Thử nhắn: \"Đi Đà Lạt 3 ngày, 3tr/người, 2 tháng nữa\" hoặc \"Góp mừng cưới anh Tuấn 500k/người, hạn thứ 6\"." }),
+        // Cần thêm thời gian / hỏi tình hình: đọc đúng bảng quỹ người hỏi được xem (GET /funds/:id), mọi số do code tính.
+        Intent::NeedTime | Intent::QueryStatus => match req.fund_id {
+            Some(fund_id) => {
+                let Json(f) = funds::get(State(state.clone()), ctx, Path(fund_id)).await?;
+                status_reply(r.intent, &f)
+            }
+            None => json!({ "type": "text", "text": "Bạn nhắn trong quỹ đang góp để mình xem phần của bạn nhé." }),
+        },
+        Intent::Other => {
+            json!({ "type": "text", "text": "Mình giúp được hai việc: lên kèo chuyến đi chung và lập quỹ góp. \
+Thử nhắn: \"Đi Đà Lạt 3 ngày, 3tr/người, 2 tháng nữa\" hoặc \"Góp mừng cưới anh Tuấn 500k/người, hạn thứ 6\"." })
+        }
         _ => json!({ "type": "text", "text": "Việc này mình chưa làm được trong bản demo." }),
     };
     Ok(Json(json!({ "intent": r.intent, "fallback": false, "reply": reply })))
