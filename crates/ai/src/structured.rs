@@ -58,7 +58,9 @@ fn sanitize(v: &mut Value) {
             }
             // Enum có doc comment từng biến thể thành `oneOf` các `const`; API trả 400 (`bill.exception`, đo 30/11).
             let consts: Option<Vec<Value>> = match obj.get("oneOf") {
-                Some(Value::Array(vs)) => vs.iter().map(|x| x.get("const").filter(|c| c.is_string()).cloned()).collect(),
+                Some(Value::Array(vs)) => {
+                    vs.iter().map(|x| x.get("const").filter(|c| c.is_string()).cloned()).collect()
+                }
                 _ => None,
             };
             if let Some(consts) = consts {

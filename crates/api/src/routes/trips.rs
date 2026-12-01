@@ -154,9 +154,8 @@ fn price_lines(p: &Pricing, picked_ids: &[String], people: u32, days: u32) -> Ve
 /// Tên chuẩn trong danh mục seed của điểm người dùng gõ, so không dấu, không hoa, bỏ khoảng trắng
 /// ("Da Lat", "dalat" → "Đà Lạt"). `None` khi chưa có giá cho điểm đó.
 pub async fn find_destination(conn: &mut PgConnection, said: &str) -> ApiResult<Option<String>> {
-    let names: Vec<(String,)> = store::sqlx::query_as("SELECT DISTINCT destination FROM service_catalog")
-        .fetch_all(&mut *conn)
-        .await?;
+    let names: Vec<(String,)> =
+        store::sqlx::query_as("SELECT DISTINCT destination FROM service_catalog").fetch_all(&mut *conn).await?;
     let key = fold(said);
     Ok(names.into_iter().map(|(n,)| n).find(|n| fold(n) == key))
 }
