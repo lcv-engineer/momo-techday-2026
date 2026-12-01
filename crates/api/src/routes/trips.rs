@@ -151,6 +151,63 @@ fn price_lines(p: &Pricing, picked_ids: &[String], people: u32, days: u32) -> Ve
     lines
 }
 
+/// Tên chuẩn trong danh mục seed của điểm người dùng gõ, so không dấu, không hoa, bỏ khoảng trắng
+/// ("Da Lat", "dalat" → "Đà Lạt"). `None` khi chưa có giá cho điểm đó.
+pub async fn find_destination(conn: &mut PgConnection, said: &str) -> ApiResult<Option<String>> {
+    let names: Vec<(String,)> = store::sqlx::query_as("SELECT DISTINCT destination FROM service_catalog")
+        .fetch_all(&mut *conn)
+        .await?;
+    let key = fold(said);
+    Ok(names.into_iter().map(|(n,)| n).find(|n| fold(n) == key))
+}
+
+/// Bỏ dấu tiếng Việt, chữ thường, chỉ giữ chữ và số.
+fn fold(s: &str) -> String {
+    const FROM: &str = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ";
+    const TO: &str = "aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd";
+    s.to_lowercase()
+        .chars()
+        .map(|c| FROM.chars().position(|f| f == c).and_then(|i| TO.chars().nth(i)).unwrap_or(c))
+        .filter(char::is_ascii_alphanumeric)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fold_ignores_accents_case_and_spaces() {
+        assert_eq!(super::fold("Đà Lạt"), "dalat");
+        assert_eq!(super::fold("da lat"), "dalat");
+        assert_eq!(super::fold("Vũng Tàu"), "vungtau");
+        assert_eq!(super::fold("PHAN THIẾT"), "phanthiet");
+    }
+}
+
+/// Gợi ý điểm đến khi câu lên kèo chưa có (BL §7.4): mọi điểm có giá seed, kèm dự toán mỗi người (gồm dự phòng,
+/// cả danh mục, không gọi Planner) cho từng số ngày. Lọc "vừa budget" ở thẻ xác nhận vì budget cho ai chọn ở đó.
+pub async fn destination_estimates(conn: &mut PgConnection, people: u32, days: &[u32]) -> ApiResult<Vec<Value>> {
+    let names: Vec<(String,)> =
+        store::sqlx::query_as("SELECT DISTINCT destination FROM service_catalog ORDER BY destination")
+            .fetch_all(&mut *conn)
+            .await?;
+    let people = people.max(1);
+    let mut out = vec![];
+    for (name,) in names {
+        let p = load_pricing(conn, &name).await?;
+        let estimates: Vec<Value> = days
+            .iter()
+            .map(|&d| {
+                let items: Vec<i64> = price_lines(&p, &[], people, d).iter().map(|l| l.amount).collect();
+                let n = i64::from(people);
+                let per_person = (plan::estimate(&items, BUFFER_PCT) + n - 1) / n;
+                json!({ "days": d, "per_person": per_person })
+            })
+            .collect();
+        out.push(json!({ "destination": p.destination, "estimates": estimates }));
+    }
+    Ok(out)
+}
+
 /// Lên kèo: dựng kế hoạch, dự toán, quỹ nháp và mở vote kế hoạch. Không đụng tới tiền.
 pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<Value> {
     if !(1..=14).contains(&f.days) {

@@ -51,6 +51,8 @@ export function MemberPhone({
   const [openBill, setOpenBill] = useState<string | null>(null);
   const [askBills, setAskBills] = useState<{ expense_id: string; merchant: string }[]>([]);
   const [confirm, setConfirm] = useState<Extract<AgentReply, { type: "kickoff_confirm" }> | null>(null);
+  // Mỗi thẻ mới một key: thẻ giữ lựa chọn trong state, không được dùng lại state của thẻ trước.
+  const [confirmKey, setConfirmKey] = useState(0);
   const showBill = (id: string) => {
     setOpenBill(id);
     setTab("bill");
@@ -91,7 +93,12 @@ export function MemberPhone({
       say(false, replyText(res.reply));
       if (res.reply.type === "form") setShowForm(true);
       setAskBills(res.reply.type === "bill_ask" ? res.reply.bills : []);
-      setConfirm(res.reply.type === "kickoff_confirm" ? res.reply : null);
+      // Câu ngoài luồng (trả lời dạng text) không xoá thẻ lên kèo đang mở.
+      if (res.reply.type === "kickoff_confirm") {
+        setConfirm(res.reply);
+        setConfirmKey((k) => k + 1);
+      }
+      else if (res.reply.type !== "text") setConfirm(null);
       if ("vote_id" in res.reply) {
         onFundCreated(res.reply.fund_id);
         setTab("plan");
@@ -182,6 +189,7 @@ export function MemberPhone({
             )}
             {confirm && (
               <KickoffConfirm
+                key={confirmKey}
                 reply={confirm}
                 sandbox={sandbox}
                 as={user.id}

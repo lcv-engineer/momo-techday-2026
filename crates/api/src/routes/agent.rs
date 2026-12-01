@@ -18,7 +18,7 @@ use crate::{
         access::member_role,
         expenses,
         proposals::{create_fund_proposal, CreateFundForm, Occasion},
-        trips::{kickoff, KickoffForm},
+        trips,
     },
     state::AppState,
 };
@@ -33,10 +33,6 @@ pub struct MessageReq {
 
 fn label(field: &str) -> &'static str {
     match field {
-        "destination" => "điểm đến",
-        "days" => "số ngày",
-        "budget" => "budget",
-        "depart_in_months" => "khi nào đi",
         "title" => "tên quỹ",
         "amount_per_member" => "số tiền mỗi người",
         "deadline_days" => "hạn góp",
@@ -102,61 +98,98 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     let r: Route = out.value;
     let reply = match r.intent {
         Intent::KickoffTrip => {
+            // Luồng chốt 01/12: Router chỉ trích; code chuẩn hóa rồi LUÔN trả một thẻ "Mình hiểu: …" chỉ hỏi phần
+            // thiếu. Quỹ chỉ tạo khi người nhắn bấm (BL §6.2), qua `POST /trips`, không qua Router.
             let budget = guarded(r.budget, &said);
-            let mut missing = vec![];
-            if r.destination.as_deref().map(str::trim).unwrap_or("").is_empty() {
-                missing.push("destination");
-            }
-            if r.days.is_none() {
-                missing.push("days");
-            }
-            if budget.is_none() {
-                missing.push("budget");
-            }
-            if r.depart_in_months.is_none() {
-                missing.push("depart_in_months");
-            }
+            // Guard loại số LLM đọc: ô budget để trống, số đó chỉ hiện làm chữ phụ.
+            let budget_hint = r.budget.filter(|_| budget.is_none());
+            let days = r.days.filter(|d| (1..=14).contains(d));
+            // "1-2 ngày" → người nhắn chọn một số trong khoảng; không đoán hộ.
+            let day_choices: Vec<u32> = match (days, r.days_max) {
+                (Some(d), Some(max)) if max > d => (d..=max.min(14)).collect(),
+                (Some(d), _) => vec![d],
+                (None, _) => vec![],
+            };
+            let depart = r.depart_in_months.filter(|m| (1..=12).contains(m));
+            let said_dest = r.destination.as_deref().map(str::trim).unwrap_or("");
+            let mut conn = state.pool.acquire().await?;
+            let destination =
+                if said_dest.is_empty() { None } else { trips::find_destination(&mut conn, said_dest).await? };
+            let people_mismatch = r.people.is_some_and(|p| p as usize != group.len());
             let split_mode = r.split_mode.map(|m| match m {
                 SplitMode::Equal => "equal".to_string(),
                 SplitMode::Items => "items".to_string(),
             });
-            let people_mismatch = r.people.is_some_and(|p| p as usize != group.len());
-            if !missing.is_empty() {
-                ask(&missing)
-            } else if people_mismatch || r.budget_scope.is_none() {
-                // Hỏi lại bằng nút (đi thẳng tới `POST /trips`, không qua Router): ai đi, budget cho ai.
-                let amount = budget.unwrap_or_default();
-                let mut questions = vec![];
-                if let Some(p) = r.people.filter(|_| people_mismatch) {
-                    questions.push(format!("Nhóm có {} người, bạn nói {p} người. Ai đi chuyến này?", group.len()));
-                }
-                if r.budget_scope.is_none() {
-                    questions.push(format!("Budget {} là cho cả nhóm hay mỗi người?", store::fmt_vnd(amount)));
-                }
-                let members: Vec<Value> = group.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
-                json!({
-                    "type": "kickoff_confirm", "text": questions.join(" "),
-                    "form": { "destination": r.destination, "origin": r.origin, "days": r.days,
-                              "depart_in_months": r.depart_in_months, "split_mode": split_mode },
-                    "budget": amount, "budget_scope": r.budget_scope, "people_said": r.people,
-                    "ask_people": people_mismatch, "members": members,
-                })
-            } else {
-                let amount = Amount::new(budget.unwrap_or_default())?;
-                let total = r.budget_scope == Some(BudgetScope::Total);
-                let form = KickoffForm {
-                    destination: r.destination.clone().unwrap_or_default(),
-                    origin: r.origin.clone(),
-                    days: r.days.unwrap_or_default(),
-                    budget_per_person: (!total).then_some(amount),
-                    budget_total: total.then_some(amount),
-                    depart_in_months: r.depart_in_months.unwrap_or_default(),
-                    split_mode,
-                    member_ids: vec![],
-                    carry_from: None,
-                };
-                kickoff(&state, &ctx, form).await?
+
+            let mut understood = vec![];
+            if let Some(d) = &destination {
+                understood.push(d.clone());
             }
+            match day_choices.as_slice() {
+                [d] => understood.push(format!("{d} ngày")),
+                [a, .., b] => understood.push(format!("{a}–{b} ngày")),
+                [] => {}
+            }
+            if let Some(b) = budget {
+                understood.push(match r.budget_scope {
+                    Some(BudgetScope::PerPerson) => format!("{}/người", store::fmt_vnd(b)),
+                    Some(BudgetScope::Total) => format!("{} cả nhóm", store::fmt_vnd(b)),
+                    None => format!("budget {}", store::fmt_vnd(b)),
+                });
+            }
+            if let Some(m) = depart {
+                understood.push(format!("đi sau {m} tháng"));
+            }
+            if let Some(p) = r.people {
+                understood.push(format!("{p} người"));
+            }
+            let mut lines = vec![];
+            if !understood.is_empty() {
+                lines.push(format!("Mình hiểu: {}.", understood.join(" · ")));
+            }
+            let header = lines.len();
+            if destination.is_none() {
+                lines.push(if said_dest.is_empty() {
+                    "Mình gợi ý vài điểm vừa budget, bạn chọn một nhé.".to_string()
+                } else {
+                    format!("Mình chưa có giá cho {said_dest} (bản demo), bạn chọn một điểm gợi ý nhé.")
+                });
+            }
+            if day_choices.len() != 1 {
+                lines.push("Đi mấy ngày?".into());
+            }
+            if budget.is_none() {
+                lines.push("Budget bao nhiêu?".into());
+            } else if r.budget_scope.is_none() {
+                lines.push(format!("Budget {} là cho cả nhóm hay mỗi người?", store::fmt_vnd(budget.unwrap_or_default())));
+            }
+            if depart.is_none() {
+                lines.push("Khi nào đi? (sớm nhất 1 tháng nữa)".into());
+            }
+            if let Some(p) = r.people.filter(|_| people_mismatch) {
+                lines.push(format!("Nhóm có {} người, bạn nói {p} người. Ai đi chuyến này?", group.len()));
+            }
+            if lines.len() == header {
+                lines.push("Bạn kiểm lại rồi bấm lên kế hoạch nhé.".into());
+            }
+            // shortcut: dự toán gợi ý tính theo cả nhóm; chọn bớt người đi thì dự toán thật tính lại lúc lên kèo.
+            let suggestions = if destination.is_none() {
+                let ds: Vec<u32> = if day_choices.is_empty() { (1..=14).collect() } else { day_choices.clone() };
+                trips::destination_estimates(&mut conn, group.len() as u32, &ds).await?
+            } else {
+                vec![]
+            };
+            drop(conn);
+            let members: Vec<Value> = group.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+            json!({
+                "type": "kickoff_confirm", "text": lines.join(" "),
+                "form": { "destination": destination.unwrap_or_default(), "origin": r.origin,
+                          "days": (day_choices.len() == 1).then(|| day_choices[0]),
+                          "depart_in_months": depart, "split_mode": split_mode },
+                "day_choices": day_choices, "suggestions": suggestions,
+                "budget": budget, "budget_hint": budget_hint, "budget_scope": r.budget_scope,
+                "people_said": r.people, "ask_people": people_mismatch, "members": members,
+            })
         }
         Intent::CreateFund => {
             let amount = guarded(r.amount_per_member, &said);
@@ -193,6 +226,8 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             Some(fund_id) => expenses::exception_from_chat(&state, &ctx, fund_id, &text).await?,
             None => json!({ "type": "text", "text": "Bạn nhắn trong quỹ chuyến đi để mình chỉnh bill nhé." }),
         },
+        Intent::Other => json!({ "type": "text", "text": "Mình giúp được hai việc: lên kèo chuyến đi chung và lập quỹ góp. \
+Thử nhắn: \"Đi Đà Lạt 3 ngày, 3tr/người, 2 tháng nữa\" hoặc \"Góp mừng cưới anh Tuấn 500k/người, hạn thứ 6\"." }),
         _ => json!({ "type": "text", "text": "Việc này mình chưa làm được trong bản demo." }),
     };
     Ok(Json(json!({ "intent": r.intent, "fallback": false, "reply": reply })))

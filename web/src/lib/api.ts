@@ -176,14 +176,19 @@ export type AgentReply =
   | {
       type: "kickoff_confirm";
       text: string;
+      /** `destination` rỗng: chọn trong `suggestions`. `days` null: chọn trong `day_choices`. `depart_in_months` null: chọn. */
       form: {
         destination: string;
         origin: string | null;
-        days: number;
-        depart_in_months: number;
+        days: number | null;
+        depart_in_months: number | null;
         split_mode: "equal" | "items" | null;
       };
-      budget: number;
+      day_choices: number[];
+      suggestions: { destination: string; estimates: { days: number; per_person: number }[] }[];
+      /** null: nhập trong thẻ. `budget_hint`: số AI đọc mà Guard không thấy trong câu, chỉ để hiện chữ phụ. */
+      budget: number | null;
+      budget_hint: number | null;
       budget_scope: "per_person" | "total" | null;
       people_said: number | null;
       ask_people: boolean;

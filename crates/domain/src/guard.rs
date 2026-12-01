@@ -29,7 +29,10 @@ pub fn amounts_in(text: &str) -> Vec<i64> {
         }
         let rest: String = chars[j..].iter().take(6).collect();
         let unit = unit_of(&rest);
-        if let Some(v) = value(&num, unit) {
+        if let Some(mut v) = value(&num, unit) {
+            if unit == Unit::Million {
+                v += million_tail(&chars, j + rest.chars().take_while(|c| c.is_alphabetic()).count());
+            }
             if unit != Unit::None || v >= 1_000 {
                 out.push(v);
             }
@@ -53,6 +56,24 @@ fn unit_of(rest: &str) -> Unit {
         "k" | "nghìn" | "ngàn" | "nghin" | "ngan" => Unit::Thousand,
         "đ" | "d" | "đồng" | "dong" | "vnd" | "vnđ" => Unit::Dong,
         _ => Unit::None,
+    }
+}
+
+/// Phần lẻ sau đơn vị triệu: "3tr5" → 500.000, "3tr25" → 250.000, "3 triệu rưỡi" → 500.000.
+fn million_tail(chars: &[char], at: usize) -> i64 {
+    let digits: String = chars[at.min(chars.len())..].iter().take_while(|c| c.is_ascii_digit()).collect();
+    if (1..=2).contains(&digits.len()) && !chars.get(at + digits.len()).is_some_and(|c| c.is_alphabetic()) {
+        return digits.parse::<i64>().unwrap_or(0) * (1_000_000 / 10_i64.pow(digits.len() as u32));
+    }
+    if !digits.is_empty() {
+        return 0;
+    }
+    let word: String =
+        chars[at.min(chars.len())..].iter().skip_while(|c| **c == ' ').take_while(|c| c.is_alphabetic()).collect();
+    if word == "rưỡi" || word == "ruoi" {
+        500_000
+    } else {
+        0
     }
 }
 
@@ -90,6 +111,15 @@ mod tests {
         assert_eq!(amounts_in("1.5k"), vec![1_500]);
         assert_eq!(amounts_in("3.000.000đ"), vec![3_000_000]);
         assert_eq!(amounts_in("3000000"), vec![3_000_000]);
+    }
+
+    #[test]
+    fn reads_million_tails() {
+        assert_eq!(amounts_in("budget 3tr5"), vec![3_500_000]);
+        assert_eq!(amounts_in("3tr25/người"), vec![3_250_000]);
+        assert_eq!(amounts_in("3 triệu rưỡi"), vec![3_500_000]);
+        assert_eq!(amounts_in("3tr ruoi"), vec![3_500_000]);
+        assert_eq!(amounts_in("3tr 2 ngày"), vec![3_000_000]);
     }
 
     #[test]

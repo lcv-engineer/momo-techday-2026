@@ -171,7 +171,7 @@ Mỗi quyết định: ủng hộ, phản đối, kết luận.
 ### D12. Kế hoạch trước rồi mới góp, hay góp trước rồi mới lên kế hoạch?
 - **Ủng hộ kế hoạch trước:** người tổ chức thường đã biết đi đâu, bao nhiêu người, budget bao nhiêu. Dự toán chia ra thành mức góp thì ai cũng hiểu vì sao phải góp số đó. Câu lệnh demo của giám khảo đã có đủ thông tin.
 - **Ủng hộ góp trước:** nhóm chưa biết đi đâu vẫn muốn bắt đầu tích tiền.
-- **Kết luận:** **kế hoạch trước là luồng chính**: một câu → kế hoạch và dự toán → nhóm vote → dự toán thành mức góp. Nhóm chưa có điểm đến thì agent gợi ý 3 điểm vừa budget để vote trước (§7.4).
+- **Kết luận:** **kế hoạch trước là luồng chính**: một câu → kế hoạch và dự toán → nhóm vote → dự toán thành mức góp. Nhóm chưa có điểm đến thì agent gợi ý tối đa 3 điểm vừa budget để người lên kèo chọn (§7.4).
 
 ### D13. Mua dịch vụ bằng tiền quỹ
 - **Ủng hộ:** MoMo bán vé xe, vé máy bay, tàu, phòng, vé khu vui chơi **[KĐ]**, và đã có lúc cho trả vé máy bay, xe khách, tàu bằng nguồn tiền Quỹ Nhóm (khuyến mãi 04/2025 **[KĐ]**). Đây là GMV trực tiếp cho MoMo.
@@ -359,7 +359,7 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 - Chưa làm: người thay vào (hoàn 100%).
 
 ### 7.4 Lên kèo, kế hoạch và dự toán (D12)
-- **Lên kèo bằng một câu.** Thiếu thông tin thì agent hỏi (tối đa 2 câu). **Chưa có điểm đến** → agent gợi ý 3 điểm vừa budget (lệch tối đa ±20%), mỗi người 1 phiếu, hạn 48h ⚙, hòa → chủ quỹ chọn.
+- **Lên kèo bằng một câu.** Agent luôn trả **một thẻ xác nhận**: dòng "Mình hiểu: …" với những gì câu đã nói, và chỉ hỏi phần còn thiếu bằng nút hoặc ô nhập (điểm đến, số ngày, budget và budget cho ai, khi nào đi, ai đi). Không bắt gõ lại câu. Quỹ chỉ tạo khi người lên kèo bấm xác nhận. **Chưa có điểm đến** (hoặc điểm chưa có giá) → thẻ gợi ý tối đa 3 điểm có dự toán mỗi người ≤ budget +20%, gần budget nhất trước; người lên kèo chọn (chưa vote nhóm). Số ngày ghi khoảng ("1-2 ngày") → chọn bằng nút. (Quyết định 01/12.)
 - **Kế hoạch:** lịch trình theo ngày, chỗ ở, điểm ăn chơi vừa budget, **ưu tiên dịch vụ đặt được trên MoMo** (vé xe, vé máy bay, phòng, vé khu vui chơi). Mỗi hạng mục có chi phí ước tính, ghi rõ **"ước tính"**, cộng **10% dự phòng** ⚙.
 - **Vote kế hoạch:** ai muốn đổi thì nhắn ("bỏ canyoning, thêm BBQ"), agent tính lại dự toán; vote theo §6.5.
 - **Dự toán thành quỹ:** mức góp = dự toán ÷ số người ÷ số tháng tới hạn chốt, làm tròn lên 10.000đ. Agent lập quỹ với mục tiêu, lịch góp, cách chia bill.
