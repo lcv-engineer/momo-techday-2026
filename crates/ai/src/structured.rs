@@ -56,6 +56,16 @@ fn sanitize(v: &mut Value) {
                 obj.insert("additionalProperties".into(), Value::Bool(false));
                 obj.insert("required".into(), Value::Array(keys.into_iter().map(Value::String).collect()));
             }
+            // Enum có doc comment từng biến thể thành `oneOf` các `const`; API trả 400 (`bill.exception`, đo 30/11).
+            let consts: Option<Vec<Value>> = match obj.get("oneOf") {
+                Some(Value::Array(vs)) => vs.iter().map(|x| x.get("const").filter(|c| c.is_string()).cloned()).collect(),
+                _ => None,
+            };
+            if let Some(consts) = consts {
+                obj.remove("oneOf");
+                obj.insert("type".into(), Value::String("string".into()));
+                obj.insert("enum".into(), Value::Array(consts));
+            }
             obj.values_mut().for_each(sanitize);
         }
         Value::Array(items) => items.iter_mut().for_each(sanitize),
@@ -122,6 +132,13 @@ mod tests {
             required.contains(&"destination") && required.contains(&"budget_scope") && required.contains(&"intent")
         );
         assert_eq!(schema["properties"]["destination"]["type"], serde_json::json!(["string", "null"]));
+    }
+
+    #[test]
+    fn documented_enum_has_no_one_of() {
+        let s = schema_of::<crate::bill::Exception>().to_string();
+        assert!(!s.contains("oneOf"), "còn oneOf: {s}");
+        assert!(s.contains(r#""enum":["exclude_items","exclude_expense","claim_items"]"#), "{s}");
     }
 
     #[derive(JsonSchema)]
