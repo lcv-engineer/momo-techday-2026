@@ -356,6 +356,10 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
   - (c) giữ mức góp, phần thiếu xử lý lúc chốt tiền: chỉ có khi thiếu (a) hoặc (b).
   - Luật thắng: phương án được quá nửa số người có quyền bầu thì thắng sớm; hết hạn thì phương án nhiều phiếu nhất thắng; hòa hoặc không ai bầu thì chủ quỹ quyết. Không áp luật 2/3 của "sửa giao kèo", vì nhóm buộc phải chọn một cách để đủ tiền.
   - Chọn (a) hoặc (b) thì mức góp mới ghi vào giao kèo và áp cho các kỳ chưa mở.
+- **Rút giữa chuyến (quyết định 30/11, chưa làm trong code):** người rút chỉ trả phần mình đã dùng.
+  - Bill chi tại chỗ: chỉ chịu bill có mặt. Từ lúc rút, người rút mặc định không có mặt trong các bill sau (§7.6).
+  - Chỗ ở, vé đã mua cho cả chuyến: theo chính sách hoàn của từng phòng, vé (cờ trong danh mục), như rút trước chuyến. Hoàn được thì người rút nhận lại phần nhà cung cấp hoàn (chỗ ở: phần chia của mình cho các đêm chưa ở; vé: 1 suất chưa đi). Không hoàn được thì người rút chịu đủ phần của mình.
+  - Chưa quyết: hoàn ngay lúc rút hay đợi tất toán; người rút có phần góp không đủ thì xử lý thế nào.
 - Chưa làm: người thay vào (hoàn 100%).
 
 ### 7.4 Lên kèo, kế hoạch và dự toán (D12)
@@ -378,9 +382,16 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 Mức góp: 13.750.000 ÷ 5 người ÷ 3 tháng = 916.667đ → làm tròn lên **920.000đ/người/tháng**.
 
 ### 7.5 Mua dịch vụ và trước chuyến (D13)
-- **Mua khi đủ tiền:** quỹ đủ cho một hạng mục → agent báo (thứ tự: chỗ ở → đi lại → vui chơi; mỗi hạng mục báo một lần) "đủ tiền đặt vé xe rồi, giá đang X". **Chủ quỹ bấm duyệt** mới mua; vượt ngưỡng thì cả nhóm biểu quyết (§6.5). Mua xong, vé nằm trong quỹ để cả nhóm xem.
+- **Mua dịch vụ (quyết định 30/11, chưa làm trong code):** chỉ mua các hạng mục trong kế hoạch đã được nhóm biểu quyết thông qua (lúc tạo và sau mỗi lần sửa). Vì vậy **chủ quỹ có quyền đặt, không cần biểu quyết từng khoản**, kể cả khoản vượt ngưỡng. Khoản chi ngoài kế hoạch vẫn theo ngưỡng §6.5.
+  - **Mốc đặt:** chủ quỹ chọn lúc lập quỹ, ghi vào giao kèo (từng thành viên đồng ý khi vào kèo). Ba lựa chọn: (1) đặt từng hạng mục ngay khi quỹ đủ tiền; (2) đặt hết tại hạn chốt tiền (ngày đi − 14); (3) đặt hết N ngày trước khi đi, N từ 1 đến 14.
+  - Tới mốc: agent báo chủ quỹ "đủ tiền đặt X" (thứ tự chỗ ở → đi lại → vui chơi), chủ quỹ bấm đặt. Mua xong, vé nằm trong quỹ để cả nhóm xem.
+  - Code hiện tại: đặt từng hạng mục khi quỹ đủ tiền, vượt ngưỡng thì cả nhóm biểu quyết.
 - **Cần đặt sớm mà quỹ chưa đủ:** chủ quỹ ứng phần thiếu; phần ứng tính là **đã góp thêm** của chủ quỹ (tín dụng, hoàn khi tất toán).
-- **Hạn chốt tiền:** nếu đã tích + đã mua < dự toán → agent báo **còn thiếu bao nhiêu** và đưa phương án để nhóm vote: (1) bù một lần, mỗi người phần thiếu ÷ số người; (2) cắt bớt hạng mục (agent chỉ ra hạng mục cắt được). Nhắc riêng từng người còn nợ phần góp.
+- **Hạn chốt tiền (UC9):** ngày đi − 14 ngày, chuyến chuyển sang "trước chuyến". Số thiếu = dự toán − tiền đang có trong quỹ − tiền đã mua dịch vụ.
+  - Thiếu = 0 → báo nhóm "quỹ đã đủ tiền theo dự toán".
+  - Thiếu > 0 → báo nhóm **còn thiếu bao nhiêu** và đưa phương án để nhóm vote: (1) bù một lần, mỗi người bù số thiếu ÷ số người còn đi, làm tròn lên; (2) cắt bớt hạng mục **chưa mua** (agent liệt kê, rẻ trước).
+  - Cả hai trường hợp: nhắn riêng từng người còn nợ kỳ góp (số còn nợ), không nêu tên trong nhóm.
+  - Code hiện tại: mới báo phương án bằng tin nhắn, chưa mở vote chọn phương án.
 - **Dư dự kiến:** giảm kỳ cuối, hoặc nâng kế hoạch; nhóm chọn.
 - MVP: danh mục dịch vụ và giá **giả lập**; không đặt vé thật.
 
