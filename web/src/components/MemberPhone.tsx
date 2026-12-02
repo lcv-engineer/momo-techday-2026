@@ -7,7 +7,11 @@ import { BookingList } from "@/components/BookingList";
 import { FeedCard } from "@/components/FeedCard";
 import { FundView } from "@/components/FundView";
 import { Icon } from "@/components/Icon";
-import { KickoffConfirm } from "@/components/KickoffConfirm";
+import {
+  KickoffConfirm,
+  KickoffSteps,
+  Picked,
+} from "@/components/KickoffConfirm";
 import { OwnerView } from "@/components/OwnerView";
 import { NeedTime } from "@/components/NeedTime";
 import { Phone } from "@/components/Phone";
@@ -107,6 +111,8 @@ export function MemberPhone({
   > | null>(null);
   // Mỗi thẻ mới một key: thẻ giữ lựa chọn trong state, không được dùng lại state của thẻ trước.
   const [confirmKey, setConfirmKey] = useState(0);
+  // Các bước chọn chi tiết ở tab Kế hoạch (quyết định 02/12), mở từ nút "Chọn chi tiết ›" trên thẻ lên kèo.
+  const [steps, setSteps] = useState<Picked | null>(null);
   // Số liệu thẻ đề xuất đang mở (gửi kèm tin nhắn) và budget mới agent đặt cho thẻ (02/12).
   const [cardCtx, setCardCtx] = useState<CardCtx | null>(null);
   // Nhóm (quyết định 02/12): chủ quỹ thêm người, nhận đề xuất; chưa vào nhóm thì chỉ thấy thông báo chờ.
@@ -216,6 +222,7 @@ export function MemberPhone({
       if (res.reply.type === "kickoff_confirm") {
         setConfirm(res.reply);
         setConfirmKey((k) => k + 1);
+        setSteps(null);
       } else if (res.reply.type !== "text" && res.reply.type !== "card_budget")
         setConfirm(null);
       setBooking(res.reply.type === "booking_list");
@@ -301,7 +308,7 @@ export function MemberPhone({
   const tabs: [Tab, string][] = [
     ["chat", "Chat"],
     ["fund", "Quỹ"],
-    ...(plan ? ([["plan", "Kế hoạch"]] as [Tab, string][]) : []),
+    ...(plan || steps ? ([["plan", "Kế hoạch"]] as [Tab, string][]) : []),
     ...(isOwner
       ? ([["manage", waiting ? `Quản lý (${waiting})` : "Quản lý"]] as [
           Tab,
@@ -505,8 +512,11 @@ export function MemberPhone({
             {confirm && (
               <KickoffConfirm
                 key={confirmKey}
-                onContext={setCardCtx}
                 patch={budgetPatch}
+                onOpen={(p) => {
+                  setSteps(p);
+                  setTab("plan");
+                }}
                 reply={confirm}
                 sandbox={sandbox}
                 as={user.id}
@@ -687,7 +697,28 @@ export function MemberPhone({
         ) : (
           <p className="text-sm text-neutral-500">Chưa có quỹ.</p>
         ))}
-      {tab === "plan" && plan && (
+      {/* Giữ màn chọn khi sang chat hỏi agent (vd budget) rồi quay lại: chỉ ẩn, không bỏ lựa chọn. */}
+      {steps && confirm && (
+        <div className={tab === "plan" ? "" : "hidden"}>
+          <KickoffSteps
+            key={`${confirmKey}-${steps.destination}-${steps.days}-${steps.going}`}
+            reply={confirm}
+            base={steps}
+            sandbox={sandbox}
+            as={user.id}
+            onContext={setCardCtx}
+            patch={budgetPatch}
+            onBack={() => setTab("chat")}
+            onCreated={(id) => {
+              setSteps(null);
+              setConfirm(null);
+              onFundCreated(id);
+              setTab("plan");
+            }}
+          />
+        </div>
+      )}
+      {tab === "plan" && !steps && plan && (
         <PlanView plan={plan} fund={fund} sandbox={sandbox} as={user.id} />
       )}
       {tab === "manage" && fund && isOwner && (
