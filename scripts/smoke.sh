@@ -108,29 +108,30 @@ TRIP=$(jq -r .fund_id <<<"$t"); VOTE=$(jq -r .vote_id <<<"$t")
 r=$(as "$A" -X POST "$API/agent/message" -d '{"text":"Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, đi sau 3 tháng"}')
 [ "$(jq .fallback <<<"$r")" = "true" ] && [ "$(jq -r .reply.type <<<"$r")" = "form" ] || { echo "FAIL: LLM tắt thì agent phải trả form: $r"; exit 1; }
 
-echo "9b) Chủ kèo sửa kế hoạch khi đang vote: phiếu cũ xóa, dự toán tính lại; người khác không sửa được; LLM tắt → sửa tay"
+echo "9b) Đổi vé bằng chat (quyết định 02/12): ai trong nhóm cũng đổi được khi đang vote; chọn chuyến → phiếu cho cả nhóm; không qua thì giữ, qua thì áp và vote lại kế hoạch"
 as "$B" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' >/dev/null
+[ "$(as "$B" "$API/trips/$TRIP/plan" | jq .can_edit)" = "true" ] || { echo "FAIL: thành viên cũng nhắn đổi được khi nhóm đang vote"; exit 1; }
+r=$(as "$A" -X POST "$API/trips/$TRIP/plan/edit" -d '{"text":"đổi vé xe giường nằm"}')
+[ "$(jq .fallback <<<"$r")" = "true" ] && [ "$(jq -r .reply.type <<<"$r")" = "text" ] || { echo "FAIL: LLM tắt thì trả câu gợi ý nhắn lại: $r"; exit 1; }
+o=$(as "$A" -G "$API/trips/options" --data-urlencode "destination=Đà Lạt" --data-urlencode days=3 --data-urlencode people=5 --data-urlencode budget_total=15000000)
+OUT=$(jq -r '[.trips.out[] | select(.kind == "flight")][0].id' <<<"$o"); BACK=$(jq -r '[.trips.back[] | select(.kind == "flight")][0].id' <<<"$o")
+[ "$OUT" != "null" ] && [ "$BACK" != "null" ] || { echo "FAIL: Đà Lạt phải có chuyến bay đi / về: $(jq -c .trips <<<"$o")"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' "$API/trips/$TRIP/plan/transport" -d "{\"out_trip_id\":\"$BACK\",\"back_trip_id\":\"$OUT\"}")
+[ "$code" = "400" ] || { echo "FAIL: chuyến sai chiều phải 400, nhận $code"; exit 1; }
+change() { as "$B" -X POST "$API/trips/$TRIP/plan/transport" -d "{\"out_trip_id\":\"$OUT\",\"back_trip_id\":\"$BACK\"}" | jq -r .reply.type; }
+[ "$(change)" = "text" ] || { echo "FAIL: chọn chuyến phải mở phiếu"; exit 1; }
+p=$(as "$C" "$API/trips/$TRIP/plan"); CV=$(jq -r '.changes[0].vote_id' <<<"$p")
+[ "$(jq '.changes | length' <<<"$p")" = "1" ] && [ "$(jq .total <<<"$p")" = "12732500" ] || { echo "FAIL: mở phiếu chưa đổi kế hoạch: $(jq -c '{changes,total}' <<<"$p")"; exit 1; }
+for u in "$A" "$B" "$C" "$D" "$E"; do s=$(as "$u" -X POST "$API/votes/$CV/ballot" -d '{"choice":"no"}' | jq -r .status); done
 p=$(as "$A" "$API/trips/$TRIP/plan")
-[ "$(jq .can_edit <<<"$p")" = "true" ] && [ "$(as "$B" "$API/trips/$TRIP/plan" | jq .can_edit)" = "false" ] || { echo "FAIL: chỉ chủ kèo sửa được: $p"; exit 1; }
-TICKET=$(jq -r '.items[] | select(.name == "Homestay cho cả nhóm") | .id' <<<"$p")
-code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' "$API/trips/$TRIP/plan/change" -d "{\"remove\":[\"$TICKET\"]}")
-[ "$code" = "409" ] || { echo "FAIL: thành viên sửa kế hoạch phải bị 409, nhận $code"; exit 1; }
-r=$(as "$A" -X POST "$API/trips/$TRIP/plan/edit" -d '{"text":"bỏ homestay"}')
-[ "$(jq .fallback <<<"$r")" = "true" ] && [ "$(jq -r .reply.type <<<"$r")" = "text" ] || { echo "FAIL: LLM tắt thì ô nhắn sửa phải trả câu sửa tay: $r"; exit 1; }
-# Gộp 02/12 (vé từng điểm có nguồn): bỏ homestay 3tr: (11.575.000 − 3.000.000) + 10% = 9.432.500.
-r=$(as "$A" -X POST "$API/trips/$TRIP/plan/change" -d "{\"remove\":[\"$TICKET\"]}")
-[ "$(jq .total <<<"$r")" = "9432500" ] || { echo "FAIL: bỏ homestay thì dự toán 9.432.500: $r"; exit 1; }
-p=$(as "$A" "$API/trips/$TRIP/plan")
-[ "$(jq .vote.yes <<<"$p")" = "0" ] && [ "$(jq .total <<<"$p")" = "9432500" ] || { echo "FAIL: sửa xong phải xóa phiếu cũ: $p"; exit 1; }
-[ "$(jq .monthly_amount <<<"$p")" = "$(jq .monthly_amount <<<"$r")" ] || { echo "FAIL: mức góp phải tính lại: $p"; exit 1; }
-# Hạng mục ngoài danh mục cần số tiền; có số thì thêm, rồi bỏ, rồi thêm lại homestay từ danh mục → về đúng 12.732.500.
-code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $A" -H 'Content-Type: application/json' "$API/trips/$TRIP/plan/change" -d '{"add":[{"name":"BBQ","category":"activity"}]}')
-[ "$code" = "422" ] || { echo "FAIL: thêm hạng mục ngoài danh mục không có số tiền phải 422, nhận $code"; exit 1; }
-as "$A" -X POST "$API/trips/$TRIP/plan/change" -d '{"add":[{"name":"BBQ","category":"activity","amount":1500000}]}' >/dev/null
-BBQ=$(as "$A" "$API/trips/$TRIP/plan" | jq -r '.items[] | select(.name == "BBQ") | .id')
-CAT=$(jq -r '.addable[] | select(.name == "Homestay cho cả nhóm") | .catalog_id' <<<"$p")
-r=$(as "$A" -X POST "$API/trips/$TRIP/plan/change" -d "{\"remove\":[\"$BBQ\"],\"add\":[{\"catalog_id\":\"$CAT\"}]}")
-[ "$(jq .total <<<"$r")" = "12732500" ] || { echo "FAIL: thêm lại homestay thì dự toán về 12.732.500: $r"; exit 1; }
+[ "$s" = "rejected" ] && [ "$(jq .total <<<"$p")" = "12732500" ] && [ "$(jq '.changes | length' <<<"$p")" = "0" ] && [ "$(jq .vote.yes <<<"$p")" = "1" ] || { echo "FAIL: phiếu đổi không qua thì giữ kế hoạch ($s): $(jq -c '{total,changes,vote}' <<<"$p")"; exit 1; }
+[ "$(change)" = "text" ] || { echo "FAIL: mở lại phiếu đổi"; exit 1; }
+CV=$(as "$A" "$API/trips/$TRIP/plan" | jq -r '.changes[0].vote_id')
+for u in "$A" "$B" "$C" "$D" "$E"; do s=$(as "$u" -X POST "$API/votes/$CV/ballot" -d '{"choice":"yes"}' | jq -r .status); done
+p=$(as "$A" "$API/trips/$TRIP/plan"); TOTAL=$(jq .total <<<"$p")
+[ "$s" = "passed" ] && [ "$(jq '[.tickets[] | select(.kind == "flight")] | length' <<<"$p")" = "2" ] && [ "$TOTAL" != "12732500" ] || { echo "FAIL: phiếu đổi qua thì đi máy bay ($s): $(jq -c '{total,tickets}' <<<"$p")"; exit 1; }
+[ "$(jq .vote.yes <<<"$p")" = "0" ] && [ "$(jq '[.plan_days[0].activities[].title | select(test("máy bay"))] | length > 0' <<<"$p")" = "true" ] || { echo "FAIL: đổi xong phải vote lại kế hoạch, lịch có giờ lên máy bay: $(jq -c '{vote,d:.plan_days[0].activities}' <<<"$p")"; exit 1; }
+[ "$(as "$A" "$API/funds/$TRIP/feed" | jq '[.items[] | select(.text | startswith("Đã đổi kế hoạch"))] | length')" = "1" ] || { echo "FAIL: phải báo đã đổi trong nhóm"; exit 1; }
 
 echo "10) Cả nhóm vote kế hoạch (chưa ai góp vẫn bầu được); không đóng sớm: 3/5 đồng ý vẫn mở, đủ 5 người → thông qua → chủ quỹ xác nhận lập quỹ"
 for u in "$B" "$C"; do as "$u" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' >/dev/null; done
@@ -150,7 +151,8 @@ for u in "$A" "$B" "$C"; do as "$u" -X POST "$API/votes/$BV/ballot" -d '{"choice
 as "$D" -X POST "$API/votes/$BV/ballot" -d '{"choice":"d"}' >/dev/null
 [ "$(as "$E" -X POST "$API/votes/$BV/ballot" -d '{"choice":"a"}' | jq -r .status)" = "passed" ] || { echo "FAIL: đủ 5 người, 10% nhiều phiếu nhất phải thắng"; exit 1; }
 p=$(as "$A" "$API/trips/$TRIP/plan")
-[ "$(jq .total <<<"$p")" = "12732500" ] && [ "$(jq .buffer_vote.result <<<"$p")" = '"b"' ] || { echo "FAIL: dự phòng 10% giữ dự toán 12.732.500: $(jq -c '{total,buffer_vote}' <<<"$p")"; exit 1; }
+[ "$(jq .total <<<"$p")" = "$TOTAL" ] && [ "$(jq .buffer_vote.result <<<"$p")" = '"b"' ] || { echo "FAIL: dự phòng 10% giữ dự toán $TOTAL: $(jq -c '{total,buffer_vote}' <<<"$p")"; exit 1; }
+EXPECT=$(jq .monthly_amount <<<"$p")  # dự toán đổi ở 9b (máy bay) nên mức góp tính lại
 PROP=$(as "$A" "$API/funds/$TRIP/feed" | jq -r '[.items[] | select(.card.type == "proposal")][0].card.proposal_id')
 [ "$PROP" != "null" ] || { echo "FAIL: chủ quỹ phải nhận thẻ lập quỹ"; exit 1; }
 as "$A" -X POST "$API/proposals/$PROP/confirm" >/dev/null

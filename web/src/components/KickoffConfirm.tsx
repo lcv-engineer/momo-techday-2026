@@ -67,7 +67,7 @@ export function KickoffConfirm({
 
   // Tầng 2: lựa chọn của điểm đến.
   const [opts, setOpts] = useState<TripOptions | null>(null);
-  const [transport, setTransport] = useState<"bus" | "flight" | null>(reply.form.transport ?? null);
+  const [transport, setTransport] = useState<"bus" | "flight" | "train" | null>(reply.form.transport ?? null);
   const [stay, setStay] = useState(0);
   const [food, setFood] = useState(0);
   const [sights, setSights] = useState<string[]>([]);
@@ -166,7 +166,7 @@ export function KickoffConfirm({
   const toggle = (id: string) => setPicked((p) => (id === as ? p : p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const toggleSight = (id: string) => setSights((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   // Đổi xe / máy bay: chọn sẵn chuyến rẻ nhất mỗi chiều của loại đó.
-  const pickKind = (kind: "bus" | "flight") => {
+  const pickKind = (kind: "bus" | "flight" | "train") => {
     setTransport(kind);
     if (!o) return;
     setOutTrip(o.trips.out.find((t) => t.kind === kind)?.id ?? null);
@@ -334,14 +334,14 @@ export function KickoffConfirm({
           </p>
           <div>
             <p className="text-xs font-medium">Phương tiện (từ {o.origin}, giá một chiều mỗi người · giá giả lập)</p>
-            <div className="mt-1 grid grid-cols-2 gap-1">
+            <div className={`mt-1 grid gap-1 ${o.transport.length > 2 ? "grid-cols-3" : "grid-cols-2"}`}>
               {o.transport.map((t) => (
                 <button
                   key={t.kind}
                   className={`rounded-lg border px-2 py-1.5 text-xs ${transport === t.kind ? "border-brand-400 bg-brand-50 font-semibold" : "border-neutral-200"}`}
                   onClick={() => pickKind(t.kind)}
                 >
-                  {t.kind === "bus" ? "Xe" : "Máy bay"}
+                  {t.kind === "bus" ? "Xe" : t.kind === "train" ? "Tàu" : "Máy bay"}
                   {t.travel_min && <span className="font-normal text-neutral-500"> · {hours(t.travel_min)}</span>}
                   {o.recommended.transport === t.kind && (
                     <span className="ml-1 rounded-full bg-emerald-100 px-1.5 text-[10px] font-normal text-emerald-800">gợi ý</span>

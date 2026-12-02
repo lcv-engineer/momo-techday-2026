@@ -66,11 +66,20 @@ async function call<T>(
 export const api = {
   /** `ownerOnly`: nhóm mới chỉ có chủ quỹ (An), chủ quỹ tự thêm từng người (demo, quyết định 02/12). */
   createSandbox: (ownerOnly = false) =>
-    call<Sandbox>("/sandbox", { method: "POST", body: JSON.stringify(ownerOnly ? { group: "owner_only" } : {}) }),
+    call<Sandbox>("/sandbox", {
+      method: "POST",
+      body: JSON.stringify(ownerOnly ? { group: "owner_only" } : {}),
+    }),
   /** Nhóm: thành viên, danh bạ chưa vào nhóm, vai trò của mình; chủ quỹ thấy thêm đề xuất của thành viên. */
-  group: (sb: Sandbox, as: string) => call<Group>("/group", { sandbox: sb, as }),
+  group: (sb: Sandbox, as: string) =>
+    call<Group>("/group", { sandbox: sb, as }),
   addMember: (sb: Sandbox, as: string, userId: string) =>
-    call<{ user_id: string; name: string }>("/group/members", { method: "POST", sandbox: sb, as, body: JSON.stringify({ user_id: userId }) }),
+    call<{ user_id: string; name: string }>("/group/members", {
+      method: "POST",
+      sandbox: sb,
+      as,
+      body: JSON.stringify({ user_id: userId }),
+    }),
   me: (sb: Sandbox, as: string) => call<Me>("/me", { sandbox: sb, as }),
   transfer: (
     sb: Sandbox,
@@ -272,7 +281,7 @@ export type TripPlan = {
   /** Vé đi lại đã chọn (lịch chuyến): ngày, giờ đi/đến (phút, có thể ≥ 1440 = hôm sau), giá/người, tổng, trạng thái. */
   tickets: {
     direction: "out" | "back";
-    kind: "bus" | "flight";
+    kind: "bus" | "flight" | "train";
     name: string;
     date_sim: string | null;
     depart_min: number;
@@ -292,23 +301,17 @@ export type TripPlan = {
   pact: Pact | null;
   pact_accepted: number;
   pact_accepted_by_me: boolean;
-  /** Chủ kèo, nhóm đang vote kế hoạch: sửa được (TS §5 `plan.edit`). */
+  /** Nhóm đang vote kế hoạch: ai cũng nhắn agent để đổi (quyết định 02/12). */
   can_edit: boolean;
-  /** Hạng mục thêm tay được: theo mã danh mục, hoặc theo loại (ăn uống ước tính). */
-  addable: {
-    catalog_id?: string;
-    category?: string;
-    name: string;
-    est_amount: number;
+  /** Phiếu đổi kế hoạch đang mở. */
+  changes: {
+    vote_id: string;
+    summary: string;
+    by: string;
+    yes: number;
+    no: number;
+    my_choice: string | null;
   }[];
-};
-
-/** Một hạng mục thêm khi sửa tay: mã danh mục, loại có giá ước tính, hoặc tên + loại + số tiền cả nhóm. */
-export type PlanAdd = {
-  catalog_id?: string;
-  category?: string;
-  name?: string;
-  amount?: number;
 };
 
 /** Một ngày trong lịch trình; `stops` là điểm tham quan đã xếp giờ (kế hoạch cũ không có). */
@@ -373,6 +376,16 @@ export type AgentReply =
   /** "mua vé" của chủ quỹ: hiện danh sách tick chọn của quỹ `fund_id`. */
   | { type: "booking_list"; text: string; fund_id: string }
   | { type: "need_time"; text: string; obligation_id: string }
+  /** Nhắn đổi vé: agent hỏi lại đổi sang loại nào, kèm lịch chuyến đi / về theo từng loại. */
+  | {
+      type: "transport_change";
+      text: string;
+      fund_id: string;
+      current: string | null;
+      wanted: string | null;
+      people: number;
+      kinds: { kind: Trip["kind"]; label: string; out: Trip[]; back: Trip[] }[];
+    }
   | {
       type: "plan_edit";
       text: string;
@@ -397,7 +410,7 @@ export type AgentReply =
         days: number | null;
         depart_in_months: number | null;
         split_mode: "equal" | "items" | null;
-        transport: "bus" | "flight" | null;
+        transport: "bus" | "flight" | "train" | null;
       };
       day_choices: number[];
       suggestions: {
@@ -438,7 +451,7 @@ export type KickoffForm = {
   /** UC10: kế hoạch nháp được thay (giữ chủ quỹ cũ). */
   replaces_fund_id?: string | null;
   /** Đi xe hay bay; bỏ trống = agent gợi ý theo quãng đường (xe ≤ 10 giờ). */
-  transport?: "bus" | "flight";
+  transport?: "bus" | "flight" | "train";
   /** Thẻ đề xuất: lập kế hoạch đúng các mục đã tick. Hạng 0 = giá ước tính chung. */
   selection?: {
     sight_ids: string[];
@@ -469,7 +482,7 @@ export type Group = {
 
 export type Trip = {
   id: string;
-  kind: "bus" | "flight";
+  kind: "bus" | "flight" | "train";
   name: string;
   price: number;
   depart_min: number;
@@ -489,7 +502,7 @@ export type TripOptions =
       budget_total: number;
       buffer_pct: number;
       transport: {
-        kind: "bus" | "flight";
+        kind: "bus" | "flight" | "train";
         name: string;
         price: number;
         travel_min: number | null;
@@ -508,7 +521,7 @@ export type TripOptions =
       /** Lịch chuyến một chiều (giá giả lập có căn cứ): chiều đi ngày đầu, chiều về ngày cuối. */
       trips: { out: Trip[]; back: Trip[] };
       recommended: {
-        transport: "bus" | "flight" | null;
+        transport: "bus" | "flight" | "train" | null;
         stay_tier: number;
         food_tier: number;
         sight_ids: string[];
@@ -577,13 +590,26 @@ export const funds = {
         body: JSON.stringify({ text }),
       },
     ),
-  /** Sửa tay: áp ngay, cả nhóm vote lại. */
-  planChange: (
+  /** Đổi vé đi lại: mở phiếu cho cả nhóm (thẻ `transport_change` của agent). */
+  planTransport: (
     sb: Sandbox,
     as: string,
     fundId: string,
-    change: { remove?: string[]; add?: PlanAdd[] },
-  ) => post(`/trips/${fundId}/plan/change`, sb, as, change),
+    outTripId: string,
+    backTripId: string,
+  ) =>
+    call<{ intent: string; fallback: boolean; reply: AgentReply }>(
+      `/trips/${fundId}/plan/transport`,
+      {
+        method: "POST",
+        sandbox: sb,
+        as,
+        body: JSON.stringify({
+          out_trip_id: outTripId,
+          back_trip_id: backTripId,
+        }),
+      },
+    ),
   /** Góp từ ví; bỏ `amount` = góp hết phần còn thiếu. */
   pay: (sb: Sandbox, as: string, obligationId: string, amount?: number) =>
     post(`/obligations/${obligationId}/pay`, sb, as, {
@@ -649,14 +675,24 @@ export const funds = {
       `/destinations/research?destination=${encodeURIComponent(destination)}`,
       { sandbox: sb, as },
     ),
-  agent: (sb: Sandbox, as: string, text: string, fundId?: string, card?: CardCtx | null) =>
+  agent: (
+    sb: Sandbox,
+    as: string,
+    text: string,
+    fundId?: string,
+    card?: CardCtx | null,
+  ) =>
     call<{ intent: string; fallback: boolean; reply: AgentReply }>(
       "/agent/message",
       {
         method: "POST",
         sandbox: sb,
         as,
-        body: JSON.stringify({ text, fund_id: fundId, card: card ?? undefined }),
+        body: JSON.stringify({
+          text,
+          fund_id: fundId,
+          card: card ?? undefined,
+        }),
       },
     ),
   bankTransfer: (

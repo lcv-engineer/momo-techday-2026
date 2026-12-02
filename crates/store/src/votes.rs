@@ -87,7 +87,7 @@ pub async fn eligible_voters(conn: &mut PgConnection, fund_id: Uuid, subject: &s
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT m.user_id FROM fund_members m JOIN funds f ON f.id = m.fund_id
           WHERE m.fund_id = $1 AND m.left_at IS NULL AND m.user_id IS DISTINCT FROM f.honoree_id
-            AND ($2 IN ('plan', 'destination', 'buffer', 'package') OR EXISTS (
+            AND ($2 IN ('plan', 'destination', 'buffer', 'package', 'plan_change') OR EXISTS (
                  SELECT 1 FROM payments p JOIN obligations o ON o.id = p.obligation_id
                   WHERE p.fund_id = m.fund_id AND o.user_id = m.user_id
                     AND (p.source <> 'cash' OR p.cash_state = 'confirmed'))
@@ -159,6 +159,22 @@ pub async fn settle_vote(
             crate::buffer::propose_trip_fund_if_ready(conn, session_id, fund_id, now).await?;
         }
         ("purchase", "passed") => purchase_after_vote(conn, &decided).await?,
+        // Đổi kế hoạch: qua thì áp; hòa thì chủ quỹ quyết (thẻ xác nhận); không qua thì bỏ.
+        ("plan_change", "passed") => {
+            if let Some(change) = subject_id {
+                crate::buffer::apply_plan_change(conn, session_id, fund_id, change, now).await?;
+            }
+        }
+        ("plan_change", "owner_decides") => {
+            let payload = serde_json::json!({ "change_id": subject_id });
+            let text = "Phiếu đổi kế hoạch hòa. Bạn quyết: bấm xác nhận để đổi.";
+            owner_proposal(conn, session_id, fund_id, owner, "plan_change", payload, text, now).await?;
+        }
+        ("plan_change", "rejected") => {
+            if let Some(change) = subject_id {
+                crate::buffer::reject_plan_change(conn, change).await?;
+            }
+        }
         ("purchase", "owner_decides") => {
             let payload = serde_json::json!({ "plan_item_id": subject_id });
             let text = "Biểu quyết mua hòa phiếu. Bạn quyết: bấm xác nhận để mua.";

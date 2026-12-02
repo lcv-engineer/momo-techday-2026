@@ -244,3 +244,107 @@ pub async fn propose_trip_fund_if_ready(
         .await?;
     Ok(())
 }
+
+/// Phiếu đổi kế hoạch (`plan_change`, quyết định 02/12) thông qua: bỏ / thêm đúng các dòng đã tính lúc mở phiếu, thay
+/// lịch trình nếu có, tính lại dự phòng (giữ mức %) và mức góp. Phiếu kế hoạch còn mở thì xóa phiếu cũ, gia hạn 24 giờ
+/// để cả nhóm vote lại. Quỹ đã lập, hoặc hạng mục cần bỏ đã đổi / đã mua → không áp, báo trong chat.
+pub async fn apply_plan_change(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+    fund_id: Uuid,
+    change_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    type Row = (String, Vec<Uuid>, Value, Option<Value>, String, i32);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT c.summary, c.remove_ids, c.add_lines, c.plan_days, f.status, t.buffer_pct
+           FROM plan_changes c JOIN funds f ON f.id = c.fund_id JOIN trips t ON t.fund_id = c.fund_id
+          WHERE c.id = $1 AND c.fund_id = $2 AND c.status = 'voting' FOR UPDATE OF c, f",
+    )
+    .bind(change_id)
+    .bind(fund_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((summary, remove, add, plan_days, status, pct)) = row else { return Ok(()) };
+    let (still,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM plan_items WHERE fund_id = $1 AND id = ANY($2) AND status = 'planned'")
+            .bind(fund_id)
+            .bind(&remove)
+            .fetch_one(&mut *conn)
+            .await?;
+    if status != "draft" || still != remove.len() as i64 {
+        sqlx::query("UPDATE plan_changes SET status = 'stale' WHERE id = $1")
+            .bind(change_id)
+            .execute(&mut *conn)
+            .await?;
+        let text = "Phiếu đổi kế hoạch đã thông qua nhưng kế hoạch đã khác lúc mở phiếu (đã lập quỹ hoặc đã mua), \
+                    mình chưa áp. Nhắn lại agent để đổi theo kế hoạch hiện tại nhé.";
+        let m = NewMessage { session_id, fund_id, to_user: None, text, card: None, draft: false, at_sim: now };
+        return post_message(conn, m).await.map(|_| ());
+    }
+    sqlx::query("DELETE FROM plan_items WHERE fund_id = $1 AND id = ANY($2)")
+        .bind(fund_id)
+        .bind(&remove)
+        .execute(&mut *conn)
+        .await?;
+    for l in add.as_array().into_iter().flatten() {
+        sqlx::query(
+            "INSERT INTO plan_items (id, fund_id, category, name, est_amount, catalog_id) VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(fund_id)
+        .bind(l["category"].as_str().unwrap_or("activity"))
+        .bind(l["name"].as_str().unwrap_or_default())
+        .bind(l["amount"].as_i64().unwrap_or(0))
+        .bind(l["catalog_id"].as_str().and_then(|s| s.parse::<Uuid>().ok()))
+        .execute(&mut *conn)
+        .await?;
+    }
+    if let Some(days) = plan_days {
+        sqlx::query("UPDATE trips SET plan = $2 WHERE fund_id = $1")
+            .bind(fund_id)
+            .bind(days)
+            .execute(&mut *conn)
+            .await?;
+    }
+    let (total, monthly, months) = recompute(conn, fund_id, pct.max(0) as u32).await?;
+    sqlx::query("UPDATE plan_changes SET status = 'applied' WHERE id = $1").bind(change_id).execute(&mut *conn).await?;
+
+    // Phiếu kế hoạch còn mở: kế hoạch đã khác cái mọi người bầu → xóa phiếu, gia hạn và hẹn đóng lại.
+    let plan_vote: Option<(Uuid,)> =
+        sqlx::query_as("SELECT id FROM votes WHERE fund_id = $1 AND subject = 'plan' AND status = 'open'")
+            .bind(fund_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let again = if let Some((vote_id,)) = plan_vote {
+        let closes = now + chrono::Duration::hours(24);
+        sqlx::query("DELETE FROM ballots WHERE vote_id = $1").bind(vote_id).execute(&mut *conn).await?;
+        sqlx::query("UPDATE votes SET closes_at_sim = $2 WHERE id = $1")
+            .bind(vote_id)
+            .bind(closes)
+            .execute(&mut *conn)
+            .await?;
+        crate::schedule_job(conn, session_id, Some(fund_id), "vote_close", closes, json!({ "vote_id": vote_id }))
+            .await?;
+        " Kế hoạch đã đổi nên phiếu kế hoạch cũ đã xóa, cả nhóm vote lại nhé!"
+    } else {
+        ""
+    };
+    refresh_buffer_vote(conn, fund_id).await?;
+    let text = format!(
+        "Đã đổi kế hoạch: {summary} Dự toán mới {}, mỗi người góp {}/tháng trong {months} tháng.{again}",
+        fmt_vnd(total),
+        fmt_vnd(monthly)
+    );
+    let m = NewMessage { session_id, fund_id, to_user: None, text: &text, card: None, draft: false, at_sim: now };
+    post_message(conn, m).await.map(|_| ())
+}
+
+/// Phiếu đổi kế hoạch không qua: đánh dấu để không áp nhầm về sau.
+pub async fn reject_plan_change(conn: &mut PgConnection, change_id: Uuid) -> Result<(), StoreError> {
+    sqlx::query("UPDATE plan_changes SET status = 'rejected' WHERE id = $1 AND status = 'voting'")
+        .bind(change_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}

@@ -1,10 +1,11 @@
-//! Sửa kế hoạch chuyến đi (TS §5 `plan.edit`, quyết định 02/12): chỉ chủ kèo, chỉ khi nhóm đang vote kế hoạch.
-//! Sửa xong tính lại dự toán và mức góp, xóa phiếu cũ, cả nhóm vote lại 24 giờ. Lịch trình theo ngày giữ nguyên.
-//! - Nhắn câu (màn kế hoạch hoặc khung agent) → `plan.edit` đề xuất → thẻ xác nhận (proposal `edit_plan`).
-//! - Sửa tay trên màn kế hoạch → áp ngay (bấm nút đã là xác nhận).
+//! Đổi kế hoạch chuyến đi bằng chat (quyết định 02/12): ai trong nhóm cũng nhắn được, khi nhóm đang vote kế hoạch.
+//! Agent hỏi lại cho rõ (đổi vé thì đưa lịch chuyến xe / tàu / máy bay để chọn), rồi mở phiếu `plan_change` cho cả
+//! nhóm. Phần đổi tính giá sẵn lúc mở phiếu; phiếu qua thì store áp, tính lại dự toán, mức góp và vote lại kế hoạch.
+//! - Câu thêm / bỏ hạng mục → thẻ xác nhận (proposal `edit_plan`), bấm Xác nhận = mở phiếu.
+//! - Câu đổi vé → thẻ chọn chuyến (`transport_change`), bấm "Mở phiếu cho cả nhóm" = `POST /trips/:id/plan/transport`.
 //!
 //! Giá do code tính: hạng mục trong danh mục theo giá seed, ăn uống theo giá ước tính mỗi người mỗi ngày;
-//! hạng mục ngoài danh mục phải có số tiền do người dùng ghi (bằng câu thì số đó phải có trong câu).
+//! hạng mục ngoài danh mục phải có số tiền ghi trong câu người dùng.
 
 use axum::{
     extract::{Path, State},
@@ -14,13 +15,16 @@ use chrono::{DateTime, Duration, Utc};
 use domain::{guard, plan};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use store::{fmt_vnd, sqlx::PgConnection, NewMessage};
+use store::{fmt_vnd, sqlx::PgConnection, NewVote};
 use uuid::Uuid;
 
 use crate::{
     ctx::Ctx,
     error::{ApiError, ApiResult},
-    routes::trips::{category_label, load_pricing, Pricing, BUFFER_PCT, DEFAULT_ORIGIN, FUND_CAP, VOTE_HOURS},
+    routes::trips::{
+        catalog_kind, category_label, load_pricing, retime, trips_by_kind, Pricing, BUFFER_PCT, DEFAULT_ORIGIN,
+        FUND_CAP, VOTE_HOURS,
+    },
     state::AppState,
 };
 
@@ -47,22 +51,23 @@ pub struct ChangeReq {
     pub add: Vec<AddReq>,
 }
 
-/// Chuyến đi đang sửa được: quỹ nháp, vote kế hoạch mới nhất còn mở, người gọi là chủ kèo.
+/// Chuyến đi đang đổi được: quỹ nháp, vote kế hoạch mới nhất còn mở, người gọi đang trong quỹ.
 pub struct Editable {
     destination: String,
+    origin: String,
     days: u32,
     lock: DateTime<Utc>,
-    vote_id: Uuid,
+    plan_days: Value,
 }
 
-/// `lock = true` khóa dòng quỹ để hai lần sửa không chồng nhau.
+/// `lock = true` khóa dòng quỹ để hai lần đổi không chồng nhau.
 pub async fn editable(conn: &mut PgConnection, ctx: &Ctx, fund_id: Uuid, lock: bool) -> ApiResult<Editable> {
-    type Row = (Uuid, String, String, i32, DateTime<Utc>, Option<Uuid>, Option<String>);
+    type Row = (String, String, String, i32, DateTime<Utc>, Option<String>, Option<Value>);
     let sql = format!(
-        "SELECT f.owner_id, f.status, COALESCE(t.destination, ''), t.days, f.deadline_sim, v.id, v.status
+        "SELECT f.status, COALESCE(t.destination, ''), t.origin, t.days, f.deadline_sim, v.status, t.plan
            FROM funds f JOIN trips t ON t.fund_id = f.id
            JOIN fund_members m ON m.fund_id = f.id AND m.user_id = $3 AND m.left_at IS NULL
-           LEFT JOIN LATERAL (SELECT id, status FROM votes WHERE fund_id = f.id AND subject = 'plan'
+           LEFT JOIN LATERAL (SELECT status FROM votes WHERE fund_id = f.id AND subject = 'plan'
                                ORDER BY closes_at_sim DESC LIMIT 1) v ON true
           WHERE f.id = $1 AND f.session_id = $2 {}",
         if lock { "FOR UPDATE OF f" } else { "" }
@@ -73,15 +78,22 @@ pub async fn editable(conn: &mut PgConnection, ctx: &Ctx, fund_id: Uuid, lock: b
         .bind(ctx.user.0)
         .fetch_optional(&mut *conn)
         .await?;
-    let (owner, status, destination, days, lock, vote_id, vote_status) =
+    let (status, destination, origin, days, lock, vote_status, plan_days) =
         row.ok_or(ApiError::NotFound("không tìm thấy chuyến đi"))?;
-    if owner != ctx.user.0 {
-        return Err(ApiError::Conflict("chỉ chủ kèo sửa được kế hoạch"));
+    match (status.as_str(), vote_status.as_deref()) {
+        ("draft", Some("open")) => Ok(Editable {
+            destination,
+            origin: if origin.trim().is_empty() { DEFAULT_ORIGIN.into() } else { origin },
+            days: days as u32,
+            lock,
+            plan_days: plan_days.unwrap_or(Value::Null),
+        }),
+        _ => Err(ApiError::Conflict("chỉ đổi được kế hoạch khi nhóm đang vote kế hoạch")),
     }
-    match (status.as_str(), vote_id, vote_status.as_deref()) {
-        ("draft", Some(vote_id), Some("open")) => Ok(Editable { destination, days: days as u32, lock, vote_id }),
-        _ => Err(ApiError::Conflict("chỉ sửa được kế hoạch khi nhóm đang vote kế hoạch")),
-    }
+}
+
+async fn pricing_of(conn: &mut PgConnection, e: &Editable) -> ApiResult<Pricing> {
+    load_pricing(conn, &e.destination, &e.origin).await?.ok_or(ApiError::NotFound("chưa có giá cho điểm đến này"))
 }
 
 /// Một hạng mục đang có (không gồm dự phòng).
@@ -235,96 +247,53 @@ fn summary(pv: &Preview, adds: &[NewLine]) -> String {
     )
 }
 
-/// Áp thay đổi: thay hạng mục, tính lại dự phòng + mức góp, xóa phiếu cũ và mở lại vote 24 giờ.
-pub async fn apply(conn: &mut PgConnection, ctx: &Ctx, fund_id: Uuid, req: &ChangeReq) -> ApiResult<Value> {
-    let e = editable(conn, ctx, fund_id, true).await?;
-    let pricing = load_pricing(conn, &e.destination, DEFAULT_ORIGIN)
-        .await?
-        .ok_or(ApiError::NotFound("chưa có giá cho điểm đến này"))?;
-    let have = items(conn, fund_id).await?;
-    let people = people(conn, fund_id).await?;
-    let adds = price_adds(&pricing, &have, &req.add, people, e.days)?;
+/// Mở phiếu `plan_change` cho cả nhóm với phần đổi đã tính giá. Trả câu trả lời cho người đề xuất.
+#[allow(clippy::too_many_arguments)]
+async fn open_change(
+    conn: &mut PgConnection,
+    ctx: &Ctx,
+    fund_id: Uuid,
+    summary: &str,
+    remove: &[Uuid],
+    adds: &[NewLine],
+    plan_days: Option<Value>,
+) -> ApiResult<Value> {
+    let id = Uuid::new_v4();
     let now = ctx.session.now();
-    let pv = preview(&have, &req.remove, &adds, people, e.lock, now)?;
-    if req.remove.is_empty() && adds.is_empty() {
-        return Err(ApiError::BadRequest("không có gì để sửa".into()));
-    }
-
-    store::sqlx::query("DELETE FROM plan_items WHERE fund_id = $1 AND (id = ANY($2) OR category = 'buffer')")
-        .bind(fund_id)
-        .bind(&req.remove)
-        .execute(&mut *conn)
-        .await?;
-    let kept: i64 = have.iter().filter(|i| !req.remove.contains(&i.id)).map(|i| i.amount).sum();
-    let buffer = pv.total - kept - adds.iter().map(|l| l.3).sum::<i64>();
-    let buffer_line = (buffer > 0).then(|| ("buffer".to_string(), format!("Dự phòng {BUFFER_PCT}%"), None, buffer));
-    for (category, name, catalog_id, amount) in adds.iter().chain(buffer_line.iter()) {
-        store::sqlx::query(
-            "INSERT INTO plan_items (id, fund_id, category, name, est_amount, catalog_id) VALUES ($1,$2,$3,$4,$5,$6)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(fund_id)
-        .bind(category)
-        .bind(name)
-        .bind(amount)
-        .bind(catalog_id)
-        .execute(&mut *conn)
-        .await?;
-    }
-    store::sqlx::query("UPDATE trips SET monthly_amount = $2 WHERE fund_id = $1")
-        .bind(fund_id)
-        .bind(pv.monthly)
-        .execute(&mut *conn)
-        .await?;
-
-    // Kế hoạch đã khác cái mọi người bầu: xóa phiếu, gia hạn và hẹn đóng lại. Việc đóng cũ chạy trước hạn mới
-    // chỉ đếm lại phiếu (lúc đó chưa đủ) nên không đóng nhầm.
-    let closes = now + Duration::hours(VOTE_HOURS);
-    store::sqlx::query("DELETE FROM ballots WHERE vote_id = $1").bind(e.vote_id).execute(&mut *conn).await?;
-    store::sqlx::query("UPDATE votes SET closes_at_sim = $2 WHERE id = $1")
-        .bind(e.vote_id)
-        .bind(closes)
-        .execute(&mut *conn)
-        .await?;
-    store::schedule_job(conn, ctx.session.id, Some(fund_id), "vote_close", closes, json!({ "vote_id": e.vote_id }))
-        .await?;
-    // Phiếu dự phòng đang mở ghi số theo dự toán cũ: tính lại từng mức và xóa phiếu đã bầu (gộp 02/12).
-    store::refresh_buffer_vote(conn, fund_id).await?;
-    let text = format!("Chủ kèo đã sửa kế hoạch: {} Phiếu cũ đã xóa, cả nhóm vote lại nhé!", summary(&pv, &adds));
-    let card =
-        json!({ "type": "vote", "vote_id": e.vote_id, "subject": "plan", "closes_at_sim": closes, "options": null });
-    store::post_message(
-        conn,
-        NewMessage {
-            session_id: ctx.session.id,
-            fund_id,
-            to_user: None,
-            text: &text,
-            card: Some(card),
-            draft: false,
-            at_sim: now,
-        },
+    let add: Vec<Value> =
+        adds.iter().map(|l| json!({ "category": l.0, "name": l.1, "catalog_id": l.2, "amount": l.3 })).collect();
+    store::sqlx::query(
+        "INSERT INTO plan_changes (id, fund_id, proposer_id, summary, remove_ids, add_lines, plan_days, created_at_sim)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
     )
+    .bind(id)
+    .bind(fund_id)
+    .bind(ctx.user.0)
+    .bind(summary)
+    .bind(remove)
+    .bind(Value::Array(add))
+    .bind(plan_days)
+    .bind(now)
+    .execute(&mut *conn)
     .await?;
-    Ok(
-        json!({ "fund_id": fund_id, "vote_id": e.vote_id, "total": pv.total, "monthly_amount": pv.monthly, "months": pv.months }),
-    )
-}
-
-/// `POST /trips/:fund_id/plan/change {remove[], add[]}`: sửa tay trên màn kế hoạch, áp ngay.
-pub async fn change(
-    State(state): State<AppState>,
-    ctx: Ctx,
-    Path(fund_id): Path<Uuid>,
-    Json(req): Json<ChangeReq>,
-) -> ApiResult<Json<Value>> {
-    if req.remove.len() + req.add.len() > 20 {
-        return Err(ApiError::BadRequest("sửa tối đa 20 hạng mục một lần".into()));
-    }
-    let mut tx = state.pool.begin().await?;
-    let out = apply(&mut tx, &ctx, fund_id, &req).await?;
-    tx.commit().await?;
-    Ok(Json(out))
+    let (name,): (String,) = store::sqlx::query_as("SELECT display_name FROM users WHERE id = $1")
+        .bind(ctx.user.0)
+        .fetch_one(&mut *conn)
+        .await?;
+    let question = format!("{name} đề xuất đổi kế hoạch: {summary} Cả nhóm bầu nhé!");
+    let v = NewVote {
+        session_id: ctx.session.id,
+        fund_id,
+        subject: "plan_change",
+        subject_id: Some(id),
+        proposer: ctx.user.0,
+        question: &question,
+        closes_at_sim: now + Duration::hours(VOTE_HOURS),
+        options: None,
+    };
+    store::open_vote_with(conn, v, now).await?;
+    Ok(json!({ "type": "text",
+               "text": format!("Mình đã mở phiếu cho cả nhóm: {summary} Đủ người bầu (hoặc hết 24 giờ) là có kết quả.") }))
 }
 
 #[derive(Deserialize)]
@@ -352,8 +321,8 @@ fn say(text: impl Into<String>) -> Value {
     json!({ "type": "text", "text": text.into() })
 }
 
-/// Câu sửa kế hoạch → thẻ xác nhận (proposal `edit_plan`), hoặc câu hỏi lại. Trả (LLM lỗi?, câu trả lời).
-/// Không phải chủ kèo / không còn vote thì trả lời bằng câu, không gọi LLM.
+/// Câu đổi kế hoạch → thẻ xác nhận (proposal `edit_plan`, xác nhận = mở phiếu), thẻ chọn vé khi câu bỏ vé đi lại mà
+/// chưa nói đổi sang gì, hoặc câu hỏi lại. Trả (LLM lỗi?, câu trả lời). Không còn vote thì trả lời bằng câu.
 pub async fn from_text(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -> ApiResult<(bool, Value)> {
     let mut conn = state.pool.acquire().await?;
     let e = match editable(&mut conn, ctx, fund_id, false).await {
@@ -361,9 +330,7 @@ pub async fn from_text(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -
         Err(ApiError::Conflict(m)) => return Ok((false, say(format!("Mình chưa sửa được: {m}.")))),
         Err(err) => return Err(err),
     };
-    let pricing = load_pricing(&mut conn, &e.destination, DEFAULT_ORIGIN)
-        .await?
-        .ok_or(ApiError::NotFound("chưa có giá cho điểm đến này"))?;
+    let pricing = pricing_of(&mut conn, &e).await?;
     let have = items(&mut conn, fund_id).await?;
     let people = people(&mut conn, fund_id).await?;
     drop(conn);
@@ -388,7 +355,7 @@ pub async fn from_text(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -
     if out.fallback_used {
         return Ok((
             true,
-            say("Mình chưa sửa được bằng câu lúc này. Bạn bỏ hoặc thêm hạng mục ngay trên màn kế hoạch nhé."),
+            say("Mình chưa hiểu câu đổi lúc này. Thử: \u{201c}đổi vé xe\u{201d}, \u{201c}bỏ vé tham quan\u{201d}, \u{201c}thêm BBQ 1,5tr\u{201d}."),
         ));
     }
 
@@ -412,6 +379,16 @@ pub async fn from_text(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -
         } else {
             missing.push(a.name.trim().to_string());
         }
+    }
+    // Bỏ vé đi lại mà không thêm gì thay: hỏi lại đổi sang xe / tàu / máy bay, đưa lịch chuyến để chọn.
+    let drops_transport = remove.iter().any(|r| have.iter().any(|i| i.id == *r && i.category == "transport"));
+    let adds_transport = add.iter().any(|a| {
+        a.category.as_deref() == Some("transport")
+            || a.catalog_id
+                .is_some_and(|id| catalog_kind(&pricing, id).is_some_and(|k| matches!(k, "bus" | "flight" | "train")))
+    });
+    if drops_transport && !adds_transport {
+        return Ok((false, transport_choices(state, ctx, fund_id, None).await?));
     }
     if let Some(first) = missing.first() {
         return Ok((
@@ -443,7 +420,7 @@ pub async fn from_text(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -
     .bind(json!({ "fund_id": fund_id, "change": change }))
     .execute(&mut *conn)
     .await?;
-    let text = format!("Sửa kế hoạch: {} Bấm Xác nhận để áp, cả nhóm sẽ vote lại.", summary(&pv, &adds));
+    let text = format!("Đổi kế hoạch: {} Bấm Xác nhận để mở phiếu cho cả nhóm.", summary(&pv, &adds));
     let added: Vec<Value> = adds.iter().map(|l| json!({ "name": l.1, "amount": l.3 })).collect();
     Ok((
         false,
@@ -453,7 +430,7 @@ pub async fn from_text(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -
     ))
 }
 
-/// Xác nhận proposal `edit_plan`.
+/// Xác nhận proposal `edit_plan`: tính lại giá theo kế hoạch hiện tại rồi mở phiếu cho cả nhóm.
 pub async fn execute(conn: &mut PgConnection, ctx: &Ctx, payload: &Value) -> ApiResult<Uuid> {
     let fund_id: Uuid = payload
         .get("fund_id")
@@ -462,28 +439,103 @@ pub async fn execute(conn: &mut PgConnection, ctx: &Ctx, payload: &Value) -> Api
         .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
     let change: ChangeReq = serde_json::from_value(payload.get("change").cloned().unwrap_or_default())
         .map_err(|e| ApiError::Unprocessable(format!("payload proposal hỏng: {e}")))?;
-    apply(conn, ctx, fund_id, &change).await?;
+    let e = editable(conn, ctx, fund_id, true).await?;
+    let pricing = pricing_of(conn, &e).await?;
+    let have = items(conn, fund_id).await?;
+    let people = people(conn, fund_id).await?;
+    let adds = price_adds(&pricing, &have, &change.add, people, e.days)?;
+    let pv = preview(&have, &change.remove, &adds, people, e.lock, ctx.session.now())?;
+    if change.remove.is_empty() && adds.is_empty() {
+        return Err(ApiError::BadRequest("không có gì để đổi".into()));
+    }
+    open_change(conn, ctx, fund_id, &summary(&pv, &adds), &change.remove, &adds, None).await?;
     Ok(fund_id)
 }
 
-/// Hạng mục chủ kèo thêm tay được: dịch vụ danh mục chưa có trong kế hoạch, và ăn uống ước tính nếu đã bỏ.
-pub async fn addable(conn: &mut PgConnection, fund_id: Uuid, e: &Editable) -> ApiResult<Vec<Value>> {
-    let pricing = load_pricing(conn, &e.destination, DEFAULT_ORIGIN)
-        .await?
-        .ok_or(ApiError::NotFound("chưa có giá cho điểm đến này"))?;
-    let have = items(conn, fund_id).await?;
-    let people = people(conn, fund_id).await?;
-    let mut out: Vec<Value> = pricing
-        .catalog
-        .iter()
-        .filter(|c| c.direction.is_none() && !have.iter().any(|i| i.catalog_id == Some(c.id)))
-        .map(|c| json!({ "catalog_id": c.id, "name": c.name, "est_amount": plan::line_cost(&c.kind, c.price, people, e.days) }))
-        .collect();
-    for (category, per_day) in &pricing.per_day {
-        if per_day_free(&pricing, &have, category).is_some() {
-            out.push(json!({ "category": category, "name": category_label(category, e.days),
-                             "est_amount": plan::per_day_cost(*per_day, people, e.days) }));
-        }
+/// Loại phương tiện đang có trong kế hoạch (theo dòng đi lại đặt được).
+fn current_kind<'a>(p: &'a Pricing, have: &[Item]) -> Option<&'a str> {
+    have.iter().filter(|i| i.category == "transport").find_map(|i| catalog_kind(p, i.catalog_id?))
+}
+
+fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "flight" => "máy bay",
+        "train" => "tàu",
+        _ => "xe khách",
     }
-    Ok(out)
+}
+
+/// Thẻ chọn vé khi nhắn đổi phương tiện: hỏi lại đổi sang loại nào (trừ loại đang đi), kèm lịch chuyến đi / về.
+/// `wanted` = loại câu đã nói (vd. "đổi sang tàu"); trùng loại đang đi thì coi như chưa nói.
+pub async fn transport_choices(state: &AppState, ctx: &Ctx, fund_id: Uuid, wanted: Option<&str>) -> ApiResult<Value> {
+    let mut conn = state.pool.acquire().await?;
+    let e = match editable(&mut conn, ctx, fund_id, false).await {
+        Ok(e) => e,
+        Err(ApiError::Conflict(m)) => return Ok(say(format!("Mình chưa đổi được: {m}."))),
+        Err(err) => return Err(err),
+    };
+    let pricing = pricing_of(&mut conn, &e).await?;
+    let have = items(&mut conn, fund_id).await?;
+    let people = people(&mut conn, fund_id).await?;
+    let current = current_kind(&pricing, &have);
+    let kinds = trips_by_kind(&pricing, current);
+    if kinds.is_empty() {
+        return Ok(say(format!("{} chưa có lịch chuyến loại khác để đổi.", e.destination)));
+    }
+    let wanted = wanted.filter(|w| Some(*w) != current && kinds.iter().any(|k| k["kind"] == *w));
+    let names: Vec<&str> = kinds.iter().filter_map(|k| k["kind"].as_str().map(kind_label)).collect();
+    let now_label = current.map(kind_label).unwrap_or("phương tiện hiện tại");
+    let text = match wanted {
+        Some(w) => format!(
+            "Đổi {now_label} sang {}: chọn chuyến đi và về bên dưới, mình sẽ mở phiếu cho cả nhóm.",
+            kind_label(w)
+        ),
+        None => format!(
+            "Bạn muốn đổi {now_label} sang {}? Chọn chuyến đi và về bên dưới, mình sẽ mở phiếu cho cả nhóm.",
+            names.join(" hay ")
+        ),
+    };
+    Ok(json!({ "type": "transport_change", "text": text, "fund_id": fund_id, "current": current,
+               "wanted": wanted, "people": people, "kinds": kinds }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransportReq {
+    out_trip_id: Uuid,
+    back_trip_id: Uuid,
+}
+
+/// `POST /trips/:fund_id/plan/transport {out_trip_id, back_trip_id}`: mở phiếu đổi vé đi lại cho cả nhóm. Phần đổi:
+/// bỏ các dòng đi lại đang có, thêm hai chuyến đã chọn, lịch trình xếp lại theo giờ tới / giờ về mới.
+pub async fn transport(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(fund_id): Path<Uuid>,
+    Json(req): Json<TransportReq>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    let e = editable(&mut tx, &ctx, fund_id, true).await?;
+    let pricing = pricing_of(&mut tx, &e).await?;
+    let have = items(&mut tx, fund_id).await?;
+    let people = people(&mut tx, fund_id).await?;
+    let (bought,): (i64,) = store::sqlx::query_as(
+        "SELECT COUNT(*) FROM plan_items WHERE fund_id = $1 AND category = 'transport' AND status = 'purchased'",
+    )
+    .bind(fund_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if bought > 0 {
+        return Err(ApiError::Conflict("vé đi lại đã mua, không đổi được"));
+    }
+    let remove: Vec<Uuid> = have.iter().filter(|i| i.category == "transport").map(|i| i.id).collect();
+    let (adds, plan_days, dropped) = retime(&pricing, &e.plan_days, e.days, people, req.out_trip_id, req.back_trip_id)?;
+    let pv = preview(&have, &remove, &adds, people, e.lock, ctx.session.now())?;
+    let mut text = summary(&pv, &adds);
+    if !dropped.is_empty() {
+        text.push_str(&format!(" Giờ mới không còn chỗ trong lịch cho: {}.", dropped.join(", ")));
+    }
+    let reply = open_change(&mut tx, &ctx, fund_id, &text, &remove, &adds, Some(Value::Array(plan_days))).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "intent": "edit_plan", "fallback": false, "reply": reply })))
 }

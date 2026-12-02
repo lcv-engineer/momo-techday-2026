@@ -13,8 +13,22 @@ import { NeedTime } from "@/components/NeedTime";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
 import { SettleView } from "@/components/SettleView";
+import { TransportChange } from "@/components/TransportChange";
 import { TravelView } from "@/components/TravelView";
-import { AgentReply, api, CardCtx, FeedItem, Fund, funds, Group, KickoffForm, Sandbox, SeededUser, TripPlan, vnd } from "@/lib/api";
+import {
+  AgentReply,
+  api,
+  CardCtx,
+  FeedItem,
+  Fund,
+  funds,
+  Group,
+  KickoffForm,
+  Sandbox,
+  SeededUser,
+  TripPlan,
+  vnd,
+} from "@/lib/api";
 
 type Tab = "chat" | "fund" | "plan" | "manage" | "travel" | "bill" | "settle";
 
@@ -83,6 +97,10 @@ export function MemberPhone({
     { expense_id: string; merchant: string }[]
   >([]);
   const [booking, setBooking] = useState(false);
+  const [transport, setTransport] = useState<Extract<
+    AgentReply,
+    { type: "transport_change" }
+  > | null>(null);
   const [confirm, setConfirm] = useState<Extract<
     AgentReply,
     { type: "kickoff_confirm" }
@@ -96,7 +114,11 @@ export function MemberPhone({
   const [usedSuggestions, setUsedSuggestions] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
-    const load = () => api.group(sandbox, user.id).then((g) => live && setGroup(g), () => {});
+    const load = () =>
+      api.group(sandbox, user.id).then(
+        (g) => live && setGroup(g),
+        () => {},
+      );
     load();
     const t = setInterval(load, POLL_MS);
     return () => {
@@ -104,7 +126,11 @@ export function MemberPhone({
       clearInterval(t);
     };
   }, [sandbox, user.id]);
-  const [budgetPatch, setBudgetPatch] = useState<{ budget: number; scope: "per_person" | "total"; n: number } | null>(null);
+  const [budgetPatch, setBudgetPatch] = useState<{
+    budget: number;
+    scope: "per_person" | "total";
+    n: number;
+  } | null>(null);
   // "Đang kẹt": agent trả về khoản của chính người nhắn, hiện chia đợt / lùi hạn ngay trong chat.
   const [needTime, setNeedTime] = useState<string | null>(null);
   const showBill = (id: string) => {
@@ -152,10 +178,20 @@ export function MemberPhone({
     say(true, t);
     setBusy(true);
     try {
-      const res = await funds.agent(sandbox, user.id, t, fundId ?? undefined, confirm ? cardCtx : null);
+      const res = await funds.agent(
+        sandbox,
+        user.id,
+        t,
+        fundId ?? undefined,
+        confirm ? cardCtx : null,
+      );
       if (res.reply.type === "card_budget") {
         const r = res.reply;
-        setBudgetPatch((p) => ({ budget: r.budget, scope: r.budget_scope, n: (p?.n ?? 0) + 1 }));
+        setBudgetPatch((p) => ({
+          budget: r.budget,
+          scope: r.budget_scope,
+          n: (p?.n ?? 0) + 1,
+        }));
       }
       say(false, replyText(res.reply));
       if (res.reply.type === "researching") {
@@ -180,8 +216,10 @@ export function MemberPhone({
       if (res.reply.type === "kickoff_confirm") {
         setConfirm(res.reply);
         setConfirmKey((k) => k + 1);
-      } else if (res.reply.type !== "text" && res.reply.type !== "card_budget") setConfirm(null);
+      } else if (res.reply.type !== "text" && res.reply.type !== "card_budget")
+        setConfirm(null);
       setBooking(res.reply.type === "booking_list");
+      setTransport(res.reply.type === "transport_change" ? res.reply : null);
       if ("vote_id" in res.reply) {
         onFundCreated(res.reply.fund_id);
         setTab("plan");
@@ -310,7 +348,8 @@ export function MemberPhone({
           <div className="flex-1 space-y-2 overflow-y-auto pb-2 text-sm">
             {group?.my_role === "none" && (
               <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
-                Bạn chưa ở trong nhóm. Chờ chủ quỹ thêm bạn vào nhóm để cùng lên kế hoạch và góp quỹ.
+                Bạn chưa ở trong nhóm. Chờ chủ quỹ thêm bạn vào nhóm để cùng lên
+                kế hoạch và góp quỹ.
               </div>
             )}
             {group?.my_role === "owner" && group.contacts.length > 0 && (
@@ -319,13 +358,22 @@ export function MemberPhone({
                   <Icon name="users" className="h-4 w-4 text-brand-600" />
                   Thêm thành viên vào nhóm ({group.members.length} người)
                 </p>
-                <p className="mt-0.5 text-[11px] text-neutral-500">Bạn là chủ quỹ: thêm mọi người vào nhóm rồi lên kế hoạch cho cả nhóm.</p>
+                <p className="mt-0.5 text-[11px] text-neutral-500">
+                  Bạn là chủ quỹ: thêm mọi người vào nhóm rồi lên kế hoạch cho
+                  cả nhóm.
+                </p>
                 <div className="mt-2 flex flex-wrap gap-1">
                   {group.contacts.map((c) => (
                     <button
                       key={c.id}
                       className="btn-ghost text-xs"
-                      onClick={() => api.addMember(sandbox, user.id, c.id).then(() => api.group(sandbox, user.id).then(setGroup))}
+                      onClick={() =>
+                        api
+                          .addMember(sandbox, user.id, c.id)
+                          .then(() =>
+                            api.group(sandbox, user.id).then(setGroup),
+                          )
+                      }
                     >
                       + {c.name}
                     </button>
@@ -338,7 +386,10 @@ export function MemberPhone({
                 .filter((g) => !usedSuggestions.includes(g.id))
                 .slice(0, 3)
                 .map((g) => (
-                  <div key={g.id} className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-xs">
+                  <div
+                    key={g.id}
+                    className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-xs"
+                  >
                     <p className="font-semibold">{g.from_name} đề xuất</p>
                     <p className="mt-0.5">“{g.text}”</p>
                     <div className="mt-2 flex gap-2">
@@ -352,7 +403,10 @@ export function MemberPhone({
                       >
                         Lên kế hoạch
                       </button>
-                      <button className="btn-ghost text-xs" onClick={() => setUsedSuggestions((u) => [...u, g.id])}>
+                      <button
+                        className="btn-ghost text-xs"
+                        onClick={() => setUsedSuggestions((u) => [...u, g.id])}
+                      >
                         Bỏ qua
                       </button>
                     </div>
@@ -460,6 +514,19 @@ export function MemberPhone({
                   setConfirm(null);
                   onFundCreated(id);
                   setTab("plan");
+                }}
+              />
+            )}
+            {transport && (
+              <TransportChange
+                key={transport.text + transport.kinds.length}
+                reply={transport}
+                sandbox={sandbox}
+                as={user.id}
+                onDone={(t) => {
+                  setTransport(null);
+                  say(false, t);
+                  refresh();
                 }}
               />
             )}

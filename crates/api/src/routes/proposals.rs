@@ -308,6 +308,19 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
         "leave_approve" => crate::routes::leave::execute_leave_approve(&mut tx, &ctx, &payload).await?,
         "rebalance" => execute_rebalance(&mut tx, &ctx, id, &payload).await?,
         "edit_plan" => crate::routes::plan_edit::execute(&mut tx, &ctx, &payload).await?,
+        "plan_change" => {
+            let change: Uuid = payload
+                .get("change_id")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse().ok())
+                .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
+            let (fund_id,): (Uuid,) = store::sqlx::query_as("SELECT fund_id FROM plan_changes WHERE id = $1")
+                .bind(change)
+                .fetch_one(&mut *tx)
+                .await?;
+            store::apply_plan_change(&mut tx, ctx.session.id, fund_id, change, ctx.session.now()).await?;
+            fund_id
+        }
         "bill_exception" => crate::routes::expenses::execute_exception(&mut tx, &ctx, &payload).await?,
         _ => return Err(ApiError::Unprocessable(format!("intent chưa hỗ trợ: {intent}"))),
     };

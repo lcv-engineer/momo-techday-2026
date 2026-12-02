@@ -41,6 +41,7 @@ pub enum Occasion {
 pub enum Transport {
     Bus,
     Flight,
+    Train,
 }
 
 /// Budget trong câu là cho mỗi người hay cho cả nhóm.
@@ -137,7 +138,7 @@ Quy tắc:\n\
 - budget_scope: per_person khi câu nói rõ cho mỗi người (\"3tr/người\", \"mỗi người 3tr\"); total khi câu nói rõ cho \
 cả nhóm (\"cả nhóm 6tr\", \"tổng 6tr\"); null khi câu chỉ ghi số tiền (\"budget 6tr\").\n\
 - people: chỉ điền khi câu nói số người.\n\
-- transport: bus khi câu nói đi xe (xe khách, giường nằm, limousine); flight khi câu nói đi máy bay, bay; null khi câu không nói.\n\
+- transport: bus khi câu nói đi xe (xe khách, giường nằm, limousine); flight khi câu nói đi máy bay, bay; train khi câu nói đi tàu, tàu hỏa, tàu lửa; null khi câu không nói.\n\
 - days: số ngày của chuyến đi. Câu ghi khoảng (\"1-2 ngày\", \"2 đến 3 ngày\") thì days là số nhỏ, days_max là số lớn; \
 câu ghi một số thì days_max là null. Khoảng ngày đi kèm điểm đến vẫn là độ dài chuyến đi. \
 \"cuối tuần\", \"tuần sau\", \"tháng này\" không phải số ngày hay số tháng: days và depart_in_months để null.\n\

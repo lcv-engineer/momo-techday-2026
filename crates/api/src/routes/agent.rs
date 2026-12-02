@@ -144,6 +144,7 @@ fn transport_str(t: Option<Transport>) -> Option<String> {
     t.map(|t| match t {
         Transport::Bus => "bus".into(),
         Transport::Flight => "flight".into(),
+        Transport::Train => "train".into(),
     })
 }
 
@@ -597,11 +598,20 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
         // sách thì ra 3 gói); câu thêm / bỏ hạng mục ("bỏ vé tham quan", "thêm BBQ") → chủ kèo sửa ngay trên kế hoạch
         // đang vote (`plan_edit`).
         Intent::EditPlan => {
-            let reshape = r.destination.is_some()
+            let big = r.destination.is_some()
                 || r.days.is_some()
                 || guarded(r.budget, &said).is_some()
-                || r.depart_in_months.is_some()
-                || r.transport.is_some();
+                || r.depart_in_months.is_some();
+            // Chỉ đổi phương tiện, kế hoạch đang vote: ai cũng nhắn được; agent hỏi lại đổi sang gì và đưa lịch
+            // chuyến, chọn xong thì mở phiếu cho cả nhóm (quyết định 02/12).
+            if let (false, Some(t), Some(fund_id), true) = (big, r.transport, req.fund_id, pending_is_none) {
+                let reply =
+                    plan_edit::transport_choices(&state, &ctx, fund_id, transport_str(Some(t)).as_deref()).await?;
+                if reply["type"] == "transport_change" {
+                    return Ok(Json(json!({ "intent": r.intent, "fallback": false, "reply": reply })));
+                }
+            }
+            let reshape = big || r.transport.is_some();
             // Đổi điểm đến / ngày / budget là việc của chủ quỹ: thành viên nhắn thì gửi đề xuất (quyết định 02/12).
             if reshape && owner.is_some_and(|o| o != user) {
                 let mut conn = state.pool.acquire().await?;

@@ -1,9 +1,8 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { useState } from "react";
 
 import { BookingList } from "@/components/BookingList";
-import { FeedCard } from "@/components/FeedCard";
 import { Icon } from "@/components/Icon";
 import { TripMap } from "@/components/TripMap";
 import {
@@ -48,7 +47,18 @@ export const nextPhase: Record<string, [string, string]> = {
   traveling: ["settling", "Kết thúc chuyến đi"],
 };
 
-/** Màn Kế hoạch + Du lịch (TS §8): lịch trình, dự toán "ước tính", vote, bản đồ, giao kèo. */
+/** Màn con của tab Kế hoạch (quyết định 02/12): tổng quan ngắn, bấm từng mục để mở màn riêng như app thật. */
+type Screen = "home" | "itinerary" | "tickets" | "budget" | "booking" | "pact";
+
+const screenTitle: Record<Exclude<Screen, "home">, string> = {
+  itinerary: "Lịch trình",
+  tickets: "Vé đi lại",
+  budget: "Dự toán",
+  booking: "Cần đặt",
+  pact: "Giao kèo",
+};
+
+/** Màn Kế hoạch + Du lịch (TS §8): tổng quan (số tiền, các phiếu đang chờ) và các mục bấm vào để xem chi tiết. */
 export function PlanView({
   plan,
   fund,
@@ -61,11 +71,77 @@ export function PlanView({
   as: string;
 }) {
   const { run: act, message } = useAction();
+  const [screen, setScreen] = useState<Screen>("home");
 
   const vote = plan.vote;
   const yesPct = vote
     ? Math.round((vote.yes / Math.max(plan.people, 1)) * 100)
     : 0;
+
+  if (screen !== "home") {
+    return (
+      <div className="space-y-3 text-sm">
+        <div className="flex items-center gap-2">
+          <button
+            className="rounded-full px-2 py-1 text-lg leading-none text-brand-700 hover:bg-brand-50"
+            aria-label="Quay lại"
+            onClick={() => setScreen("home")}
+          >
+            ‹
+          </button>
+          <p className="font-semibold">{screenTitle[screen]}</p>
+        </div>
+        {screen === "itinerary" && <Itinerary plan={plan} />}
+        {screen === "tickets" && <Tickets plan={plan} />}
+        {screen === "budget" && <Budget plan={plan} />}
+        {screen === "booking" && fund && (
+          <BookingList plan={plan} fund={fund} sandbox={sandbox} as={as} />
+        )}
+        {screen === "pact" && (
+          <Pact plan={plan} fund={fund} sandbox={sandbox} as={as} />
+        )}
+      </div>
+    );
+  }
+
+  const stops = (plan.plan_days ?? []).reduce(
+    (n, d) => n + (d.stops?.length ?? 0),
+    0,
+  );
+  const toBook = plan.items.filter(
+    (i) => i.bookable && i.status !== "purchased" && i.status !== "cancelled",
+  ).length;
+  const out = plan.tickets?.find((t) => t.direction === "out");
+  const back = plan.tickets?.find((t) => t.direction === "back");
+  const rows: [Exclude<Screen, "home">, string, string, boolean][] = [
+    [
+      "itinerary",
+      "calendar",
+      `${plan.days} ngày${stops ? ` · ${stops} điểm tham quan` : ""}`,
+      !!plan.plan_days,
+    ],
+    [
+      "tickets",
+      out?.kind === "flight" ? "plane" : "ticket",
+      out && back
+        ? `Đi ${clock(out.depart_min)} · Về ${clock(back.depart_min)}`
+        : "",
+      (plan.tickets?.length ?? 0) > 0,
+    ],
+    ["budget", "receipt", `${vnd(plan.total)} (ước tính)`, true],
+    [
+      "booking",
+      "wallet",
+      toBook ? `${toBook} mục chưa đặt` : "Đã đặt hết",
+      !!fund,
+    ],
+    [
+      "pact",
+      "shield",
+      `${plan.pact_accepted}/${plan.people} người đã vào kèo`,
+      !!plan.pact,
+    ],
+  ];
 
   return (
     <div className="space-y-4 text-sm">
@@ -193,13 +269,45 @@ export function PlanView({
         )}
       </section>
 
-      {plan.tickets?.length > 0 && <Tickets plan={plan} />}
+      {plan.changes?.length > 0 && (
+        <PlanChanges plan={plan} sandbox={sandbox} as={as} />
+      )}
       {plan.package_vote && (
         <PackageVote plan={plan} sandbox={sandbox} as={as} />
       )}
       {plan.buffer_vote && (
         <BufferVote plan={plan} fund={fund} sandbox={sandbox} as={as} />
       )}
+      {plan.can_edit && (
+        <p className="flex items-start gap-1.5 rounded-xl bg-sky-50 p-2 text-[11px] text-sky-900">
+          <Icon name="chat" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          Muốn đổi gì (vé xe, điểm chơi, chỗ ở…) thì nhắn agent ở tab Chat, vd
+          “đổi vé xe giường nằm”. Agent hỏi lại rồi mở phiếu cho cả nhóm.
+        </p>
+      )}
+
+      <nav className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-neutral-100">
+        {rows
+          .filter((r) => r[3])
+          .map(([key, icon, sub]) => (
+            <button
+              key={key}
+              className="flex w-full items-center gap-3 border-t border-neutral-100 px-3 py-3 text-left first:border-t-0 hover:bg-neutral-50"
+              onClick={() => setScreen(key)}
+            >
+              <Icon name={icon} className="h-5 w-5 shrink-0 text-brand-600" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">{screenTitle[key]}</span>
+                {sub && (
+                  <span className="block truncate text-[11px] text-neutral-500">
+                    {sub}
+                  </span>
+                )}
+              </span>
+              <span className="text-lg leading-none text-neutral-400">›</span>
+            </button>
+          ))}
+      </nav>
 
       <TripMap
         origin={plan.origin}
@@ -208,222 +316,288 @@ export function PlanView({
         total={plan.total}
         waiting={fund?.waiting ?? false}
       />
+      <ActionNote message={message} />
+    </div>
+  );
+}
 
-      {/* Lịch trình: mỗi ngày một dòng thời gian, điểm tham quan và hoạt động xếp theo giờ (02/12). */}
-      {plan.plan_days && (
-        <section className="space-y-3">
-          <p className="font-semibold">Lịch trình</p>
-          {plan.plan_days.map((d, i) => (
-            <div
-              key={d.title}
-              className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-neutral-100"
-            >
-              <div className="flex items-center gap-2 border-b border-neutral-100 bg-neutral-50 px-3 py-2">
-                <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-                  Ngày {i + 1}
-                </span>
-                <p className="text-sm font-medium">
-                  {d.title.replace(/^Ngày \d+:\s*/, "")}
-                </p>
-              </div>
-              {d.activities.some((a) => typeof a === "string") && (
-                <p className="px-3 pt-2 text-[11px] text-amber-700">
-                  Kế hoạch tạo trước khi có giờ cho từng hoạt động. Nhắn agent
-                  sửa kế hoạch để có khung giờ.
-                </p>
-              )}
-              <ol className="px-3 py-2">
-                {dayTimeline(d).map((row, k) => (
-                  <li
-                    key={k}
-                    className="grid grid-cols-[64px_1fr] gap-2 py-1.5"
-                  >
-                    <div className="text-right text-xs tabular-nums">
-                      <span
-                        className={
-                          row.kind === "stop"
-                            ? "font-semibold text-brand-700"
-                            : "text-neutral-500"
-                        }
-                      >
-                        {row.start || "–"}
-                      </span>
-                      {row.end && (
-                        <span className="block text-[11px] text-neutral-400">
-                          {row.end}
-                        </span>
-                      )}
-                    </div>
-                    <div
-                      className={`relative border-l-2 pl-3 ${row.kind === "stop" ? "border-brand-200" : "border-neutral-100"}`}
-                    >
-                      <span
-                        className={`absolute -left-[5px] top-1.5 h-2 w-2 rounded-full ${row.kind === "stop" ? "bg-brand-600" : "bg-neutral-300"}`}
-                      />
-                      {row.kind === "stop" ? (
-                        <div className="rounded-lg bg-brand-50/60 px-2 py-1.5">
-                          <p className="text-sm font-medium leading-snug">
-                            {row.stop.name}
-                          </p>
-                          <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-neutral-600">
-                            <span className="flex items-center gap-1">
-                              <Icon
-                                name="ticket"
-                                className="h-3.5 w-3.5 text-neutral-400"
-                              />
-                              {row.stop.price > 0
-                                ? `${vnd(row.stop.price)}/người`
-                                : "Miễn phí"}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <Icon
-                                name="timer"
-                                className="h-3.5 w-3.5 text-neutral-400"
-                              />
-                              {duration(row.stop.duration_min)}
-                            </span>
-                            {row.stop.area && (
-                              <span className="flex items-center gap-1">
-                                <Icon
-                                  name="pin"
-                                  className="h-3.5 w-3.5 text-neutral-400"
-                                />
-                                {row.stop.area}
-                              </span>
-                            )}
-                          </p>
-                        </div>
-                      ) : (
-                        <p className="pt-0.5 text-xs text-neutral-700">
-                          {row.title}
-                        </p>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ))}
-          {plan.plan_days.some((d) => d.stops?.length) && (
-            <p className="text-[11px] text-neutral-500">
-              Giá vé là giá tham khảo (người lớn), có nguồn, có thể thay đổi.
-              Giờ là gợi ý: 30 phút di chuyển giữa các điểm, nghỉ trưa
-              11:30–13:00; giờ ăn, nghỉ do agent gợi ý.
+/** Phiếu đổi kế hoạch đang mở (quyết định 02/12): ai cũng đề xuất qua chat, cả nhóm bầu ngay ở đây. */
+function PlanChanges({
+  plan,
+  sandbox,
+  as,
+}: {
+  plan: TripPlan;
+  sandbox: Sandbox;
+  as: string;
+}) {
+  const { run: act, message, busy } = useAction();
+  return (
+    <section className="space-y-2">
+      {plan.changes.map((c) => (
+        <div
+          key={c.vote_id}
+          className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-amber-200"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <Icon name="sliders" className="h-4 w-4 text-amber-600" />
+              {c.by} đề xuất đổi kế hoạch
             </p>
-          )}
-        </section>
-      )}
-
-      {fund && (
-        <BookingList plan={plan} fund={fund} sandbox={sandbox} as={as} />
-      )}
-
-      <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-neutral-100">
-        <p className="mb-1 font-semibold">Dự toán</p>
-        <table className="w-full text-xs">
-          <tbody>
-            {plan.items.map((i) => (
-              <tr
-                key={i.id}
-                className="border-t border-neutral-100 first:border-t-0"
-              >
-                <td className="py-1.5">
-                  {i.name}
-                  {i.status === "purchased" ? (
-                    <span className="ml-1 rounded bg-emerald-100 px-1 text-[10px] text-emerald-800">
-                      đã mua
-                    </span>
-                  ) : (
-                    i.bookable && (
-                      <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800">
-                        đặt được trong ví
-                      </span>
-                    )
-                  )}
-                </td>
-                <td className="py-1.5 text-right tabular-nums">
-                  {vnd(i.est_amount)}
-                  {plan.can_edit && i.category !== "buffer" && (
-                    <button
-                      className="ml-2 text-neutral-400 hover:text-rose-600"
-                      aria-label={`Bỏ ${i.name}`}
-                      onClick={() =>
-                        act(
-                          () =>
-                            funds.planChange(sandbox, as, plan.fund_id, {
-                              remove: [i.id],
-                            }),
-                          "Đã bỏ, cả nhóm vote lại",
-                        )
-                      }
-                    >
-                      <Icon name="close" className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-            <tr className="border-t border-neutral-300 font-semibold">
-              <td className="py-1.5">Tổng (ước tính)</td>
-              <td className="py-1.5 text-right tabular-nums">
-                {vnd(plan.total)}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
-
-      {plan.can_edit && <PlanEditor plan={plan} sandbox={sandbox} as={as} />}
-
-      {plan.pact && (
-        <div className="rounded-xl bg-neutral-50 p-3 text-xs">
-          <p className="font-medium">
-            Giao kèo · {plan.pact_accepted}/{plan.people} người đã vào kèo
-          </p>
-          <ul className="mt-1 list-disc pl-4 text-neutral-700">
-            <li>
-              Góp {vnd(plan.pact.monthly_amount)}/tháng vào ngày{" "}
-              {plan.pact.collect_day}, {plan.pact.months} tháng; chốt tiền{" "}
-              {dateVn(plan.pact.lock_sim)}
-            </li>
-            {plan.pact.leave.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-            <li>{plan.pact.late}</li>
-            <li>{plan.pact.amend}</li>
-          </ul>
-          {plan.pact_accepted_by_me ? (
-            <p className="mt-2 text-emerald-700">Bạn đã vào kèo</p>
+            <span className="shrink-0 text-[11px] text-neutral-500">
+              {c.yes}/{plan.people} đồng ý{c.no > 0 && ` · ${c.no} không`}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-neutral-700">{c.summary}</p>
+          {c.my_choice ? (
+            <p className="mt-2 text-xs text-neutral-600">
+              Bạn đã bầu:{" "}
+              <span className="font-medium">
+                {c.my_choice === "yes" ? "Đồng ý" : "Không"}
+              </span>
+            </p>
           ) : (
-            <button
-              className="btn-primary mt-2"
-              onClick={() =>
-                act(
-                  () => funds.acceptPact(sandbox, as, plan.fund_id),
-                  "Bạn đã vào kèo",
-                )
-              }
-            >
-              Tôi đồng ý giao kèo
-            </button>
-          )}
-          {fund &&
-            fund.my_role !== "owner" &&
-            ["collecting", "pre_trip"].includes(plan.phase) && (
+            <div className="mt-2 grid grid-cols-2 gap-2">
               <button
-                className="btn-ghost mt-2 block"
+                className="btn-primary"
+                disabled={busy}
                 onClick={() =>
                   act(
-                    () => funds.leave(sandbox, as, plan.fund_id),
-                    "Đã tính số hoàn. Xem thẻ xác nhận trong tab Chat.",
+                    () => funds.ballot(sandbox, as, c.vote_id, "yes"),
+                    "Đã bầu Đồng ý",
                   )
                 }
               >
-                Tôi không đi nữa
+                Đồng ý
               </button>
-            )}
+              <button
+                className="btn-ghost"
+                disabled={busy}
+                onClick={() =>
+                  act(
+                    () => funds.ballot(sandbox, as, c.vote_id, "no"),
+                    "Đã bầu Không",
+                  )
+                }
+              >
+                Không
+              </button>
+            </div>
+          )}
         </div>
+      ))}
+      <ActionNote message={message} />
+    </section>
+  );
+}
+
+/** Lịch trình: mỗi ngày một dòng thời gian, điểm tham quan và hoạt động xếp theo giờ (02/12). */
+function Itinerary({ plan }: { plan: TripPlan }) {
+  if (!plan.plan_days) return null;
+  return (
+    <section className="space-y-3">
+      <p className="font-semibold">Lịch trình</p>
+      {plan.plan_days.map((d, i) => (
+        <div
+          key={d.title}
+          className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-neutral-100"
+        >
+          <div className="flex items-center gap-2 border-b border-neutral-100 bg-neutral-50 px-3 py-2">
+            <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+              Ngày {i + 1}
+            </span>
+            <p className="text-sm font-medium">
+              {d.title.replace(/^Ngày \d+:\s*/, "")}
+            </p>
+          </div>
+          {d.activities.some((a) => typeof a === "string") && (
+            <p className="px-3 pt-2 text-[11px] text-amber-700">
+              Kế hoạch tạo trước khi có giờ cho từng hoạt động. Nhắn agent sửa
+              kế hoạch để có khung giờ.
+            </p>
+          )}
+          <ol className="px-3 py-2">
+            {dayTimeline(d).map((row, k) => (
+              <li key={k} className="grid grid-cols-[64px_1fr] gap-2 py-1.5">
+                <div className="text-right text-xs tabular-nums">
+                  <span
+                    className={
+                      row.kind === "stop"
+                        ? "font-semibold text-brand-700"
+                        : "text-neutral-500"
+                    }
+                  >
+                    {row.start || "–"}
+                  </span>
+                  {row.end && (
+                    <span className="block text-[11px] text-neutral-400">
+                      {row.end}
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`relative border-l-2 pl-3 ${row.kind === "stop" ? "border-brand-200" : "border-neutral-100"}`}
+                >
+                  <span
+                    className={`absolute -left-[5px] top-1.5 h-2 w-2 rounded-full ${row.kind === "stop" ? "bg-brand-600" : "bg-neutral-300"}`}
+                  />
+                  {row.kind === "stop" ? (
+                    <div className="rounded-lg bg-brand-50/60 px-2 py-1.5">
+                      <p className="text-sm font-medium leading-snug">
+                        {row.stop.name}
+                      </p>
+                      <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-neutral-600">
+                        <span className="flex items-center gap-1">
+                          <Icon
+                            name="ticket"
+                            className="h-3.5 w-3.5 text-neutral-400"
+                          />
+                          {row.stop.price > 0
+                            ? `${vnd(row.stop.price)}/người`
+                            : "Miễn phí"}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Icon
+                            name="timer"
+                            className="h-3.5 w-3.5 text-neutral-400"
+                          />
+                          {duration(row.stop.duration_min)}
+                        </span>
+                        {row.stop.area && (
+                          <span className="flex items-center gap-1">
+                            <Icon
+                              name="pin"
+                              className="h-3.5 w-3.5 text-neutral-400"
+                            />
+                            {row.stop.area}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="pt-0.5 text-xs text-neutral-700">
+                      {row.title}
+                    </p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+      {plan.plan_days.some((d) => d.stops?.length) && (
+        <p className="text-[11px] text-neutral-500">
+          Giá vé là giá tham khảo (người lớn), có nguồn, có thể thay đổi. Giờ là
+          gợi ý: 30 phút di chuyển giữa các điểm, nghỉ trưa 11:30–13:00; giờ ăn,
+          nghỉ do agent gợi ý.
+        </p>
       )}
+    </section>
+  );
+}
+
+function Budget({ plan }: { plan: TripPlan }) {
+  return (
+    <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-neutral-100">
+      <p className="mb-1 font-semibold">Dự toán</p>
+      <table className="w-full text-xs">
+        <tbody>
+          {plan.items.map((i) => (
+            <tr
+              key={i.id}
+              className="border-t border-neutral-100 first:border-t-0"
+            >
+              <td className="py-1.5">
+                {i.name}
+                {i.status === "purchased" ? (
+                  <span className="ml-1 rounded bg-emerald-100 px-1 text-[10px] text-emerald-800">
+                    đã mua
+                  </span>
+                ) : (
+                  i.bookable && (
+                    <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800">
+                      đặt được trong ví
+                    </span>
+                  )
+                )}
+              </td>
+              <td className="py-1.5 text-right tabular-nums">
+                {vnd(i.est_amount)}
+              </td>
+            </tr>
+          ))}
+          <tr className="border-t border-neutral-300 font-semibold">
+            <td className="py-1.5">Tổng (ước tính)</td>
+            <td className="py-1.5 text-right tabular-nums">
+              {vnd(plan.total)}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Pact({
+  plan,
+  fund,
+  sandbox,
+  as,
+}: {
+  plan: TripPlan;
+  fund: Fund | null;
+  sandbox: Sandbox;
+  as: string;
+}) {
+  const { run: act, message } = useAction();
+  if (!plan.pact) return null;
+  return (
+    <div className="rounded-xl bg-neutral-50 p-3 text-xs">
+      <p className="font-medium">
+        Giao kèo · {plan.pact_accepted}/{plan.people} người đã vào kèo
+      </p>
+      <ul className="mt-1 list-disc pl-4 text-neutral-700">
+        <li>
+          Góp {vnd(plan.pact.monthly_amount)}/tháng vào ngày{" "}
+          {plan.pact.collect_day}, {plan.pact.months} tháng; chốt tiền{" "}
+          {dateVn(plan.pact.lock_sim)}
+        </li>
+        {plan.pact.leave.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+        <li>{plan.pact.late}</li>
+        <li>{plan.pact.amend}</li>
+      </ul>
+      {plan.pact_accepted_by_me ? (
+        <p className="mt-2 text-emerald-700">Bạn đã vào kèo</p>
+      ) : (
+        <button
+          className="btn-primary mt-2"
+          onClick={() =>
+            act(
+              () => funds.acceptPact(sandbox, as, plan.fund_id),
+              "Bạn đã vào kèo",
+            )
+          }
+        >
+          Tôi đồng ý giao kèo
+        </button>
+      )}
+      {fund &&
+        fund.my_role !== "owner" &&
+        ["collecting", "pre_trip"].includes(plan.phase) && (
+          <button
+            className="btn-ghost mt-2 block"
+            onClick={() =>
+              act(
+                () => funds.leave(sandbox, as, plan.fund_id),
+                "Đã tính số hoàn. Xem thẻ xác nhận trong tab Chat.",
+              )
+            }
+          >
+            Tôi không đi nữa
+          </button>
+        )}
       <ActionNote message={message} />
     </div>
   );
@@ -746,167 +920,4 @@ function dayTimeline(d: PlanDay): TimelineRow[] {
     ),
   ];
   return rows.sort((x, y) => (x.start || "99").localeCompare(y.start || "99"));
-}
-
-const categoryLabel: Record<string, string> = {
-  activity: "Vui chơi",
-  food: "Ăn uống",
-  transport: "Đi lại",
-  stay: "Chỗ ở",
-};
-
-/** Chủ kèo sửa kế hoạch khi nhóm đang vote (TS §5 `plan.edit`): nhắn câu → thẻ xác nhận; hoặc thêm tay. Sửa xong cả nhóm vote lại. */
-function PlanEditor({
-  plan,
-  sandbox,
-  as,
-}: {
-  plan: TripPlan;
-  sandbox: Sandbox;
-  as: string;
-}) {
-  const a = useAction();
-  const [text, setText] = useState("");
-  const [reply, setReply] = useState<string | null>(null);
-  const [proposal, setProposal] = useState<string | null>(null);
-  const [picked, setPick] = useState("0");
-  // Danh sách thêm được đổi sau mỗi lần sửa: lựa chọn cũ không còn thì quay về dòng đầu.
-  const pick =
-    picked === "custom" || plan.addable[Number(picked)]
-      ? picked
-      : plan.addable.length
-        ? "0"
-        : "custom";
-
-  const ask = async (e: FormEvent) => {
-    e.preventDefault();
-    const t = text.trim();
-    if (!t) return;
-    await a.run(async () => {
-      const r = await funds.planEdit(sandbox, as, plan.fund_id, t);
-      setReply(r.reply.type ? r.reply.text : null);
-      setProposal(r.reply.type === "plan_edit" ? r.reply.proposal_id : null);
-      setText("");
-    }, "Đã gửi");
-  };
-
-  const add = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const d = new FormData(e.currentTarget);
-    const pick = String(d.get("pick") ?? "");
-    const target = e.currentTarget;
-    let change;
-    if (pick === "custom") {
-      const amount = Number(d.get("amount"));
-      change = {
-        add: [
-          {
-            name: String(d.get("name") ?? "").trim(),
-            category: String(d.get("category")),
-            amount,
-          },
-        ],
-      };
-    } else {
-      const x = plan.addable[Number(pick)];
-      if (!x) return;
-      change = {
-        add: [
-          x.catalog_id
-            ? { catalog_id: x.catalog_id }
-            : { category: x.category },
-        ],
-      };
-    }
-    a.run(async () => {
-      await funds.planChange(sandbox, as, plan.fund_id, change);
-      target.reset();
-    }, "Đã thêm, cả nhóm vote lại");
-  };
-
-  return (
-    <div className="space-y-2 rounded-xl border border-neutral-200 p-3">
-      <p className="text-xs font-medium">Sửa kế hoạch (cả nhóm sẽ vote lại)</p>
-      <form onSubmit={ask} className="flex gap-2">
-        <input
-          className="input"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Vd: bỏ vé tham quan, thêm BBQ 1,5tr"
-          aria-label="Nhắn sửa kế hoạch"
-        />
-        <button className="btn-primary shrink-0" disabled={a.busy}>
-          Gửi
-        </button>
-      </form>
-      {reply && <p className="text-xs text-neutral-700">{reply}</p>}
-      {proposal && (
-        <div className="rounded-lg bg-sky-50 p-2">
-          <FeedCard
-            key={proposal}
-            card={{
-              type: "proposal",
-              proposal_id: proposal,
-              intent: "edit_plan",
-            }}
-            sandbox={sandbox}
-            as={as}
-          />
-        </div>
-      )}
-      <form onSubmit={add} className="space-y-2">
-        <select
-          name="pick"
-          className="input"
-          value={pick}
-          onChange={(e) => setPick(e.target.value)}
-          aria-label="Thêm hạng mục"
-        >
-          {plan.addable.map((x, i) => (
-            <option key={x.catalog_id ?? x.category} value={i}>
-              {x.name} · {vnd(x.est_amount)}
-            </option>
-          ))}
-          <option value="custom">Hạng mục khác (tự ghi số tiền)</option>
-        </select>
-        {pick === "custom" && (
-          <div className="flex gap-2">
-            <input
-              name="name"
-              className="input"
-              placeholder="Tên, vd BBQ"
-              required
-              maxLength={100}
-              aria-label="Tên hạng mục"
-            />
-            <select
-              name="category"
-              className="input"
-              defaultValue="activity"
-              aria-label="Loại"
-            >
-              {Object.entries(categoryLabel).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-            <input
-              name="amount"
-              type="number"
-              min={1000}
-              className="input"
-              placeholder="Cả nhóm"
-              required
-              aria-label="Số tiền cả nhóm"
-            />
-          </div>
-        )}
-        <button className="btn-ghost" disabled={a.busy}>
-          Thêm vào kế hoạch
-        </button>
-      </form>
-      <ActionNote message={a.message} />
-    </div>
-  );
 }

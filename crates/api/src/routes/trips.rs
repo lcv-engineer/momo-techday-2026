@@ -215,8 +215,9 @@ fn price_lines(
     people: u32,
     days: u32,
 ) -> Vec<Line> {
-    let services =
-        || p.catalog.iter().filter(|c| c.duration_min.is_none() && !matches!(c.kind.as_str(), "bus" | "flight"));
+    let services = || {
+        p.catalog.iter().filter(|c| c.duration_min.is_none() && !matches!(c.kind.as_str(), "bus" | "flight" | "train"))
+    };
     let mut picked: Vec<&CatalogRow> = services().filter(|c| picked_ids.contains(&c.id.to_string())).collect();
     if picked.is_empty() {
         picked = services().collect();
@@ -297,27 +298,7 @@ fn lines_for(
     let estimate = |cat: &str| p.per_day.iter().find(|x| x.0 == cat).map(|x| x.1);
     let nights = days.saturating_sub(1).max(1);
     let label = |t: u8, i: usize| TIERS.get(usize::from(t).wrapping_sub(1)).map(|x| if i == 1 { x.1 } else { x.2 });
-    let mut lines: Vec<Line> = match trips {
-        // Hai chuyến một chiều đã chọn: mỗi chuyến một dòng đặt được (giá một chiều × số người).
-        Some((out, back)) => [("Đi", out), ("Về", back)]
-            .into_iter()
-            .map(|(leg, c)| Line {
-                category: "transport".into(),
-                name: trip_label(leg, c),
-                catalog_id: Some(c.id),
-                amount: c.price * i64::from(people),
-            })
-            .collect(),
-        None => pick_transport(p, transport)
-            .map(|c| Line {
-                category: category_of(&c.kind).into(),
-                name: c.name.clone(),
-                catalog_id: Some(c.id),
-                amount: plan::line_cost(&c.kind, c.price, people, days),
-            })
-            .into_iter()
-            .collect(),
-    };
+    let mut lines = transport_lines(p, transport, trips, people, days);
     match (tier("stay", stay_tier), estimate("stay"), p.catalog.iter().find(|c| c.kind == "stay")) {
         (Some(pp), ..) | (None, Some(pp), _) => lines.push(Line {
             category: "stay".into(),
@@ -420,7 +401,11 @@ impl TripWindow {
             end: end.map(|e| plan::hhmm(e % 1440)).unwrap_or_default(),
             title,
         };
-        let ride = |c: &CatalogRow| if c.kind == "flight" { "máy bay" } else { "xe" };
+        let ride = |c: &CatalogRow| match c.kind.as_str() {
+            "flight" => "máy bay",
+            "train" => "tàu",
+            _ => "xe",
+        };
         let (od, oa) = trip_times(out);
         let mut first: Vec<Activity> = if oa >= 1440 {
             let t = format!("Tới {destination}: {} (lên {} lúc {} tối hôm trước)", out.name, ride(out), plan::hhmm(od));
@@ -437,7 +422,11 @@ impl TripWindow {
         if self.last_end >= 13 * 60 {
             last.push(a(11 * 60 + 30, Some(12 * 60 + 30), "Ăn trưa".into()));
         }
-        let place = if back.kind == "flight" { "sân bay" } else { "bến xe" };
+        let place = match back.kind.as_str() {
+            "flight" => "sân bay",
+            "train" => "ga",
+            _ => "bến xe",
+        };
         last.push(a(bd.saturating_sub(lead_min(&back.kind)), Some(bd), format!("Ra {place}")));
         last.push(if ba >= 1440 {
             a(bd, None, format!("Lên {} về: {} (tới nơi {} hôm sau)", ride(back), back.name, plan::hhmm(ba % 1440)))
@@ -457,6 +446,42 @@ impl TripWindow {
 }
 
 /// Chuyến một chiều của điểm đến theo chiều và loại (xe / máy bay), rẻ trước rồi sớm trước.
+/// Dòng đi lại: hai chuyến một chiều đã chọn (mỗi chuyến một dòng đặt được, giá một chiều × số người), hoặc dòng
+/// khứ hồi chung của phương tiện. Tàu chỉ có lịch chuyến (0023): chưa chọn chuyến thì tính cặp chuyến rẻ nhất.
+fn transport_lines(
+    p: &Pricing,
+    transport: Option<&str>,
+    trips: Option<(&CatalogRow, &CatalogRow)>,
+    people: u32,
+    days: u32,
+) -> Vec<Line> {
+    match trips.or_else(|| cheapest_trips(p, transport.filter(|t| *t == "train")?)) {
+        Some((out, back)) => [("Đi", out), ("Về", back)]
+            .into_iter()
+            .map(|(leg, c)| Line {
+                category: "transport".into(),
+                name: trip_label(leg, c),
+                catalog_id: Some(c.id),
+                amount: c.price * i64::from(people),
+            })
+            .collect(),
+        None => pick_transport(p, transport)
+            .map(|c| Line {
+                category: category_of(&c.kind).into(),
+                name: c.name.clone(),
+                catalog_id: Some(c.id),
+                amount: plan::line_cost(&c.kind, c.price, people, days),
+            })
+            .into_iter()
+            .collect(),
+    }
+}
+
+/// Cặp chuyến đi/về rẻ nhất của một loại phương tiện.
+fn cheapest_trips<'a>(p: &'a Pricing, kind: &str) -> Option<(&'a CatalogRow, &'a CatalogRow)> {
+    trips_of(p, "out", Some(kind)).first().copied().zip(trips_of(p, "back", Some(kind)).first().copied())
+}
+
 fn trips_of<'a>(p: &'a Pricing, direction: &str, kind: Option<&str>) -> Vec<&'a CatalogRow> {
     let mut v: Vec<&CatalogRow> = p
         .catalog
@@ -583,11 +608,15 @@ pub async fn options(
         .filter(|c| (c.kind == "bus" || c.kind == "flight") && c.direction.is_none())
         .map(|c| json!({ "kind": c.kind, "name": c.name, "price": c.price, "travel_min": c.travel_min }))
         .collect();
+    // Tàu (0023) chỉ có lịch chuyến, không có dòng khứ hồi chung: giá = chuyến rẻ nhất mỗi chiều, thời gian ngắn nhất.
+    let mut transport = transport;
+    let (tout, tback) = (trips_of(&p, "out", Some("train")), trips_of(&p, "back", Some("train")));
+    if let (Some(o), Some(b)) = (tout.first(), tback.first()) {
+        let fastest = tout.iter().filter_map(|c| c.travel_min).min();
+        transport
+            .push(json!({ "kind": "train", "name": "Tàu hỏa", "price": o.price + b.price, "travel_min": fastest }));
+    }
     // Lịch chuyến như trang bán vé: chiều đi / về, giờ, nhà xe / hãng, giá một chiều (giả lập có căn cứ).
-    let trip_json = |c: &CatalogRow| {
-        json!({ "id": c.id, "kind": c.kind, "name": c.name, "price": c.price, "depart_min": c.depart_min,
-                "duration_min": c.travel_min })
-    };
     let trips = json!({ "out": trips_of(&p, "out", None).into_iter().map(trip_json).collect::<Vec<_>>(),
                         "back": trips_of(&p, "back", None).into_iter().map(trip_json).collect::<Vec<_>>() });
     let out_trip = trips_of(&p, "out", suggested.as_deref()).first().map(|c| c.id);
@@ -625,6 +654,72 @@ pub async fn options(
         "recommended": { "transport": suggested, "stay_tier": tier, "food_tier": tier, "sight_ids": sight_ids,
                          "out_trip_id": out_trip, "back_trip_id": back_trip },
     })))
+}
+
+/// Một chuyến một chiều cho thẻ chọn vé.
+fn trip_json(c: &CatalogRow) -> Value {
+    json!({ "id": c.id, "kind": c.kind, "name": c.name, "price": c.price, "depart_min": c.depart_min,
+            "duration_min": c.travel_min })
+}
+
+/// Đổi vé bằng chat (quyết định 02/12): lịch chuyến theo từng loại phương tiện có ở điểm đến, trừ loại `except`.
+pub(crate) fn trips_by_kind(p: &Pricing, except: Option<&str>) -> Vec<Value> {
+    [("bus", "Xe khách"), ("train", "Tàu hỏa"), ("flight", "Máy bay")]
+        .into_iter()
+        .filter(|(k, _)| Some(*k) != except)
+        .filter_map(|(kind, label)| {
+            let (out, back) = (trips_of(p, "out", Some(kind)), trips_of(p, "back", Some(kind)));
+            (!out.is_empty() && !back.is_empty()).then(|| {
+                let mut out = out;
+                let mut back = back;
+                out.sort_by_key(|c| c.depart_min);
+                back.sort_by_key(|c| c.depart_min);
+                json!({ "kind": kind, "label": label,
+                        "out": out.into_iter().map(trip_json).collect::<Vec<_>>(),
+                        "back": back.into_iter().map(trip_json).collect::<Vec<_>>() })
+            })
+        })
+        .collect()
+}
+
+/// Loại phương tiện của một dòng danh mục (để biết kế hoạch đang đi bằng gì).
+pub(crate) fn catalog_kind(p: &Pricing, id: Uuid) -> Option<&str> {
+    p.catalog.iter().find(|c| c.id == id).map(|c| c.kind.as_str())
+}
+
+/// Dòng đi lại và lịch trình khi đổi sang cặp chuyến `out_id` / `back_id`: xếp lại các điểm đang có trong lịch
+/// trình (giữ thứ tự) theo giờ tới và giờ về mới. Trả (dòng mới, lịch trình mới, tên điểm không còn xếp vừa).
+#[allow(clippy::type_complexity)]
+pub(crate) fn retime(
+    p: &Pricing,
+    plan_days: &Value,
+    days: u32,
+    people: u32,
+    out_id: Uuid,
+    back_id: Uuid,
+) -> ApiResult<(Vec<(String, String, Option<Uuid>, i64)>, Vec<Value>, Vec<String>)> {
+    let find = |id: Uuid, dir: &str| p.catalog.iter().find(|c| c.id == id && c.direction.as_deref() == Some(dir));
+    let (Some(out), Some(back)) = (find(out_id, "out"), find(back_id, "back")) else {
+        return Err(ApiError::BadRequest("chuyến đi / về không có trong lịch chuyến của điểm đến".into()));
+    };
+    let mut order: Vec<&CatalogRow> = vec![];
+    for day in plan_days.as_array().into_iter().flatten() {
+        for stop in day["stops"].as_array().into_iter().flatten() {
+            let id = stop["catalog_id"].as_str().and_then(|s| s.parse::<Uuid>().ok());
+            if let Some(c) = id.and_then(|id| p.catalog.iter().find(|c| c.id == id)) {
+                if !order.iter().any(|o| o.id == c.id) {
+                    order.push(c);
+                }
+            }
+        }
+    }
+    let (shown, used) = schedule(p, &order, days, Some((out, back)));
+    let dropped = order.iter().filter(|c| !used.contains(&c.id)).map(|c| c.name.clone()).collect();
+    let lines = transport_lines(p, None, Some((out, back)), people, days)
+        .into_iter()
+        .map(|l| (l.category, l.name, l.catalog_id, l.amount))
+        .collect();
+    Ok((lines, shown, dropped))
 }
 
 /// Giá theo hạng của điểm đến (`price_tiers`): (category, tier, mỗi người mỗi ngày).
@@ -691,15 +786,7 @@ fn build_packages(
                 .collect();
             let sketch = ai::planner::fallback(&p.destination, days, &entries);
             let (shown, ids) = schedule_days(p, &sketch.days, None);
-            let mut lines: Vec<Line> = pick_transport(p, transport)
-                .map(|c| Line {
-                    category: category_of(&c.kind).into(),
-                    name: c.name.clone(),
-                    catalog_id: Some(c.id),
-                    amount: plan::line_cost(&c.kind, c.price, people, days),
-                })
-                .into_iter()
-                .collect();
+            let mut lines = transport_lines(p, transport, None, people, days);
             lines.push(Line {
                 category: "stay".into(),
                 name: format!("Chỗ ở {nights} đêm: {stay_label}"),
@@ -990,8 +1077,8 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
         (None, Some(t)) => Amount::new(t.vnd() / i64::from(people.max(1)))?,
         _ => return Err(ApiError::BadRequest("cần đúng một trong budget_per_person hoặc budget_total".into())),
     };
-    if f.transport.as_deref().is_some_and(|t| t != "bus" && t != "flight") {
-        return Err(ApiError::BadRequest("transport phải là bus hoặc flight".into()));
+    if f.transport.as_deref().is_some_and(|t| !matches!(t, "bus" | "flight" | "train")) {
+        return Err(ApiError::BadRequest("transport phải là bus, flight hoặc train".into()));
     }
     let pricing = load_pricing(&mut conn, f.destination.trim(), &origin).await?;
     let tiers =
@@ -1420,6 +1507,25 @@ pub async fn get_plan(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pa
         None => None,
     };
     let buffer_vote = option_vote(&mut conn, fund_id, "buffer", ctx.user.0).await?;
+    // Phiếu đổi kế hoạch đang mở (quyết định 02/12): hiện ngay trên màn kế hoạch để bầu.
+    let changes: Vec<(Uuid, String, String, i64, i64, Option<String>)> = store::sqlx::query_as(
+        "SELECT v.id, c.summary, u.display_name,
+                (SELECT COUNT(*) FROM ballots b WHERE b.vote_id = v.id AND b.choice = 'yes'),
+                (SELECT COUNT(*) FROM ballots b WHERE b.vote_id = v.id AND b.choice = 'no'),
+                (SELECT choice FROM ballots b WHERE b.vote_id = v.id AND b.user_id = $2)
+           FROM votes v JOIN plan_changes c ON c.id = v.subject_id JOIN users u ON u.id = c.proposer_id
+          WHERE v.fund_id = $1 AND v.subject = 'plan_change' AND v.status = 'open' ORDER BY v.closes_at_sim",
+    )
+    .bind(fund_id)
+    .bind(ctx.user.0)
+    .fetch_all(&mut *conn)
+    .await?;
+    let changes: Vec<Value> = changes
+        .into_iter()
+        .map(|(id, summary, by, yes, no, mine)| {
+            json!({ "vote_id": id, "summary": summary, "by": by, "yes": yes, "no": no, "my_choice": mine })
+        })
+        .collect();
     let package_vote = option_vote(&mut conn, fund_id, "package", ctx.user.0).await?;
     let (accepted, mine): (i64, Option<DateTime<Utc>>) = store::sqlx::query_as(
         "SELECT COUNT(pact_accepted_at), MAX(CASE WHEN user_id = $2 THEN pact_accepted_at END)
@@ -1429,13 +1535,10 @@ pub async fn get_plan(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pa
     .bind(ctx.user.0)
     .fetch_one(&mut *conn)
     .await?;
-    // Chủ kèo, nhóm đang vote: màn kế hoạch hiện nút bỏ / thêm hạng mục và ô nhắn sửa.
-    let addable = match crate::routes::plan_edit::editable(&mut conn, &ctx, fund_id, false).await {
-        Ok(e) => Some(crate::routes::plan_edit::addable(&mut conn, fund_id, &e).await?),
-        Err(_) => None,
-    };
+    // Nhóm đang vote kế hoạch: ai cũng nhắn agent để đổi (quyết định 02/12), màn kế hoạch hiện lời nhắc.
+    let can_edit = crate::routes::plan_edit::editable(&mut conn, &ctx, fund_id, false).await.is_ok();
     Ok(Json(json!({
-        "can_edit": addable.is_some(), "addable": addable.unwrap_or_default(),
+        "can_edit": can_edit,
         "fund_id": fund_id, "status": status, "phase": phase, "origin": origin, "destination": destination,
         "people": people, "days": days, "budget_per_person": budget, "depart_sim": depart,
         "monthly_amount": monthly, "plan_days": plan_days, "total": total, "estimated": true,
@@ -1443,7 +1546,7 @@ pub async fn get_plan(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pa
                                               "bookable": i.3.is_some(), "status": i.4, "id": i.5 })).collect::<Vec<_>>(),
         "vote": vote.map(|v| json!({ "vote_id": v.0, "status": v.1, "closes_at_sim": v.2, "yes": v.3, "no": v.4,
                                      "my_choice": my_ballot.map(|b| b.0) })),
-        "buffer_vote": buffer_vote, "package_vote": package_vote,
+        "buffer_vote": buffer_vote, "package_vote": package_vote, "changes": changes,
         "tickets": tickets,
         "pact": pact, "pact_accepted": accepted, "pact_accepted_by_me": mine.is_some(),
     })))

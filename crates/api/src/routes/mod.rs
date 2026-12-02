@@ -54,7 +54,7 @@ pub fn router(state: AppState) -> Router {
         .route("/trips/options", get(trips::options))
         .route("/trips/{id}/plan", get(trips::get_plan))
         .route("/trips/{id}/plan/edit", post(plan_edit::edit_text))
-        .route("/trips/{id}/plan/change", post(plan_edit::change))
+        .route("/trips/{id}/plan/transport", post(plan_edit::transport))
         .route("/funds/{id}/pact/accept", post(trips::accept_pact))
         .route("/funds/{id}/leave", post(leave::request))
         .route("/obligations/{id}/pay", post(funds::pay_obligation))

@@ -30,8 +30,8 @@ pub use bills::{
     CLAIM_HOURS, CONTEST_HOURS,
 };
 pub use buffer::{
-    apply_buffer, apply_package, buffer_basis, buffer_option, open_buffer_vote, propose_trip_fund_if_ready,
-    refresh_buffer_vote, BUFFER_CHOICES, BUFFER_MAX_PCT,
+    apply_buffer, apply_package, apply_plan_change, buffer_basis, buffer_option, open_buffer_vote,
+    propose_trip_fund_if_ready, refresh_buffer_vote, reject_plan_change, BUFFER_CHOICES, BUFFER_MAX_PCT,
 };
 pub use carry::{carry_into, set_carry_choice};
 pub use jobs::schedule_job;
