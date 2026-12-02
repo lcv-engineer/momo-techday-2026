@@ -24,6 +24,10 @@ tunnel_url() { # đợi cloudflared in ra địa chỉ trycloudflare.com (giốn
 }
 
 git pull --ff-only
+# Không có buildx thì compose build bằng builder cũ (chậm, không chia sẻ stage builder giữa api và worker).
+docker buildx version >/dev/null 2>&1 || {
+  sudo -n apt-get update -qq && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-buildx
+} >&2
 $P up -d --build --no-deps api worker tunnel-api
 API_URL=$(tunnel_url tunnel-api)
 echo "api: $API_URL"

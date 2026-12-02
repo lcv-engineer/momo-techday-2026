@@ -169,7 +169,7 @@ cat > user-data.sh <<'EOF'
 #!/bin/bash
 fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
 echo '/swapfile none swap sw 0 0' >> /etc/fstab
-apt-get update && apt-get install -y docker.io docker-compose-v2 git jq unzip
+apt-get update && apt-get install -y docker.io docker-compose-v2 docker-buildx git jq unzip
 cd /tmp && curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip -o awscliv2.zip \
   && unzip -q awscliv2.zip && ./aws/install
 usermod -aG docker ubuntu
