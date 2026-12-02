@@ -1,6 +1,6 @@
 //! Tạo sandbox cho từng giám khảo, seed dữ liệu demo, tua đồng hồ.
 
-use axum::{extract::State, Json};
+use axum::{body::Bytes, extract::State, Json};
 use chrono::{DateTime, Duration, Utc};
 use domain::{AccountId, Amount, UserId};
 use serde::{Deserialize, Serialize};
@@ -114,11 +114,14 @@ pub struct CreateSandboxReq {
     group: Option<String>,
 }
 
-pub async fn create(
-    State(state): State<AppState>,
-    body: Option<Json<CreateSandboxReq>>,
-) -> ApiResult<Json<CreatedSandbox>> {
-    let owner_only = body.and_then(|Json(b)| b.group).as_deref() == Some("owner_only");
+pub async fn create(State(state): State<AppState>, body: Bytes) -> ApiResult<Json<CreatedSandbox>> {
+    // Body rỗng = bỏ trống (web cũ gửi POST không body kèm Content-Type JSON; Option<Json<_>> của axum 0.8 trả 400 cho ca đó).
+    let req: CreateSandboxReq = if body.is_empty() {
+        CreateSandboxReq::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|e| ApiError::BadRequest(e.to_string()))?
+    };
+    let owner_only = req.group.as_deref() == Some("owner_only");
     let session_id = Uuid::new_v4();
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let now = Utc::now();
