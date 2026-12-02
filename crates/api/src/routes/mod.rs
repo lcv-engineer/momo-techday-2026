@@ -67,6 +67,7 @@ pub fn router(state: AppState) -> Router {
             // Ảnh tối đa 2 MB cộng các trường form.
             get(expenses::list).post(expenses::create).layer(DefaultBodyLimit::max(3 * 1024 * 1024)),
         )
+        .route("/funds/{id}/receipts/read", post(expenses::read_receipt).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
         .route("/expenses/{id}", get(expenses::get))
         .route("/expenses/{id}/receipt", get(expenses::receipt))
         .route("/expenses/{id}/items", put(expenses::edit_items))

@@ -219,6 +219,8 @@ as "$B" -X POST "$API/votes/$PV/ballot" -d '{"choice":"yes"}' >/dev/null
 echo "15) Bình chụp bill, ứng tiền túi 880k; LLM tắt → dữ liệu dự phòng; Bình nhập món tay"
 IMG=$(mktemp); printf '\x89PNG\r\n\x1a\nsmoke' >"$IMG"
 upload() { curl -sf -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $1" -F "image=@$IMG;type=image/png" -F amount=880000 -F payer=member "$API/funds/$TRIP/expenses"; }
+pre=$(curl -sf -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -F "image=@$IMG;type=image/png" "$API/funds/$TRIP/receipts/read")
+[ "$(echo "$pre" | jq -r .total)" = "null" ] || { echo "FAIL: LLM tắt thì đọc bill trước khi gửi phải trả total null, nhận $pre"; exit 1; }
 BILL=$(upload "$B" | jq -r .expense_id)
 for _ in $(seq 1 15); do
   st=$(as "$B" "$API/expenses/$BILL" | jq -r .receipt.state); [ "$st" = "fallback" ] && break; sleep 1

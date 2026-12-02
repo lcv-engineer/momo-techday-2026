@@ -235,6 +235,39 @@ pub async fn create(
     Ok(Json(out))
 }
 
+/// `POST /funds/:id/receipts/read` (multipart: `image`): đọc bill trước khi gửi để điền sẵn số tiền.
+/// Không ghi gì; người gửi vẫn kiểm và bấm Gửi. Đọc không được → `total: null`, người dùng tự gõ.
+/// shortcut: bill được đọc hai lần (ở đây và khi gửi), nhân đôi lượt LLM; dùng lại kết quả khi cần tiết kiệm hạn mức.
+pub async fn read_receipt(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(fund_id): Path<Uuid>,
+    mut mp: Multipart,
+) -> ApiResult<Json<Value>> {
+    member_role(&mut *state.pool.acquire().await?, &ctx, fund_id).await?;
+    let mut image = None;
+    while let Some(field) = mp.next_field().await.map_err(|e| ApiError::BadRequest(format!("form lỗi: {e}")))? {
+        if field.name() != Some("image") {
+            return Err(bad("trường không hỗ trợ"));
+        }
+        image = Some(field.bytes().await.map_err(|e| ApiError::BadRequest(format!("form lỗi: {e}")))?);
+    }
+    let bytes = image.filter(|b| !b.is_empty()).ok_or(bad("thiếu ảnh bill"))?;
+    if bytes.len() > MAX_IMAGE {
+        return Err(bad("ảnh tối đa 2 MB"));
+    }
+    let mime = sniff(&bytes).ok_or(bad("chỉ nhận ảnh JPEG, PNG hoặc WebP"))?;
+    let llm = state.llm_for(ctx.session.id).await;
+    let image = ai::Image { media_type: mime.to_string(), data: bytes.to_vec() };
+    let out = ai::receipt::extract(llm.as_ref(), image).await;
+    state.log_llm(ctx.session.id, ai::receipt::ROUTE, llm.as_ref(), &out).await;
+    Ok(Json(if out.fallback_used {
+        json!({ "total": null, "merchant": null })
+    } else {
+        json!({ "total": out.value.total, "merchant": out.value.merchant })
+    }))
+}
+
 /// Không có Lambda: gọi `receipt.extract` ngay trong `api`, chạy nền.
 async fn read_direct(state: AppState, session_id: Uuid, receipt_id: Uuid, image: ai::Image) {
     let llm = state.llm_for(session_id).await;

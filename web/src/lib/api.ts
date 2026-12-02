@@ -771,6 +771,19 @@ export const bills = {
       proposal_id?: string;
     };
   },
+  /** Đọc bill trước khi gửi để điền sẵn số tiền; `total` null khi chưa đọc được. Không tạo khoản chi. */
+  read: async (sb: Sandbox, as: string, fundId: string, image: Blob) => {
+    const form = new FormData();
+    form.set("image", image, "bill.jpg");
+    const res = await fetch(`${API_URL}/funds/${fundId}/receipts/read`, {
+      method: "POST",
+      headers: authHeaders(sb, as),
+      body: form,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
+    return body as { total: number | null; merchant: string | null };
+  },
   /** Ảnh bill qua header xác thực, trả object URL để gắn vào <img>. */
   receiptUrl: async (sb: Sandbox, as: string, id: string) => {
     const res = await fetch(`${API_URL}/expenses/${id}/receipt`, {
