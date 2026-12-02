@@ -2,6 +2,7 @@ mod access;
 pub mod agent;
 pub mod expenses;
 pub mod funds;
+pub mod group;
 pub mod leave;
 pub mod obligations;
 pub mod pay;
@@ -33,6 +34,8 @@ pub fn router(state: AppState) -> Router {
         .route("/sandbox", post(sandbox::create))
         .route("/sandbox/clock", post(sandbox::advance_clock))
         .route("/me", get(sandbox::me))
+        .route("/group", get(group::get))
+        .route("/group/members", post(group::add))
         .route("/transfers", post(transfers::create))
         .route("/proposals", post(proposals::create))
         .route("/proposals/{id}/confirm", post(proposals::confirm))

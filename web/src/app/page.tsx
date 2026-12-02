@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { MemberPhone } from "@/components/MemberPhone";
 import type { Role } from "@/components/Phone";
-import { api, ApiError, FeedItem, Fund, funds, FundSummary, Sandbox, TripPlan, vnd } from "@/lib/api";
+import { api, ApiError, FeedItem, Fund, funds, FundSummary, Group, Sandbox, TripPlan, vnd } from "@/lib/api";
 
 const STORAGE_KEY = "thuquy.sandbox";
 const POLL_MS = 1500;
@@ -68,6 +68,8 @@ export default function Home() {
   const [group, setGroup] = useState<FeedItem[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<Record<string, MemberStatus>>({});
+  // Nhóm: chủ quỹ là người tạo nhóm; ai chưa được thêm thì "chưa vào nhóm".
+  const [team, setTeam] = useState<Group | null>(null);
   const [ownerPlan, setOwnerPlan] = useState<TripPlan | null>(null);
   const [ownerFund, setOwnerFund] = useState<Fund | null>(null);
   const [drawer, setDrawer] = useState(false);
@@ -79,6 +81,17 @@ export default function Home() {
   }, []);
 
   const first = sandbox?.users[0];
+  useEffect(() => {
+    if (!sandbox || !first) return;
+    let live = true;
+    const load = () => api.group(sandbox, first.id).then((g) => live && setTeam(g), () => {});
+    load();
+    const t = setInterval(load, 4000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [sandbox, first]);
 
   const refresh = useCallback(async () => {
     if (!sandbox || !first) return;
@@ -161,7 +174,8 @@ export default function Home() {
     setBusy(true);
     setError(null);
     try {
-      const sb = await api.createSandbox();
+      // Demo: nhóm mới chỉ có chủ quỹ (An); chủ quỹ thêm từng người vào nhóm (quyết định 02/12).
+      const sb = await api.createSandbox(true);
       saveSandbox(sb);
       setSandbox(sb);
       setFundId(null);
@@ -210,12 +224,14 @@ export default function Home() {
     );
   }
 
-  const ownerId = Object.entries(statuses).find(([, s]) => s.role === "owner")?.[0] ?? first.id;
+  const groupOwner = team?.members.find((m) => m.role === "owner")?.id;
+  const inGroup = (id: string) => !team || team.members.some((m) => m.id === id);
+  const ownerId = groupOwner ?? Object.entries(statuses).find(([, s]) => s.role === "owner")?.[0] ?? first.id;
   const others = sandbox.users.filter((u) => u.id !== ownerId);
   const rightId = selected && selected !== ownerId ? selected : others[0]?.id;
   const ownerUser = sandbox.users.find((u) => u.id === ownerId) ?? first;
   const rightUser = sandbox.users.find((u) => u.id === rightId);
-  const hasOwner = Object.values(statuses).some((s) => s.role === "owner");
+  const hasOwner = !!groupOwner || Object.values(statuses).some((s) => s.role === "owner");
   const stepIndex = ownerPlan ? STEPS.findIndex((s) => s.phases.includes(ownerPlan.phase)) : -1;
 
   return (
@@ -307,7 +323,7 @@ export default function Home() {
                 <span className="leading-tight">
                   <span className="block text-sm font-medium">{u.name}</span>
                   <span className="flex items-center gap-2 text-[11px] text-neutral-500">
-                    <span>{isOwner ? "Chủ quỹ" : st?.role ? "Thành viên" : "Chưa vào chuyến"}</span>
+                    <span>{isOwner ? "Chủ quỹ" : !inGroup(u.id) ? "Chưa vào nhóm" : st?.role ? "Thành viên" : fundId ? "Chưa vào chuyến" : "Thành viên nhóm"}</span>
                     {st?.voted === "yes" && (
                       <span className="flex items-center gap-0.5 text-emerald-700" title="Đã đồng ý kế hoạch">
                         <Icon name="circle-check" className="h-3.5 w-3.5" />

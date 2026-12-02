@@ -106,7 +106,19 @@ async fn seed_transfer(
 }
 
 /// `POST /sandbox`: mỗi giám khảo bấm một nút là có bộ dữ liệu riêng, không cần đăng ký.
-pub async fn create(State(state): State<AppState>) -> ApiResult<Json<CreatedSandbox>> {
+/// `POST /sandbox` body (không bắt buộc): `{"group": "owner_only"}` = nhóm mới chỉ có chủ quỹ (An), chủ quỹ tự thêm
+/// từng người (demo, quyết định 02/12); bỏ trống = cả 5 người đã ở trong nhóm (smoke test, phiên cũ).
+#[derive(Deserialize, Default)]
+pub struct CreateSandboxReq {
+    #[serde(default)]
+    group: Option<String>,
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    body: Option<Json<CreateSandboxReq>>,
+) -> ApiResult<Json<CreatedSandbox>> {
+    let owner_only = body.and_then(|Json(b)| b.group).as_deref() == Some("owner_only");
     let session_id = Uuid::new_v4();
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let now = Utc::now();
@@ -177,6 +189,19 @@ pub async fn create(State(state): State<AppState>) -> ApiResult<Json<CreatedSand
     let (_, sys) = ids[0];
     for &(_, member) in &ids[1..] {
         seed_transfer(&mut tx, session_id, sys, member, 10_000_000, "Nạp tiền", "topup", now - Duration::days(30))
+            .await?;
+    }
+    // Nhóm: An (người đầu tiên) tạo nhóm nên là chủ quỹ; những người khác vào nhóm ngay, hoặc chờ chủ quỹ thêm.
+    for (i, &(user, _)) in ids[1..].iter().enumerate() {
+        if i > 0 && owner_only {
+            continue;
+        }
+        store::sqlx::query("INSERT INTO group_members (session_id, user_id, role, added_at_sim) VALUES ($1,$2,$3,$4)")
+            .bind(session_id)
+            .bind(user.0)
+            .bind(if i == 0 { "owner" } else { "member" })
+            .bind(now)
+            .execute(&mut *tx)
             .await?;
     }
 

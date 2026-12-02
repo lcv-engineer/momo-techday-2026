@@ -22,7 +22,7 @@ use crate::{
     error::{ApiError, ApiResult},
     routes::{
         access::member_role,
-        expenses, funds, plan_edit,
+        expenses, funds, group, plan_edit,
         proposals::{create_fund_proposal, CreateFundForm, Occasion},
         trips::{self, kickoff, KickoffForm},
     },
@@ -35,6 +35,61 @@ pub struct MessageReq {
     #[serde(default)]
     fund_id: Option<Uuid>,
     text: String,
+    /// Thẻ đề xuất lên kèo đang mở trên máy người nhắn (02/12): để agent trả lời câu hỏi về budget bằng số thật.
+    #[serde(default)]
+    card: Option<CardCtx>,
+}
+
+/// Số liệu thẻ đề xuất do giao diện tính (cùng công thức với `POST /trips`).
+#[derive(Deserialize)]
+struct CardCtx {
+    destination: String,
+    people: u32,
+    /// Budget cả nhóm đang áp trên thẻ, và tổng ước tính (gồm dự phòng) của lựa chọn hiện tại.
+    budget_total: i64,
+    total: i64,
+    /// Budget trên thẻ đang hiểu là cho cả nhóm (`total`) hay mỗi người (`per_person`).
+    scope: Option<BudgetScope>,
+}
+
+/// Làm tròn lên bậc 100.000đ để gợi ý budget mới.
+fn round_up_100k(v: i64) -> i64 {
+    (v + 99_999) / 100_000 * 100_000
+}
+
+/// Câu hỏi / câu sửa budget khi thẻ đề xuất đang mở (quyết định 02/12). Câu nói budget mới → đổi budget trên thẻ
+/// (`card_budget`, thẻ tính lại phần tick sẵn); câu hỏi → so tổng với budget, vượt thì chỉ 2 cách: nâng budget đủ
+/// lựa chọn hiện tại, hoặc chọn lại cho vừa budget; vừa thì báo còn dư bao nhiêu. Mọi số lấy từ thẻ, không đoán.
+fn card_budget_reply(c: &CardCtx, r: &Route, said: &[i64]) -> Option<Value> {
+    let ok = |v: i64| (0..=10_000_000_000).contains(&v);
+    if c.people == 0 || c.people > 50 || !ok(c.budget_total) || !ok(c.total) {
+        return None;
+    }
+    let n = i64::from(c.people);
+    let fmt = store::fmt_vnd;
+    if let Some(b) = guarded(r.budget, said) {
+        let scope = r.budget_scope.or(c.scope).unwrap_or(BudgetScope::Total);
+        let total = if scope == BudgetScope::PerPerson { b * n } else { b };
+        return Some(json!({
+            "type": "card_budget", "budget": b, "budget_scope": scope,
+            "text": format!("Mình đổi budget trên thẻ thành {} cả nhóm (khoảng {}/người) và chọn lại phương tiện, chỗ ở, địa điểm cho vừa. Bạn xem lại thẻ nhé.",
+                            fmt(total), fmt((total + n - 1) / n)),
+        }));
+    }
+    let over = c.total - c.budget_total;
+    let text = if over > 0 {
+        let raise = round_up_100k(c.total);
+        format!(
+            "Lựa chọn hiện tại cho {} là {}, vượt budget {} khoảng {}. Có 2 cách: (1) nâng budget lên {} (khoảng {}/người), bấm “Nâng budget” trên thẻ hoặc nhắn số mới; (2) giữ budget, bấm “Chọn lại cho vừa budget” để mình đổi sang phương tiện, chỗ ở, ăn uống rẻ hơn và bỏ bớt điểm đắt.",
+            c.destination, fmt(c.total), fmt(c.budget_total), fmt(over), fmt(raise), fmt((raise + n - 1) / n)
+        )
+    } else {
+        format!(
+            "Lựa chọn hiện tại cho {} là {}, vừa budget {} (còn dư {}). Không cần sửa budget. Muốn đi xịn hơn thì nâng hạng chỗ ở, ăn uống hoặc tick thêm điểm trên thẻ.",
+            c.destination, fmt(c.total), fmt(c.budget_total), fmt(-over)
+        )
+    };
+    Some(json!({ "type": "text", "text": text }))
 }
 
 fn label(field: &str) -> &'static str {
@@ -321,13 +376,20 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     .await?;
 
     let group: Vec<(Uuid, String)> = store::sqlx::query_as(
-        "SELECT id, display_name FROM users WHERE session_id = $1 AND kind = 'personal' ORDER BY display_name",
+        "SELECT u.id, u.display_name FROM users u JOIN group_members g ON g.session_id = u.session_id AND g.user_id = u.id
+          WHERE u.session_id = $1 ORDER BY u.display_name",
     )
     .bind(ctx.session.id)
     .fetch_all(&mut *conn)
     .await?;
     let names: Vec<String> = group.iter().map(|n| n.1.clone()).collect();
     let user = ctx.user.0;
+    // Nhóm (quyết định 02/12): chưa được chủ quỹ thêm vào nhóm thì chưa dùng agent của nhóm.
+    if !group.iter().any(|g| g.0 == user) {
+        let reply = json!({ "type": "text", "text": "Bạn chưa ở trong nhóm. Chờ chủ quỹ thêm bạn vào nhóm nhé." });
+        return Ok(Json(json!({ "intent": "other", "fallback": false, "reply": reply })));
+    }
+    let owner = group::owner_of(&mut conn, ctx.session.id).await?;
     let scope = req.fund_id.unwrap_or(Uuid::nil());
     let pending = load_pending(&mut conn, user, scope, now).await?;
     // Đang trả lời câu hỏi lại của UC10 thì không chuyển sang sửa hạng mục.
@@ -377,7 +439,28 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     if let Some(sql) = visibility {
         store::sqlx::query(sql).bind(msg_id).execute(&state.pool).await?;
     }
+    // Thẻ đề xuất đang mở: câu về budget (hỏi có cần sửa, hoặc nói budget mới) trả lời theo số của thẻ. Câu lên kèo
+    // nơi khác vẫn đi luồng thường.
+    if let Some(c) = &req.card {
+        let same_place = r.destination.as_deref().is_none_or(|d| d.trim().eq_ignore_ascii_case(c.destination.trim()));
+        let about_card = match r.intent {
+            Intent::Other | Intent::EditPlan | Intent::QueryStatus => true,
+            Intent::KickoffTrip => same_place && r.days.is_none(),
+            _ => false,
+        };
+        if about_card {
+            if let Some(reply) = card_budget_reply(c, &r, &said) {
+                clear_pending(&state, user, scope).await?;
+                return Ok(Json(json!({ "intent": r.intent, "fallback": false, "reply": reply })));
+            }
+        }
+    }
     let reply = match r.intent {
+        // Thành viên không lên kế hoạch: câu lên kèo thành đề xuất gửi chủ quỹ (quyết định 02/12).
+        Intent::KickoffTrip if owner.is_some_and(|o| o != user) => {
+            let mut conn = state.pool.acquire().await?;
+            group::suggest_to_owner(&mut conn, &ctx, owner.unwrap_or_default(), &text).await?
+        }
         Intent::KickoffTrip => {
             // Luồng chốt 01/12: Router chỉ trích; code chuẩn hóa rồi LUÔN trả một thẻ "Mình hiểu: …" chỉ hỏi phần
             // thiếu. Quỹ chỉ tạo khi người nhắn bấm (BL §6.2), qua `POST /trips`, không qua Router.
@@ -519,6 +602,12 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                 || guarded(r.budget, &said).is_some()
                 || r.depart_in_months.is_some()
                 || r.transport.is_some();
+            // Đổi điểm đến / ngày / budget là việc của chủ quỹ: thành viên nhắn thì gửi đề xuất (quyết định 02/12).
+            if reshape && owner.is_some_and(|o| o != user) {
+                let mut conn = state.pool.acquire().await?;
+                return Ok(Json(json!({ "intent": r.intent, "fallback": false,
+                    "reply": group::suggest_to_owner(&mut conn, &ctx, owner.unwrap_or_default(), &text).await? })));
+            }
             match (reshape, req.fund_id) {
                 (false, Some(fund_id)) if pending_is_none => {
                     plan_edit::from_text(&state, &ctx, fund_id, &text).await?.1
@@ -591,6 +680,38 @@ mod tests {
             base[k] = val.clone();
         }
         serde_json::from_value(base).unwrap()
+    }
+
+    fn card(total: i64) -> CardCtx {
+        CardCtx {
+            destination: "Đà Lạt".into(),
+            people: 5,
+            budget_total: 15_000_000,
+            total,
+            scope: Some(BudgetScope::Total),
+        }
+    }
+
+    #[test]
+    fn budget_question_on_open_card_uses_card_numbers() {
+        // "t có cần fix lại budget ko": vượt → chỉ 2 cách, số nâng làm tròn lên 100k.
+        let r = route(json!({ "intent": "other" }));
+        let v = card_budget_reply(&card(28_380_000), &r, &[]).unwrap();
+        let t = v["text"].as_str().unwrap();
+        assert!(
+            t.contains("vượt budget 15.000.000đ khoảng 13.380.000đ") && t.contains("nâng budget lên 28.400.000đ"),
+            "{t}"
+        );
+        assert!(t.contains("Chọn lại cho vừa budget"));
+        // Vừa budget → không cần sửa, báo phần dư.
+        let v = card_budget_reply(&card(14_000_000), &r, &[]).unwrap();
+        assert!(v["text"].as_str().unwrap().contains("còn dư 1.000.000đ"));
+        // Nói budget mới (số có trong câu) → đổi budget trên thẻ; số không có trong câu thì không dùng.
+        let r = route(json!({ "intent": "edit_plan", "budget": 6_000_000, "budget_scope": "per_person" }));
+        let v = card_budget_reply(&card(28_380_000), &r, &[6_000_000]).unwrap();
+        assert_eq!(v["type"], "card_budget");
+        assert!(v["text"].as_str().unwrap().contains("30.000.000đ cả nhóm"));
+        assert_eq!(card_budget_reply(&card(28_380_000), &r, &[]).unwrap()["type"], "text");
     }
 
     #[test]

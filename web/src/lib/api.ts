@@ -64,7 +64,13 @@ async function call<T>(
 }
 
 export const api = {
-  createSandbox: () => call<Sandbox>("/sandbox", { method: "POST" }),
+  /** `ownerOnly`: nhóm mới chỉ có chủ quỹ (An), chủ quỹ tự thêm từng người (demo, quyết định 02/12). */
+  createSandbox: (ownerOnly = false) =>
+    call<Sandbox>("/sandbox", { method: "POST", body: JSON.stringify(ownerOnly ? { group: "owner_only" } : {}) }),
+  /** Nhóm: thành viên, danh bạ chưa vào nhóm, vai trò của mình; chủ quỹ thấy thêm đề xuất của thành viên. */
+  group: (sb: Sandbox, as: string) => call<Group>("/group", { sandbox: sb, as }),
+  addMember: (sb: Sandbox, as: string, userId: string) =>
+    call<{ user_id: string; name: string }>("/group/members", { method: "POST", sandbox: sb, as, body: JSON.stringify({ user_id: userId }) }),
   me: (sb: Sandbox, as: string) => call<Me>("/me", { sandbox: sb, as }),
   transfer: (
     sb: Sandbox,
@@ -323,6 +329,13 @@ export type PlanDay = {
 
 export type AgentReply =
   | {
+      /** Agent đổi budget trên thẻ đề xuất đang mở (câu nói budget mới). */
+      type: "card_budget";
+      text: string;
+      budget: number;
+      budget_scope: "per_person" | "total";
+    }
+  | {
       type: "form";
       text: string;
       forms: string[];
@@ -430,6 +443,22 @@ export type KickoffForm = {
   };
   /** "Chuyến sau đi đâu?": quỹ đã tất toán, chuyển phần tiền giữ lại sang quỹ mới. */
   carry_from?: string;
+};
+
+/** Số liệu thẻ đề xuất đang mở, gửi kèm tin nhắn để agent trả lời câu về budget (02/12). */
+export type CardCtx = {
+  destination: string;
+  people: number;
+  budget_total: number;
+  total: number;
+  scope: "per_person" | "total" | null;
+};
+
+export type Group = {
+  my_role: "owner" | "member" | "none";
+  members: { id: string; name: string; role: "owner" | "member" }[];
+  contacts: { id: string; name: string }[];
+  suggestions: { id: string; from_name: string; text: string }[];
 };
 
 export type Trip = {
@@ -614,14 +643,14 @@ export const funds = {
       `/destinations/research?destination=${encodeURIComponent(destination)}`,
       { sandbox: sb, as },
     ),
-  agent: (sb: Sandbox, as: string, text: string, fundId?: string) =>
+  agent: (sb: Sandbox, as: string, text: string, fundId?: string, card?: CardCtx | null) =>
     call<{ intent: string; fallback: boolean; reply: AgentReply }>(
       "/agent/message",
       {
         method: "POST",
         sandbox: sb,
         as,
-        body: JSON.stringify({ text, fund_id: fundId }),
+        body: JSON.stringify({ text, fund_id: fundId, card: card ?? undefined }),
       },
     ),
   bankTransfer: (

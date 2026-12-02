@@ -182,6 +182,8 @@ Mỗi quyết định: ủng hộ, phản đối, kết luận.
 
 ## 5. Vai trò và khái niệm
 
+**Nhóm và chủ quỹ (quyết định 02/12):** chủ quỹ là **người tạo nhóm**, có vai trò ngay từ đầu (trước khi có kế hoạch). Chủ quỹ **thêm từng người** từ danh bạ vào nhóm; người chưa được thêm thấy "chưa ở trong nhóm, chờ chủ quỹ thêm" và chưa dùng agent của nhóm. **Chỉ chủ quỹ lên kế hoạch và đặt budget** (lên kèo, đổi điểm đến / số ngày / budget / thời gian / xe-bay). Thành viên nhắn những câu này thì agent **gửi đề xuất riêng cho chủ quỹ** (thẻ "Bình đề xuất: …" với nút "Lên kế hoạch" / "Bỏ qua"); thành viên vẫn bầu, góp ý, góp tiền như cũ. Demo bắt đầu với nhóm chỉ có chủ quỹ (An).
+
 | Vai trò | Được làm |
 |---|---|
 | **Chủ quỹ** | Mọi thao tác: đặt mức góp, ghi tiền mặt, tạo khoản chi, duyệt mua dịch vụ, bật Quỹ minh bạch, duyệt tin nhắn dịp tang, tất toán. Thấy chi tiết ai chưa đóng |

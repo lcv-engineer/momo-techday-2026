@@ -445,16 +445,18 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer 
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $A" -H 'Content-Type: application/json' "$API/funds/$TRIP/purchase-batch" -d "{\"item_ids\":$PICK}")
 [ "$code" = "422" ] || { echo "FAIL: mua lại món đã mua phải bị chặn, nhận $code"; exit 1; }
 
-echo "25) UC10: Bình đổi kế hoạch nháp của An sang 2 ngày → kế hoạch mới vẫn của An, kế hoạch cũ và vote cũ bị hủy"
+echo "25) UC10: chỉ chủ quỹ đổi kế hoạch nháp (Bình bị chặn); An đổi sang 2 ngày → kế hoạch cũ và vote cũ bị hủy"
 t=$(as "$A" -X POST "$API/trips" -d '{"destination":"Đà Lạt","days":3,"budget_per_person":3000000,"depart_in_months":3}')
 OLD=$(jq -r .fund_id <<<"$t"); OLDVOTE=$(jq -r .vote_id <<<"$t")
-n=$(as "$B" -X POST "$API/trips" -d "{\"destination\":\"Đà Lạt\",\"days\":2,\"budget_per_person\":3000000,\"depart_in_months\":3,\"replaces_fund_id\":\"$OLD\"}")
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' -X POST "$API/trips" -d "{\"destination\":\"Đà Lạt\",\"days\":2,\"budget_per_person\":3000000,\"depart_in_months\":3,\"replaces_fund_id\":\"$OLD\"}")
+[ "$code" = "422" ] || { echo "FAIL: thành viên không đổi được kế hoạch (chỉ đề xuất), nhận $code"; exit 1; }
+n=$(as "$A" -X POST "$API/trips" -d "{\"destination\":\"Đà Lạt\",\"days\":2,\"budget_per_person\":3000000,\"depart_in_months\":3,\"replaces_fund_id\":\"$OLD\"}")
 NEW=$(jq -r .fund_id <<<"$n")
 [ "$NEW" != "null" ] && [ "$NEW" != "$OLD" ] && [ "$(jq .card.days <<<"$n")" = "2" ] || { echo "FAIL: phải có kế hoạch mới 2 ngày: $n"; exit 1; }
 [ "$(as "$A" "$API/funds/$NEW" | jq -r .my_role)" = "owner" ] || { echo "FAIL: kế hoạch mới vẫn thuộc An"; exit 1; }
 [ "$(as "$A" "$API/funds/$OLD" | jq -r .status)" = "cancelled" ] || { echo "FAIL: kế hoạch cũ phải bị hủy"; exit 1; }
 [ "$(as "$B" -X POST "$API/votes/$OLDVOTE/ballot" -d '{"choice":"yes"}' -o /dev/null -w '%{http_code}')" != "200" ]   || { echo "FAIL: không bầu được vào vote kế hoạch cũ"; exit 1; }
-code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json'   -X POST "$API/trips" -d "{\"destination\":\"Đà Lạt\",\"days\":2,\"budget_per_person\":3000000,\"depart_in_months\":3,\"replaces_fund_id\":\"$TRIP\"}")
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $A" -H 'Content-Type: application/json'   -X POST "$API/trips" -d "{\"destination\":\"Đà Lạt\",\"days\":2,\"budget_per_person\":3000000,\"depart_in_months\":3,\"replaces_fund_id\":\"$TRIP\"}")
 [ "$code" = "409" ] || { echo "FAIL: quỹ đã lập thì không thay kế hoạch được (409), nhận $code"; exit 1; }
 
 echo "26) Đổi budget → 3 gói (Tiết kiệm < Cân bằng < Xịn), nhóm bầu 1 vòng; gói thắng là kế hoạch; đủ phiếu dự phòng mới lập quỹ"
@@ -568,5 +570,21 @@ as "$A" -X POST "$API/proposals/$(as "$A" "$API/funds/$NEXT/feed" | jq -r '[.ite
 MON=$(jq .card.monthly_amount <<<"$n")
 [ "$(as "$A" "$API/funds/$NEXT" | jq .mine.amount_due)" = $((MON + SHORT_A)) ] || { echo "FAIL: kỳ 1 của An cộng phần thiếu $SHORT_A trừ vào chuyến sau"; exit 1; }
 [ "$(as "$C" "$API/funds/$NEXT" | jq .mine.paid)" = "$KEEP_C" ] || { echo "FAIL: phần Chi giữ ($KEEP_C) ghi là đã góp ở chuyến sau"; exit 1; }
+
+echo "29) Nhóm: chủ quỹ tạo nhóm và thêm từng người; chưa vào nhóm thì không dùng agent; chỉ chủ quỹ thêm người, lên kế hoạch"
+sb=$(curl -sf -X POST -H 'Content-Type: application/json' "$API/sandbox" -d '{"group":"owner_only"}'); TOKEN=$(jq -r .token <<<"$sb")
+A=$(jq -r '.users[0].id' <<<"$sb"); B=$(jq -r '.users[1].id' <<<"$sb"); C=$(jq -r '.users[2].id' <<<"$sb")
+g=$(as "$A" "$API/group")
+[ "$(jq -r .my_role <<<"$g")" = "owner" ] && [ "$(jq '.members | length' <<<"$g")" = "1" ] && [ "$(jq '.contacts | length' <<<"$g")" = "4" ]   || { echo "FAIL: nhóm mới chỉ có chủ quỹ, 4 người trong danh bạ: $g"; exit 1; }
+[ "$(as "$B" "$API/group" | jq -r .my_role)" = "none" ] || { echo "FAIL: Bình chưa vào nhóm"; exit 1; }
+[ "$(as "$B" -X POST "$API/agent/message" -d '{"text":"đi Đà Lạt"}' | jq -r .reply.text)" = "Bạn chưa ở trong nhóm. Chờ chủ quỹ thêm bạn vào nhóm nhé." ]   || { echo "FAIL: chưa vào nhóm thì agent báo chờ chủ quỹ thêm"; exit 1; }
+as "$A" -X POST "$API/group/members" -d "{\"user_id\":\"$B\"}" >/dev/null
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' "$API/group/members" -d "{\"user_id\":\"$C\"}")
+[ "$code" = "422" ] || { echo "FAIL: chỉ chủ quỹ thêm người, nhận $code"; exit 1; }
+[ "$(as "$B" "$API/group" | jq -r .my_role)" = "member" ] && [ "$(as "$A" "$API/group" | jq '.members | length')" = "2" ] || { echo "FAIL: Bình đã vào nhóm"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' "$API/trips" -d '{"destination":"Đà Lạt","days":3,"budget_per_person":3000000,"depart_in_months":3}')
+[ "$code" = "422" ] || { echo "FAIL: thành viên không lên kế hoạch, nhận $code"; exit 1; }
+t=$(as "$A" -X POST "$API/trips" -d '{"destination":"Đà Lạt","days":3,"budget_per_person":3000000,"depart_in_months":3}')
+[ "$(jq .card.people <<<"$t")" = "2" ] || { echo "FAIL: kế hoạch tính theo nhóm hiện tại (An + Bình): $t"; exit 1; }
 
 echo "OK"

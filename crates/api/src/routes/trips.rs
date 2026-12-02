@@ -18,6 +18,7 @@ use crate::{
     error::{ApiError, ApiResult},
     routes::{
         access::{insert_fund, NewFund},
+        group,
         proposals::session_people,
         research,
     },
@@ -83,6 +84,8 @@ pub struct Selection {
 
 /// `POST /trips`: form lên kèo thủ công (cũng là đường dự phòng khi Router lỗi).
 pub async fn create(State(state): State<AppState>, ctx: Ctx, Json(f): Json<KickoffForm>) -> ApiResult<Json<Value>> {
+    // Chỉ chủ quỹ lên kế hoạch / thay kế hoạch (quyết định 02/12); thành viên gửi đề xuất qua agent.
+    group::require_owner(&mut *state.pool.acquire().await?, &ctx).await?;
     Ok(Json(kickoff(&state, &ctx, f).await?))
 }
 

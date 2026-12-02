@@ -72,13 +72,15 @@ struct CreateFund {
     deadline_sim: DateTime<Utc>,
 }
 
-/// Người dùng thường trong sandbox (không tính tài khoản hệ thống).
+/// Thành viên nhóm của phiên (quyết định 02/12: chủ quỹ thêm từng người; người chưa được thêm không tính).
 pub async fn session_people(conn: &mut PgConnection, session_id: Uuid) -> ApiResult<Vec<Uuid>> {
-    let rows: Vec<(Uuid,)> =
-        store::sqlx::query_as("SELECT id FROM users WHERE session_id = $1 AND kind = 'personal' ORDER BY display_name")
-            .bind(session_id)
-            .fetch_all(&mut *conn)
-            .await?;
+    let rows: Vec<(Uuid,)> = store::sqlx::query_as(
+        "SELECT u.id FROM users u JOIN group_members g ON g.session_id = u.session_id AND g.user_id = u.id
+          WHERE u.session_id = $1 ORDER BY u.display_name",
+    )
+    .bind(session_id)
+    .fetch_all(&mut *conn)
+    .await?;
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 

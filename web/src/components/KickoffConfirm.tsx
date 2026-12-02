@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Icon } from "@/components/Icon";
-import { AgentReply, funds, Sandbox, Trip, TripOptions, vnd } from "@/lib/api";
+import { AgentReply, CardCtx, funds, Sandbox, Trip, TripOptions, vnd } from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
 
 type Confirm = Extract<AgentReply, { type: "kickoff_confirm" }>;
@@ -31,11 +31,17 @@ export function KickoffConfirm({
   sandbox,
   as,
   onCreated,
+  onContext,
+  patch,
 }: {
   reply: Confirm;
   sandbox: Sandbox;
   as: string;
   onCreated: (fundId: string) => void;
+  /** Báo số liệu thẻ cho khung chat, để agent trả lời câu hỏi về budget bằng số thật (02/12). */
+  onContext?: (c: CardCtx | null) => void;
+  /** Budget mới do agent đặt khi người dùng nhắn ("nâng budget lên 6 triệu mỗi người"); `n` đổi mỗi lần. */
+  patch?: { budget: number; scope: "per_person" | "total"; n: number } | null;
 }) {
   // Câu nói số người khác nhóm ("cho 4 người"): tick sẵn đúng số đó, gồm người lên kèo; người dùng đổi được.
   const [picked, setPicked] = useState<string[]>(() => {
@@ -43,11 +49,20 @@ export function KickoffConfirm({
     if (!reply.ask_people || !reply.people_said) return all;
     return [as, ...all.filter((id) => id !== as)].slice(0, reply.people_said);
   });
-  const [scope, setScope] = useState(reply.budget_scope);
+  const [scopeState, setScope] = useState(reply.budget_scope);
   const [days, setDays] = useState<number | null>(reply.form.days);
   const [months, setMonths] = useState<number | null>(reply.form.depart_in_months);
   const [destination, setDestination] = useState(reply.form.destination);
   const [budgetText, setBudgetText] = useState("");
+  // Budget agent đặt từ chat: thay budget của thẻ, tính lại phần tick sẵn.
+  const [agentBudget, setAgentBudget] = useState<{ budget: number; scope: "per_person" | "total" } | null>(null);
+  // "Nâng budget" trên thẻ: giữ nguyên lựa chọn, budget cả nhóm bằng tổng hiện tại (làm tròn lên 100k).
+  const [raised, setRaised] = useState<number | null>(null);
+  useEffect(() => {
+    if (!patch) return;
+    setAgentBudget({ budget: patch.budget, scope: patch.scope });
+    setRaised(null);
+  }, [patch]);
   const a = useAction();
 
   // Tầng 2: lựa chọn của điểm đến.
@@ -62,11 +77,13 @@ export function KickoffConfirm({
   const askDestination = reply.form.destination === "";
   const askBudget = reply.budget === null;
   const typed = Number(budgetText.replace(/\D/g, ""));
-  const budget = reply.budget ?? (typed > 0 ? typed : null);
+  const scope = agentBudget?.scope ?? scopeState;
+  const budget = agentBudget?.budget ?? reply.budget ?? (typed > 0 ? typed : null);
   const going = reply.ask_people ? picked.length : reply.members.length;
   const perPerson =
     budget === null ? null : scope === "per_person" ? budget : scope === "total" ? budget / Math.max(going, 1) : null;
   const budgetTotal = budget === null ? 0 : scope === "total" ? budget : budget * going;
+  const effectiveTotal = raised ?? budgetTotal;
   const suggestions =
     perPerson === null || days === null
       ? []
@@ -122,8 +139,29 @@ export function KickoffConfirm({
     const total = sub + Math.ceil((sub * o.buffer_pct) / 100);
     const used = chosen.reduce((s, x) => s + x.duration_min, 0) + o.travel_between_min * Math.max(0, chosen.length - o.days);
     const cap = (legs[0] && legs[1] ? windowCaps(legs[0], legs[1], o.days) : o.capacity_min).reduce((s, x) => s + x, 0);
-    return { total, used, cap, over: total - budgetTotal };
-  }, [o, transport, stay, food, sights, going, budgetTotal, outTrip, backTrip]);
+    return { total, used, cap, over: total - effectiveTotal };
+  }, [o, transport, stay, food, sights, going, effectiveTotal, outTrip, backTrip]);
+
+  // Báo số liệu thẻ cho khung chat (agent trả lời câu hỏi về budget theo đúng số này).
+  useEffect(() => {
+    onContext?.(
+      o && calc
+        ? { destination: o.destination, people: going, budget_total: effectiveTotal, total: calc.total, scope: raised !== null ? "total" : scope }
+        : null,
+    );
+  }, [o, calc, going, effectiveTotal, raised, scope, onContext]);
+
+  // Về phần tick sẵn vừa budget (đổi phương tiện, chỗ ở, ăn uống rẻ hơn, bỏ bớt điểm đắt).
+  const fitBudget = () => {
+    if (!o) return;
+    setRaised(null);
+    setTransport(o.recommended.transport);
+    setStay(o.recommended.stay_tier);
+    setFood(o.recommended.food_tier);
+    setSights(o.recommended.sight_ids);
+    setOutTrip(o.recommended.out_trip_id);
+    setBackTrip(o.recommended.back_trip_id);
+  };
 
   const toggle = (id: string) => setPicked((p) => (id === as ? p : p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const toggleSight = (id: string) => setSights((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -143,8 +181,8 @@ export function KickoffConfirm({
         days: days ?? 0,
         depart_in_months: months ?? 0,
         split_mode: reply.form.split_mode ?? undefined,
-        budget_per_person: scope === "per_person" ? (budget ?? 0) : undefined,
-        budget_total: scope === "total" ? (budget ?? 0) : undefined,
+        budget_per_person: raised === null && scope === "per_person" ? (budget ?? 0) : undefined,
+        budget_total: raised !== null ? raised : scope === "total" ? (budget ?? 0) : undefined,
         member_ids: reply.ask_people ? picked : [],
         transport: transport ?? undefined,
         selection: o ? { sight_ids: sights, stay_tier: stay, food_tier: food, out_trip_id: outTrip, back_trip_id: backTrip } : undefined,
@@ -374,8 +412,26 @@ export function KickoffConfirm({
                 <span className="font-semibold tabular-nums">{vnd(calc.total)}</span>
               </div>
               <p className={`mt-0.5 ${calc.over > 0 ? "text-amber-700" : "text-emerald-700"}`}>
-                {calc.over > 0 ? `Vượt budget ${vnd(calc.over)}` : `Vừa budget ${vnd(budgetTotal)} (còn ${vnd(-calc.over)})`}
+                {calc.over > 0 ? `Vượt budget ${vnd(calc.over)}` : `Vừa budget ${vnd(effectiveTotal)} (còn ${vnd(-calc.over)})`}
               </p>
+              {calc.over > 0 && (
+                <div className="mt-2 grid grid-cols-2 gap-1">
+                  <button className="btn-ghost text-[11px]" onClick={() => setRaised(Math.ceil(calc.total / 100_000) * 100_000)}>
+                    Nâng budget lên {vnd(Math.ceil(calc.total / 100_000) * 100_000)}
+                  </button>
+                  <button className="btn-primary text-[11px]" onClick={fitBudget}>
+                    Chọn lại cho vừa budget
+                  </button>
+                </div>
+              )}
+              {raised !== null && (
+                <p className="mt-1 text-[11px] text-neutral-500">
+                  Đã nâng budget lên {vnd(raised)} cả nhóm (khoảng {vnd(Math.ceil(raised / Math.max(going, 1)))}/người).{" "}
+                  <button className="underline" onClick={() => setRaised(null)}>
+                    Bỏ
+                  </button>
+                </p>
+              )}
               <p className={`mt-0.5 ${calc.used > calc.cap ? "text-rose-700" : "text-neutral-500"}`}>
                 Thời gian tham quan khoảng {hours(calc.used)} / tối đa {hours(calc.cap)}
                 {calc.used > calc.cap && ": bỏ bớt vài điểm"}
