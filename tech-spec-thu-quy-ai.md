@@ -206,7 +206,7 @@ Không dùng vòng lặp tool-use: một lần gọi structured output mỗi lư
 | `wrapped.caption` | số liệu Wrapped | `{lines[]}` | 5s | Câu mẫu |
 | `gift.suggest` (P1) | ngân sách, sở thích | `{ideas[]}` | 5s | Danh sách seed |
 
-- `bill.exception` chỉ **đề xuất** thay đổi; code áp vào `domain::bill::split` và hiện lại phần chia cho người liên quan. `ambiguous = true` → agent hỏi lại trong nhóm (ví dụ 2 bún bò mà một người nhận), không tự đoán.
+- `bill.exception` chỉ **đề xuất** thay đổi; code kiểm mã, tính thử phần chia mới bằng `domain::bill::split` và trả thẻ xác nhận (proposal `bill_exception`) cho người nhắn **[Có, 02/12]**. Bấm Xác nhận thì code kiểm lại mã với bill hiện tại, áp, rồi báo phần chia mới cho người liên quan. `ambiguous = true` → agent hỏi lại trong nhóm (ví dụ 2 bún bò mà một người nhận), không tự đoán.
 - Giao kèo **không do LLM viết**: code điền mẫu từ thông tin quỹ (BL §7.3); LLM chỉ viết một câu mở đầu.
 - Dịp tang: `remind.compose` tạo tin ở `status = 'draft'`; chỉ gửi khi chủ quỹ duyệt (BL §6.4).
 - **Kiểm tra số trong đầu ra:** mọi chữ số trong câu LLM viết phải xuất hiện trong dữ liệu đầu vào, nếu không thì dùng câu mẫu (nguyên tắc 2).

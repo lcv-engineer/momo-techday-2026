@@ -306,6 +306,7 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
         "leave_approve" => crate::routes::leave::execute_leave_approve(&mut tx, &ctx, &payload).await?,
         "rebalance" => execute_rebalance(&mut tx, &ctx, id, &payload).await?,
         "edit_plan" => crate::routes::plan_edit::execute(&mut tx, &ctx, &payload).await?,
+        "bill_exception" => crate::routes::expenses::execute_exception(&mut tx, &ctx, &payload).await?,
         _ => return Err(ApiError::Unprocessable(format!("intent chưa hỗ trợ: {intent}"))),
     };
     store::sqlx::query("UPDATE proposals SET status = 'confirmed', fund_id = $2 WHERE id = $1")

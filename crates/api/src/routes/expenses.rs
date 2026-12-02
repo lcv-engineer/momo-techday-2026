@@ -627,7 +627,8 @@ pub async fn cancel(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid
     Ok(Json(json!({ "expense_id": id, "status": "cancelled" })))
 }
 
-/// Ngoại lệ chia bill nhắn trong chat (BL §7.6): agent `bill.exception` đề xuất bằng mã, code kiểm từng mã rồi mới áp.
+/// Ngoại lệ chia bill nhắn trong chat (BL §7.6): agent `bill.exception` đề xuất bằng mã, code kiểm từng mã,
+/// rồi trả thẻ xác nhận kèm phần chia mới; người nhắn bấm Xác nhận thì mới áp (`execute_exception`).
 /// Không chắc (hoặc LLM lỗi) → hỏi lại bằng nút mở bill, không tự đoán.
 pub async fn exception_from_chat(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -> ApiResult<Value> {
     let mut conn = state.pool.acquire().await?;
@@ -709,72 +710,181 @@ pub async fn exception_from_chat(state: &AppState, ctx: &Ctx, fund_id: Uuid, tex
     }
     let item_ids: Vec<Uuid> = picked.iter().map(|p| p.0).collect();
     let item_list = picked.iter().map(|p| p.2.as_str()).collect::<Vec<_>>().join(", ");
-    let names = |ids: &[Uuid]| {
-        ids.iter()
-            .filter_map(|u| members.iter().find(|m| m.0 == *u).map(|m| m.1.clone()))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let change = match ex.effect {
-        ai::bill::Effect::ClaimItems => format!("{item_list} chỉ chia cho {}", names(&users)),
-        ai::bill::Effect::ExcludeItems => format!("{} không chia {item_list}", names(&users)),
-        ai::bill::Effect::ExcludeExpense => format!("{} không có mặt", names(&users)),
-    };
+    let change = change_text(ex.effect, &item_list, &member_names(&members, &users));
+    let merchant = bills.iter().find(|b| b.0 == expense_id).map(|b| b.1.clone()).unwrap_or_default();
 
+    // Xem trước phần chia mới: áp thử trong transaction rồi bỏ, chưa lưu gì.
     let mut tx = state.pool.begin().await?;
-    match ex.effect {
-        ai::bill::Effect::ClaimItems => apply_mark(&mut tx, expense_id, &users, Mark::Claim(&item_ids)).await?,
-        ai::bill::Effect::ExcludeItems => apply_mark(&mut tx, expense_id, &users, Mark::Exclude(&item_ids)).await?,
+    let preview = mark_and_split(&mut tx, expense_id, ex.effect, &users, &item_ids, &members).await?;
+    tx.rollback().await?;
+
+    let card = json!({ "merchant": merchant, "change": change, "result": preview });
+    let payload = json!({
+        "fund_id": fund_id,
+        "expense_id": expense_id,
+        "effect": ex.effect,
+        "user_ids": users,
+        "item_ids": item_ids,
+        "raw_text": text,
+    });
+    let id = Uuid::new_v4();
+    let mut conn = state.pool.acquire().await?;
+    store::sqlx::query(
+        "INSERT INTO proposals (id, session_id, user_id, intent, payload) VALUES ($1,$2,$3,'bill_exception',$4)",
+    )
+    .bind(id)
+    .bind(ctx.session.id)
+    .bind(ctx.user.0)
+    .bind(&payload)
+    .execute(&mut *conn)
+    .await?;
+    let text = format!("Chỉnh bill {merchant}: {change}. Phần chia mới: {preview} Bấm Xác nhận để áp.");
+    Ok(json!({
+        "type": "bill_exception",
+        "text": text,
+        "proposal_id": id,
+        "expense_id": expense_id,
+        "card": card,
+    }))
+}
+
+/// Tên thành viên theo mã, nối bằng dấu phẩy.
+fn member_names(members: &[(Uuid, String)], ids: &[Uuid]) -> String {
+    ids.iter().filter_map(|u| members.iter().find(|m| m.0 == *u).map(|m| m.1.clone())).collect::<Vec<_>>().join(", ")
+}
+
+fn change_text(effect: ai::bill::Effect, item_list: &str, names: &str) -> String {
+    match effect {
+        ai::bill::Effect::ClaimItems => format!("{item_list} chỉ chia cho {names}"),
+        ai::bill::Effect::ExcludeItems => format!("{names} không chia {item_list}"),
+        ai::bill::Effect::ExcludeExpense => format!("{names} không có mặt"),
+    }
+}
+
+/// Áp ngoại lệ vào bill rồi chia lại. Trả câu phần chia ("An 100.000đ, ….") hoặc điều còn phải hỏi.
+async fn mark_and_split(
+    conn: &mut PgConnection,
+    expense_id: Uuid,
+    effect: ai::bill::Effect,
+    users: &[Uuid],
+    item_ids: &[Uuid],
+    members: &[(Uuid, String)],
+) -> ApiResult<String> {
+    match effect {
+        ai::bill::Effect::ClaimItems => apply_mark(conn, expense_id, users, Mark::Claim(item_ids)).await?,
+        ai::bill::Effect::ExcludeItems => apply_mark(conn, expense_id, users, Mark::Exclude(item_ids)).await?,
         ai::bill::Effect::ExcludeExpense => {
-            apply_mark(&mut tx, expense_id, &users, Mark::Reset).await?;
-            apply_mark(&mut tx, expense_id, &users, Mark::Absent).await?;
+            apply_mark(conn, expense_id, users, Mark::Reset).await?;
+            apply_mark(conn, expense_id, users, Mark::Absent).await?;
         }
     }
-    let parsed = json!({ "user_ids": users, "effect": ex.effect, "item_ids": item_ids });
+    Ok(match store::split_expense(conn, expense_id).await? {
+        Ok(shares) => {
+            let list: Vec<String> = shares
+                .iter()
+                .map(|s| format!("{} {}", member_names(members, &[s.user_id]), store::fmt_vnd(s.amount)))
+                .collect();
+            format!("{}.", list.join(", "))
+        }
+        Err(qs) => {
+            let item_names = store::item_names(conn, expense_id).await?;
+            let asks: Vec<String> = qs.iter().map(|q| store::question_text(q, &item_names)).collect();
+            format!("chưa chốt được, còn cần: {}.", asks.join("; "))
+        }
+    })
+}
+
+#[derive(Deserialize)]
+struct ExceptionPayload {
+    fund_id: Uuid,
+    expense_id: Uuid,
+    effect: ai::bill::Effect,
+    user_ids: Vec<Uuid>,
+    item_ids: Vec<Uuid>,
+    raw_text: String,
+}
+
+/// Xác nhận thẻ `bill_exception` (proposal của người nhắn): kiểm lại mã với dữ liệu hiện tại, áp, chia lại,
+/// báo phần mới cho người liên quan.
+pub async fn execute_exception(conn: &mut PgConnection, ctx: &Ctx, payload: &Value) -> ApiResult<Uuid> {
+    let p: ExceptionPayload = serde_json::from_value(payload.clone())
+        .map_err(|e| ApiError::Unprocessable(format!("payload proposal hỏng: {e}")))?;
+    member_role(conn, ctx, p.fund_id).await?;
+    let bill: Option<(String,)> = store::sqlx::query_as(
+        "SELECT merchant FROM expenses WHERE id = $1 AND fund_id = $2 AND status <> 'cancelled' FOR UPDATE",
+    )
+    .bind(p.expense_id)
+    .bind(p.fund_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((merchant,)) = bill else {
+        return Err(ApiError::Conflict("bill đã hủy hoặc không còn trong quỹ"));
+    };
+    let members: Vec<(Uuid, String)> = store::sqlx::query_as(
+        "SELECT m.user_id, u.display_name FROM fund_members m JOIN users u ON u.id = m.user_id
+          WHERE m.fund_id = $1 AND m.left_at IS NULL",
+    )
+    .bind(p.fund_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let (items,): (i64,) =
+        store::sqlx::query_as("SELECT count(*) FROM expense_items WHERE expense_id = $1 AND id = ANY($2)")
+            .bind(p.expense_id)
+            .bind(&p.item_ids)
+            .fetch_one(&mut *conn)
+            .await?;
+    let users_ok = !p.user_ids.is_empty() && p.user_ids.iter().all(|u| members.iter().any(|m| m.0 == *u));
+    if !users_ok || items != p.item_ids.len() as i64 {
+        return Err(ApiError::Conflict("bill hoặc nhóm đã đổi, nhắn lại để mình chỉnh nhé"));
+    }
+
+    let all = store::item_names(conn, p.expense_id).await?;
+    let names: Vec<String> = p.item_ids.iter().filter_map(|id| all.get(id).cloned()).collect();
+    let change = change_text(p.effect, &names.join(", "), &member_names(&members, &p.user_ids));
+    let result = mark_and_split(conn, p.expense_id, p.effect, &p.user_ids, &p.item_ids, &members).await?;
+    let parsed = json!({ "user_ids": p.user_ids, "effect": p.effect, "item_ids": p.item_ids });
     store::sqlx::query(
         "INSERT INTO expense_exceptions (id, expense_id, user_id, raw_text, parsed, applied) VALUES ($1,$2,$3,$4,$5,true)",
     )
     .bind(Uuid::new_v4())
-    .bind(expense_id)
+    .bind(p.expense_id)
     .bind(ctx.user.0)
-    .bind(text)
+    .bind(&p.raw_text)
     .bind(&parsed)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
 
-    let merchant = bills.iter().find(|b| b.0 == expense_id).map(|b| b.1.clone()).unwrap_or_default();
+    // Báo phần chia mới cho người liên quan và người nhắn (BL §7.6).
     let now = ctx.session.now();
-    let result = match store::split_expense(&mut tx, expense_id).await? {
-        Ok(shares) => {
-            // Hiện lại phần chia cho người liên quan (BL §7.6).
-            for s in shares.iter().filter(|s| users.contains(&s.user_id) && s.user_id != ctx.user.0) {
-                let msg = format!(
-                    "Bill {merchant} đã chỉnh theo tin nhắn: {change}. Phần của bạn giờ là {}.",
-                    store::fmt_vnd(s.amount)
-                );
-                let card = json!({ "type": "bill", "expense_id": expense_id });
-                let m = store::NewMessage {
-                    session_id: ctx.session.id,
-                    fund_id,
-                    to_user: Some(s.user_id),
-                    text: &msg,
-                    card: Some(card),
-                    draft: false,
-                    at_sim: now,
-                };
-                store::post_message(&mut tx, m).await?;
-            }
-            let list: Vec<String> =
-                shares.iter().map(|s| format!("{} {}", names(&[s.user_id]), store::fmt_vnd(s.amount))).collect();
-            format!("Phần chia: {}.", list.join(", "))
-        }
-        Err(qs) => {
-            let item_names = store::item_names(&mut tx, expense_id).await?;
-            let asks: Vec<String> = qs.iter().map(|q| store::question_text(q, &item_names)).collect();
-            format!("Còn cần: {}.", asks.join("; "))
-        }
+    let card = json!({ "type": "bill", "expense_id": p.expense_id });
+    // Chưa chốt được phần chia (còn câu hỏi) thì chỉ báo người nhắn.
+    let shares = store::split_expense(conn, p.expense_id).await?.unwrap_or_default();
+    for s in shares.iter().filter(|s| p.user_ids.contains(&s.user_id) && s.user_id != ctx.user.0) {
+        let mine = s.amount;
+        let u = &s.user_id;
+        let msg =
+            format!("Bill {merchant} đã chỉnh theo tin nhắn: {change}. Phần của bạn giờ là {}.", store::fmt_vnd(mine));
+        let m = store::NewMessage {
+            session_id: ctx.session.id,
+            fund_id: p.fund_id,
+            to_user: Some(*u),
+            text: &msg,
+            card: Some(card.clone()),
+            draft: false,
+            at_sim: now,
+        };
+        store::post_message(conn, m).await?;
+    }
+    let msg = format!("Đã chỉnh bill {merchant}: {change}. Phần chia: {result}");
+    let m = store::NewMessage {
+        session_id: ctx.session.id,
+        fund_id: p.fund_id,
+        to_user: Some(ctx.user.0),
+        text: &msg,
+        card: Some(card),
+        draft: false,
+        at_sim: now,
     };
-    tx.commit().await?;
-    let text = format!("Đã chỉnh bill {merchant}: {change}. {result}");
-    Ok(json!({ "type": "bill_updated", "expense_id": expense_id, "text": text }))
+    store::post_message(conn, m).await?;
+    Ok(p.fund_id)
 }
