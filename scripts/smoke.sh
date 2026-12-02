@@ -406,62 +406,6 @@ as "$C" -X POST "$API/votes/$(jq -r .vote_id <<<"$RB")/ballot" -d '{"choice":"b"
 p=$(as "$A" "$API/trips/$TRIP/plan")
 [ "$(jq .monthly_amount <<<"$p")" -gt "$MONTHLY" ] && [ "$(jq .monthly_amount <<<"$p")" = "$(jq .pact.monthly_amount <<<"$p")" ] \
   || { echo "FAIL: chọn (b) thì mức góp tăng và ghi vào giao kèo: $MONTHLY → $(jq .monthly_amount <<<"$p")"; exit 1; }
-echo "25) Sandbox mới: Én chọn Ví Trả Sau (giả lập, chỉ Én biết); quỹ mua homestay; tiền sang chuyến sau (giữ / trừ) khớp với quỹ mới"
-sb=$(curl -sf -X POST "$API/sandbox"); TOKEN=$(jq -r .token <<<"$sb")
-A=$(jq -r '.users[0].id' <<<"$sb"); B=$(jq -r '.users[1].id' <<<"$sb"); C=$(jq -r '.users[2].id' <<<"$sb")
-D=$(jq -r '.users[3].id' <<<"$sb"); E=$(jq -r '.users[4].id' <<<"$sb")
-t=$(as "$A" -X POST "$API/trips" -d '{"destination":"Đà Lạt","days":3,"budget_per_person":3000000,"depart_in_months":3,"split_mode":"items"}')
-TRIP=$(jq -r .fund_id <<<"$t"); VOTE=$(jq -r .vote_id <<<"$t")
-for u in "$B" "$C" "$D"; do as "$u" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' >/dev/null; done
-as "$A" -X POST "$API/proposals/$(as "$A" "$API/funds/$TRIP/feed" | jq -r '[.items[] | select(.card.type == "proposal")][0].card.proposal_id')/confirm" >/dev/null
-for u in "$A" "$B" "$C" "$D"; do m=$(as "$u" "$API/funds/$TRIP" | jq .mine)
-  as "$u" -X POST "$API/obligations/$(jq -r .obligation_id <<<"$m")/pay" -d "{\"idempotency_key\":\"p24-$RANDOM$RANDOM\",\"amount\":$(jq .amount_due <<<"$m")}" >/dev/null; done
-m=$(as "$E" "$API/funds/$TRIP" | jq .mine); DUE=$(jq .amount_due <<<"$m")
-r=$(as "$E" -X POST "$API/obligations/$(jq -r .obligation_id <<<"$m")/need-time" -d '{"option":"bnpl"}')
-[ "$(jq -r .arrangement <<<"$r")" = "bnpl" ] && [ "$(jq .fee <<<"$r")" = "0" ] || { echo "FAIL: Én phải dùng được Ví Trả Sau phí 0đ: $r"; exit 1; }
-[ "$(as "$E" "$API/funds/$TRIP" | jq -r .mine.status)" = "paid" ] || { echo "FAIL: Ví Trả Sau góp đủ phần của Én"; exit 1; }
-as "$A" "$API/funds/$TRIP/feed" | jq -e '[.items[] | select(.text | test("Trả Sau"))] | length == 0' >/dev/null || { echo "FAIL: chủ quỹ không được biết ai dùng Ví Trả Sau"; exit 1; }
-as "$E" "$API/funds/$TRIP/feed" | jq -e '[.items[] | select(.private and (.text | test("Ví Trả Sau")))] | length == 1' >/dev/null || { echo "FAIL: Én nhận tin riêng về Ví Trả Sau"; exit 1; }
-for _ in $(seq 1 15); do
-  READY=$(as "$A" "$API/funds/$TRIP/feed" | jq -r '[.items[] | select(.card.type == "purchase_ready")][0].card'); [ "$READY" != "null" ] && break; sleep 1
-done
-PV=$(as "$A" -X POST "$API/plan-items/$(jq -r .plan_item_id <<<"$READY")/purchase" | jq -r .vote_id)
-for u in "$B" "$C" "$D"; do as "$u" -X POST "$API/votes/$PV/ballot" -d '{"choice":"yes"}' >/dev/null || true; done
-[ "$(as "$A" "$API/trips/$TRIP/plan" | jq '[.items[] | select(.status == "purchased")] | length')" = "1" ] || { echo "FAIL: homestay phải đã mua"; exit 1; }
-# Tiền sang chuyến sau: Chi ứng 2tr bill chung 5 người → Chi dư, An/Bình/Dũng/Én thiếu 80k.
-# Chi giữ phần dư cho chuyến sau; An, Bình, Dũng, Én chọn trừ vào chuyến sau (tiền Chi giữ đủ bù) → tất toán xong không ai phải góp ngay.
-as "$A" -X POST "$API/trips/$TRIP/phase" -d '{"to":"pre_trip"}' >/dev/null
-as "$A" -X POST "$API/trips/$TRIP/phase" -d '{"to":"traveling"}' >/dev/null
-r=$(curl -sf -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $C" -F amount=2000000 -F payer=member -F "no_receipt_reason=ăn tối" "$API/funds/$TRIP/expenses")
-as "$C" -X PUT "$API/expenses/$(jq -r .expense_id <<<"$r")/items" -d "$(lines 2000000)" >/dev/null
-as "$A" -X POST "$API/trips/$TRIP/phase" -d '{"to":"settling"}' >/dev/null
-s=$(as "$A" "$API/funds/$TRIP/settlement")
-[ "$(jq .unassigned <<<"$s")" = "0" ] || { echo "FAIL: Σ số dư phải bằng tiền quỹ: $s"; exit 1; }
-r=$(as "$A" "$API/funds/$TRIP/report")
-[ "$(jq '[.income[] | select(.source == "bnpl_sim")] | length' <<<"$r")" = "0" ] || { echo "FAIL: báo cáo không lộ nguồn Ví Trả Sau"; exit 1; }
-
-carry() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $1" -H 'Content-Type: application/json' "$API/funds/$TRIP/settlement/carry" -d "{\"choice\":$2}"; }
-[ "$(carry "$B" '"defer"')" = "409" ] || { echo "FAIL: chưa ai giữ tiền thì không trừ vào chuyến sau được"; exit 1; }
-[ "$(carry "$B" '"keep"')" = "409" ] || { echo "FAIL: người thiếu không chọn giữ"; exit 1; }
-[ "$(carry "$C" '"keep"')" = "200" ] || { echo "FAIL: Chi giữ phần dư cho chuyến sau"; exit 1; }
-for u in "$A" "$B" "$D" "$E"; do [ "$(carry "$u" '"defer"')" = "200" ] || { echo "FAIL: trừ vào chuyến sau khi tiền Chi giữ đủ bù"; exit 1; }; done
-[ "$(carry "$C" null)" = "409" ] || { echo "FAIL: bỏ giữ khi người khác đã trừ dựa trên phần đó phải bị chặn"; exit 1; }
-for u in "$A" "$B" "$C" "$D" "$E"; do as "$u" -X POST "$API/funds/$TRIP/settlement/confirm" -d '{"status":"ok"}' >/dev/null; done
-FB=$(as "$A" "$API/funds/$TRIP" | jq .balance)
-r=$(as "$A" -X POST "$API/funds/$TRIP/settle")
-[ "$(jq -r .result <<<"$r")" = "done" ] && [ "$(jq '.payouts | length' <<<"$r")" = "0" ] || { echo "FAIL: giữ + trừ đủ bù thì tất toán xong, không ai được hoàn: $r"; exit 1; }
-[ "$(as "$A" "$API/funds/$TRIP" | jq .balance)" = "$FB" ] || { echo "FAIL: tiền giữ ở lại quỹ"; exit 1; }
-[ "$(as "$A" "$API/funds/$TRIP/settlement" | jq .carry.reserved)" = "$FB" ] || { echo "FAIL: chủ quỹ thấy phần giữ cho chuyến sau"; exit 1; }
-n=$(as "$A" -X POST "$API/trips" -d "{\"destination\":\"Đà Lạt\",\"days\":3,\"budget_per_person\":3000000,\"depart_in_months\":3,\"split_mode\":\"equal\",\"carry_from\":\"$TRIP\"}")
-NEXT=$(jq -r .fund_id <<<"$n")
-[ "$(jq .carried <<<"$n")" = "$FB" ] || { echo "FAIL: quỹ chuyến sau nhận đúng phần giữ: $n"; exit 1; }
-[ "$(as "$A" "$API/funds/$TRIP" | jq .balance)" = "0" ] || { echo "FAIL: quỹ cũ về 0 sau khi chuyển"; exit 1; }
-for u in "$B" "$C" "$D"; do as "$u" -X POST "$API/votes/$(jq -r .vote_id <<<"$n")/ballot" -d '{"choice":"yes"}' >/dev/null; done
-as "$A" -X POST "$API/proposals/$(as "$A" "$API/funds/$NEXT/feed" | jq -r '[.items[] | select(.card.type == "proposal")][0].card.proposal_id')/confirm" >/dev/null
-MON=$(jq .card.monthly_amount <<<"$n")
-[ "$(as "$A" "$API/funds/$NEXT" | jq .mine.amount_due)" = $((MON + 80000)) ] || { echo "FAIL: kỳ 1 của An cộng 80k trừ vào chuyến sau"; exit 1; }
-[ "$(as "$C" "$API/funds/$NEXT" | jq .mine.paid)" = "1920000" ] || { echo "FAIL: 1,92tr Chi giữ ghi là đã góp ở chuyến sau"; exit 1; }
-
 echo "24b) UC6: chủ quỹ tick nhiều vé tham quan, mua một lần, không biểu quyết; thành viên không mua được; mua lại bị chặn"
 p=$(as "$A" "$API/trips/$TRIP/plan"); BAL0=$(as "$A" "$API/funds/$TRIP" | jq .balance)
 PICK=$(jq -c '[.items[] | select(.bookable and .status == "planned" and .category == "activity")] | sort_by(.est_amount) | .[:2] | map(.id)' <<<"$p")
@@ -533,5 +477,72 @@ p=$(as "$A" "$API/trips/$(jq -r .fund_id <<<"$t")/plan")
 [ "$(jq '[.items[] | select(.category == "transport" and .bookable and (.name | test("^(Đi|Về): .* [0-9]{2}:[0-9]{2} → [0-9]{2}:[0-9]{2}")))] | length' <<<"$p")" = "2" ]   || { echo "FAIL: phải có 2 dòng Đi/Về có giờ, đặt được: $(jq -c '[.items[] | select(.category == "transport")]' <<<"$p")"; exit 1; }
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $A" -H 'Content-Type: application/json' "$API/trips" -d "{\"destination\":\"Đà Lạt\",\"days\":3,\"budget_total\":10000000,\"depart_in_months\":3,\"selection\":{\"sight_ids\":[],\"stay_tier\":1,\"food_tier\":1,\"out_trip_id\":\"$OUTF\"}}")
 [ "$code" = "400" ] || { echo "FAIL: chỉ chọn chiều đi phải bị từ chối (400), nhận $code"; exit 1; }
+
+echo "28) Sandbox mới: Én chọn Ví Trả Sau (giả lập, chỉ Én biết); quỹ mua homestay; tiền sang chuyến sau (giữ / trừ) khớp với quỹ mới"
+sb=$(curl -sf -X POST "$API/sandbox"); TOKEN=$(jq -r .token <<<"$sb")
+A=$(jq -r '.users[0].id' <<<"$sb"); B=$(jq -r '.users[1].id' <<<"$sb"); C=$(jq -r '.users[2].id' <<<"$sb")
+D=$(jq -r '.users[3].id' <<<"$sb"); E=$(jq -r '.users[4].id' <<<"$sb")
+t=$(as "$A" -X POST "$API/trips" -d '{"destination":"Đà Lạt","days":3,"budget_per_person":3000000,"depart_in_months":3,"split_mode":"items"}')
+TRIP=$(jq -r .fund_id <<<"$t"); VOTE=$(jq -r .vote_id <<<"$t")
+# Không đóng sớm + phiếu dự phòng (02/12): cả 5 người bầu kế hoạch, rồi chọn dự phòng 10%.
+for u in "$A" "$B" "$C" "$D" "$E"; do as "$u" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' >/dev/null; done
+BV=$(as "$A" "$API/trips/$TRIP/plan" | jq -r .buffer_vote.vote_id)
+for u in "$A" "$B" "$C" "$D" "$E"; do as "$u" -X POST "$API/votes/$BV/ballot" -d '{"choice":"b"}' >/dev/null; done
+as "$A" -X POST "$API/proposals/$(as "$A" "$API/funds/$TRIP/feed" | jq -r '[.items[] | select(.card.type == "proposal")][0].card.proposal_id')/confirm" >/dev/null
+for u in "$A" "$B" "$C" "$D"; do m=$(as "$u" "$API/funds/$TRIP" | jq .mine)
+  as "$u" -X POST "$API/obligations/$(jq -r .obligation_id <<<"$m")/pay" -d "{\"idempotency_key\":\"p24-$RANDOM$RANDOM\",\"amount\":$(jq .amount_due <<<"$m")}" >/dev/null; done
+m=$(as "$E" "$API/funds/$TRIP" | jq .mine); DUE=$(jq .amount_due <<<"$m")
+r=$(as "$E" -X POST "$API/obligations/$(jq -r .obligation_id <<<"$m")/need-time" -d '{"option":"bnpl"}')
+[ "$(jq -r .arrangement <<<"$r")" = "bnpl" ] && [ "$(jq .fee <<<"$r")" = "0" ] || { echo "FAIL: Én phải dùng được Ví Trả Sau phí 0đ: $r"; exit 1; }
+[ "$(as "$E" "$API/funds/$TRIP" | jq -r .mine.status)" = "paid" ] || { echo "FAIL: Ví Trả Sau góp đủ phần của Én"; exit 1; }
+as "$A" "$API/funds/$TRIP/feed" | jq -e '[.items[] | select(.text | test("Trả Sau"))] | length == 0' >/dev/null || { echo "FAIL: chủ quỹ không được biết ai dùng Ví Trả Sau"; exit 1; }
+as "$E" "$API/funds/$TRIP/feed" | jq -e '[.items[] | select(.private and (.text | test("Ví Trả Sau")))] | length == 1' >/dev/null || { echo "FAIL: Én nhận tin riêng về Ví Trả Sau"; exit 1; }
+for _ in $(seq 1 15); do
+  READY=$(as "$A" "$API/funds/$TRIP/feed" | jq -r '[.items[] | select(.card.type == "purchase_ready")][0].card'); [ "$READY" != "null" ] && break; sleep 1
+done
+PV=$(as "$A" -X POST "$API/plan-items/$(jq -r .plan_item_id <<<"$READY")/purchase" | jq -r .vote_id)
+# Không đóng sớm (02/12): mọi người có quyền bầu đều bầu; người chưa có quyền thì API từ chối, bỏ qua.
+for u in "$A" "$B" "$C" "$D" "$E"; do as "$u" -X POST "$API/votes/$PV/ballot" -d '{"choice":"yes"}' >/dev/null || true; done
+[ "$(as "$A" "$API/trips/$TRIP/plan" | jq '[.items[] | select(.status == "purchased")] | length')" = "1" ] || { echo "FAIL: homestay phải đã mua"; exit 1; }
+# Tiền sang chuyến sau: Chi ứng 2tr bill chung 5 người → Chi dư, An/Bình/Dũng/Én thiếu (số lấy từ bảng số dư).
+# Chi giữ phần dư cho chuyến sau; An, Bình, Dũng, Én chọn trừ vào chuyến sau (tiền Chi giữ đủ bù) → tất toán xong không ai phải góp ngay.
+as "$A" -X POST "$API/trips/$TRIP/phase" -d '{"to":"pre_trip"}' >/dev/null
+as "$A" -X POST "$API/trips/$TRIP/phase" -d '{"to":"traveling"}' >/dev/null
+r=$(curl -sf -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $C" -F amount=2000000 -F payer=member -F "no_receipt_reason=ăn tối" "$API/funds/$TRIP/expenses")
+as "$C" -X PUT "$API/expenses/$(jq -r .expense_id <<<"$r")/items" -d "$(lines 2000000)" >/dev/null
+as "$A" -X POST "$API/trips/$TRIP/phase" -d '{"to":"settling"}' >/dev/null
+s=$(as "$A" "$API/funds/$TRIP/settlement")
+[ "$(jq .unassigned <<<"$s")" = "0" ] || { echo "FAIL: Σ số dư phải bằng tiền quỹ: $s"; exit 1; }
+# Số dư từng người (gộp 02/12: tính từ bảng, không ghi cứng 80k / 1,92tr của bộ giá cũ).
+bal() { as "$1" "$API/funds/$TRIP/settlement" | jq .mine.balance; }
+SHORT_A=$(( -$(bal "$A") )); KEEP_C=$(bal "$C")
+[ "$SHORT_A" -gt 0 ] && [ "$KEEP_C" -gt 0 ] || { echo "FAIL: An phải thiếu, Chi phải dư: $s"; exit 1; }
+r=$(as "$A" "$API/funds/$TRIP/report")
+[ "$(jq '[.income[] | select(.source == "bnpl_sim")] | length' <<<"$r")" = "0" ] || { echo "FAIL: báo cáo không lộ nguồn Ví Trả Sau"; exit 1; }
+
+carry() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $1" -H 'Content-Type: application/json' "$API/funds/$TRIP/settlement/carry" -d "{\"choice\":$2}"; }
+[ "$(carry "$B" '"defer"')" = "409" ] || { echo "FAIL: chưa ai giữ tiền thì không trừ vào chuyến sau được"; exit 1; }
+[ "$(carry "$B" '"keep"')" = "409" ] || { echo "FAIL: người thiếu không chọn giữ"; exit 1; }
+[ "$(carry "$C" '"keep"')" = "200" ] || { echo "FAIL: Chi giữ phần dư cho chuyến sau"; exit 1; }
+for u in "$A" "$B" "$D" "$E"; do [ "$(carry "$u" '"defer"')" = "200" ] || { echo "FAIL: trừ vào chuyến sau khi tiền Chi giữ đủ bù"; exit 1; }; done
+[ "$(carry "$C" null)" = "409" ] || { echo "FAIL: bỏ giữ khi người khác đã trừ dựa trên phần đó phải bị chặn"; exit 1; }
+for u in "$A" "$B" "$C" "$D" "$E"; do as "$u" -X POST "$API/funds/$TRIP/settlement/confirm" -d '{"status":"ok"}' >/dev/null; done
+FB=$(as "$A" "$API/funds/$TRIP" | jq .balance)
+r=$(as "$A" -X POST "$API/funds/$TRIP/settle")
+[ "$(jq -r .result <<<"$r")" = "done" ] && [ "$(jq '.payouts | length' <<<"$r")" = "0" ] || { echo "FAIL: giữ + trừ đủ bù thì tất toán xong, không ai được hoàn: $r"; exit 1; }
+[ "$(as "$A" "$API/funds/$TRIP" | jq .balance)" = "$FB" ] || { echo "FAIL: tiền giữ ở lại quỹ"; exit 1; }
+[ "$(as "$A" "$API/funds/$TRIP/settlement" | jq .carry.reserved)" = "$FB" ] || { echo "FAIL: chủ quỹ thấy phần giữ cho chuyến sau"; exit 1; }
+n=$(as "$A" -X POST "$API/trips" -d "{\"destination\":\"Đà Lạt\",\"days\":3,\"budget_per_person\":3000000,\"depart_in_months\":3,\"split_mode\":\"equal\",\"carry_from\":\"$TRIP\"}")
+NEXT=$(jq -r .fund_id <<<"$n")
+[ "$(jq .carried <<<"$n")" = "$FB" ] || { echo "FAIL: quỹ chuyến sau nhận đúng phần giữ: $n"; exit 1; }
+[ "$(as "$A" "$API/funds/$TRIP" | jq .balance)" = "0" ] || { echo "FAIL: quỹ cũ về 0 sau khi chuyển"; exit 1; }
+for u in "$A" "$B" "$C" "$D" "$E"; do as "$u" -X POST "$API/votes/$(jq -r .vote_id <<<"$n")/ballot" -d '{"choice":"yes"}' >/dev/null; done
+# Phiếu dự phòng (02/12): chọn 10% như kế hoạch tạm tính, mức góp không đổi.
+BV=$(as "$A" "$API/trips/$NEXT/plan" | jq -r .buffer_vote.vote_id)
+for u in "$A" "$B" "$C" "$D" "$E"; do as "$u" -X POST "$API/votes/$BV/ballot" -d '{"choice":"b"}' >/dev/null; done
+as "$A" -X POST "$API/proposals/$(as "$A" "$API/funds/$NEXT/feed" | jq -r '[.items[] | select(.card.type == "proposal")][0].card.proposal_id')/confirm" >/dev/null
+MON=$(jq .card.monthly_amount <<<"$n")
+[ "$(as "$A" "$API/funds/$NEXT" | jq .mine.amount_due)" = $((MON + SHORT_A)) ] || { echo "FAIL: kỳ 1 của An cộng phần thiếu $SHORT_A trừ vào chuyến sau"; exit 1; }
+[ "$(as "$C" "$API/funds/$NEXT" | jq .mine.paid)" = "$KEEP_C" ] || { echo "FAIL: phần Chi giữ ($KEEP_C) ghi là đã góp ở chuyến sau"; exit 1; }
 
 echo "OK"
