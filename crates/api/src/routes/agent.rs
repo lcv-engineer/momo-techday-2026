@@ -22,7 +22,7 @@ use crate::{
     error::{ApiError, ApiResult},
     routes::{
         access::member_role,
-        expenses, funds,
+        expenses, funds, plan_edit,
         proposals::{create_fund_proposal, CreateFundForm, Occasion},
         trips::{self, kickoff, KickoffForm},
     },
@@ -330,6 +330,8 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
     let user = ctx.user.0;
     let scope = req.fund_id.unwrap_or(Uuid::nil());
     let pending = load_pending(&mut conn, user, scope, now).await?;
+    // Đang trả lời câu hỏi lại của UC10 thì không chuyển sang sửa hạng mục.
+    let pending_is_none = pending.is_none();
     drop(conn);
     if pending.is_some() && is_cancel(&text) {
         clear_pending(&state, user, scope).await?;
@@ -508,7 +510,22 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                 create_fund_proposal(&mut conn, &ctx, form).await?
             }
         }
-        Intent::EditPlan => edit_plan(&state, &ctx, req.fund_id, &r, &said, asks, scope, now).await?,
+        // Gộp 02/12: câu đổi điểm đến / số ngày / ngân sách / thời gian / xe-bay → lập kế hoạch mới (UC10, đổi ngân
+        // sách thì ra 3 gói); câu thêm / bỏ hạng mục ("bỏ vé tham quan", "thêm BBQ") → chủ kèo sửa ngay trên kế hoạch
+        // đang vote (`plan_edit`).
+        Intent::EditPlan => {
+            let reshape = r.destination.is_some()
+                || r.days.is_some()
+                || guarded(r.budget, &said).is_some()
+                || r.depart_in_months.is_some()
+                || r.transport.is_some();
+            match (reshape, req.fund_id) {
+                (false, Some(fund_id)) if pending_is_none => {
+                    plan_edit::from_text(&state, &ctx, fund_id, &text).await?.1
+                }
+                _ => edit_plan(&state, &ctx, req.fund_id, &r, &said, asks, scope, now).await?,
+            }
+        }
         Intent::BookItems => match req.fund_id {
             Some(fund_id) => booking_list(&state, &ctx, fund_id).await?,
             None => json!({ "type": "text", "text": "Bạn mở quỹ chuyến đi rồi nhắn lại để chọn vé cần mua nhé." }),

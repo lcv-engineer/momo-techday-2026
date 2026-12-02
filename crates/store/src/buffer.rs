@@ -61,6 +61,35 @@ pub async fn open_buffer_vote(
     open_vote_with(conn, v, now).await
 }
 
+/// Kế hoạch vừa được sửa (thêm/bỏ hạng mục): phiếu dự phòng còn mở thì tính lại dự toán và mức góp trên từng mức
+/// (giữ nguyên khóa và %, kể cả mức tự điền), cập nhật thẻ trong chat và xóa phiếu đã bầu để mọi người chọn lại.
+pub async fn refresh_buffer_vote(conn: &mut PgConnection, fund_id: Uuid) -> Result<(), StoreError> {
+    let row: Option<(Uuid, Option<Value>)> =
+        sqlx::query_as("SELECT id, options FROM votes WHERE fund_id = $1 AND subject = 'buffer' AND status = 'open'")
+            .bind(fund_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((vote_id, Some(Value::Array(old)))) = row else { return Ok(()) };
+    let (subtotal, people, months) = buffer_basis(conn, fund_id).await?;
+    let options: Vec<Value> = old
+        .iter()
+        .filter_map(|o| {
+            let key = o.get("key")?.as_str()?;
+            let pct = o.get("pct")?.as_u64()? as u32;
+            Some(buffer_option(key, pct, subtotal, people, months))
+        })
+        .collect();
+    let options = Value::Array(options);
+    sqlx::query("UPDATE votes SET options = $2 WHERE id = $1").bind(vote_id).bind(&options).execute(&mut *conn).await?;
+    sqlx::query("UPDATE messages SET card = jsonb_set(card, '{options}', $2) WHERE card->>'vote_id' = $1::text")
+        .bind(vote_id)
+        .bind(&options)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM ballots WHERE vote_id = $1").bind(vote_id).execute(&mut *conn).await?;
+    Ok(())
+}
+
 /// Dữ liệu để tính lại: dự toán chưa dự phòng, số người, số kỳ góp (như lúc lên kèo: từ ngày tạo quỹ tới hạn chốt).
 pub async fn buffer_basis(conn: &mut PgConnection, fund_id: Uuid) -> Result<(i64, u32, u32), StoreError> {
     let (subtotal, people, created, lock): (i64, i32, DateTime<Utc>, Option<DateTime<Utc>>) = sqlx::query_as(

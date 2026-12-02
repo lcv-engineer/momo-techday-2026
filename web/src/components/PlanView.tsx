@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { FormEvent, useState } from "react";
 
 import { BookingList } from "@/components/BookingList";
+import { FeedCard } from "@/components/FeedCard";
 import { Icon } from "@/components/Icon";
 import { TripMap } from "@/components/TripMap";
 import {
@@ -323,7 +324,7 @@ export function PlanView({
           <tbody>
             {plan.items.map((i) => (
               <tr
-                key={i.name}
+                key={i.id}
                 className="border-t border-neutral-100 first:border-t-0"
               >
                 <td className="py-1.5">
@@ -342,6 +343,23 @@ export function PlanView({
                 </td>
                 <td className="py-1.5 text-right tabular-nums">
                   {vnd(i.est_amount)}
+                  {plan.can_edit && i.category !== "buffer" && (
+                    <button
+                      className="ml-2 text-neutral-400 hover:text-rose-600"
+                      aria-label={`Bỏ ${i.name}`}
+                      onClick={() =>
+                        act(
+                          () =>
+                            funds.planChange(sandbox, as, plan.fund_id, {
+                              remove: [i.id],
+                            }),
+                          "Đã bỏ, cả nhóm vote lại",
+                        )
+                      }
+                    >
+                      <Icon name="close" className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -354,6 +372,8 @@ export function PlanView({
           </tbody>
         </table>
       </section>
+
+      {plan.can_edit && <PlanEditor plan={plan} sandbox={sandbox} as={as} />}
 
       {plan.pact && (
         <div className="rounded-xl bg-neutral-50 p-3 text-xs">
@@ -726,4 +746,167 @@ function dayTimeline(d: PlanDay): TimelineRow[] {
     ),
   ];
   return rows.sort((x, y) => (x.start || "99").localeCompare(y.start || "99"));
+}
+
+const categoryLabel: Record<string, string> = {
+  activity: "Vui chơi",
+  food: "Ăn uống",
+  transport: "Đi lại",
+  stay: "Chỗ ở",
+};
+
+/** Chủ kèo sửa kế hoạch khi nhóm đang vote (TS §5 `plan.edit`): nhắn câu → thẻ xác nhận; hoặc thêm tay. Sửa xong cả nhóm vote lại. */
+function PlanEditor({
+  plan,
+  sandbox,
+  as,
+}: {
+  plan: TripPlan;
+  sandbox: Sandbox;
+  as: string;
+}) {
+  const a = useAction();
+  const [text, setText] = useState("");
+  const [reply, setReply] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<string | null>(null);
+  const [picked, setPick] = useState("0");
+  // Danh sách thêm được đổi sau mỗi lần sửa: lựa chọn cũ không còn thì quay về dòng đầu.
+  const pick =
+    picked === "custom" || plan.addable[Number(picked)]
+      ? picked
+      : plan.addable.length
+        ? "0"
+        : "custom";
+
+  const ask = async (e: FormEvent) => {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t) return;
+    await a.run(async () => {
+      const r = await funds.planEdit(sandbox, as, plan.fund_id, t);
+      setReply(r.reply.type ? r.reply.text : null);
+      setProposal(r.reply.type === "plan_edit" ? r.reply.proposal_id : null);
+      setText("");
+    }, "Đã gửi");
+  };
+
+  const add = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    const pick = String(d.get("pick") ?? "");
+    const target = e.currentTarget;
+    let change;
+    if (pick === "custom") {
+      const amount = Number(d.get("amount"));
+      change = {
+        add: [
+          {
+            name: String(d.get("name") ?? "").trim(),
+            category: String(d.get("category")),
+            amount,
+          },
+        ],
+      };
+    } else {
+      const x = plan.addable[Number(pick)];
+      if (!x) return;
+      change = {
+        add: [
+          x.catalog_id
+            ? { catalog_id: x.catalog_id }
+            : { category: x.category },
+        ],
+      };
+    }
+    a.run(async () => {
+      await funds.planChange(sandbox, as, plan.fund_id, change);
+      target.reset();
+    }, "Đã thêm, cả nhóm vote lại");
+  };
+
+  return (
+    <div className="space-y-2 rounded-xl border border-neutral-200 p-3">
+      <p className="text-xs font-medium">Sửa kế hoạch (cả nhóm sẽ vote lại)</p>
+      <form onSubmit={ask} className="flex gap-2">
+        <input
+          className="input"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Vd: bỏ vé tham quan, thêm BBQ 1,5tr"
+          aria-label="Nhắn sửa kế hoạch"
+        />
+        <button className="btn-primary shrink-0" disabled={a.busy}>
+          Gửi
+        </button>
+      </form>
+      {reply && <p className="text-xs text-neutral-700">{reply}</p>}
+      {proposal && (
+        <div className="rounded-lg bg-sky-50 p-2">
+          <FeedCard
+            key={proposal}
+            card={{
+              type: "proposal",
+              proposal_id: proposal,
+              intent: "edit_plan",
+            }}
+            sandbox={sandbox}
+            as={as}
+          />
+        </div>
+      )}
+      <form onSubmit={add} className="space-y-2">
+        <select
+          name="pick"
+          className="input"
+          value={pick}
+          onChange={(e) => setPick(e.target.value)}
+          aria-label="Thêm hạng mục"
+        >
+          {plan.addable.map((x, i) => (
+            <option key={x.catalog_id ?? x.category} value={i}>
+              {x.name} · {vnd(x.est_amount)}
+            </option>
+          ))}
+          <option value="custom">Hạng mục khác (tự ghi số tiền)</option>
+        </select>
+        {pick === "custom" && (
+          <div className="flex gap-2">
+            <input
+              name="name"
+              className="input"
+              placeholder="Tên, vd BBQ"
+              required
+              maxLength={100}
+              aria-label="Tên hạng mục"
+            />
+            <select
+              name="category"
+              className="input"
+              defaultValue="activity"
+              aria-label="Loại"
+            >
+              {Object.entries(categoryLabel).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <input
+              name="amount"
+              type="number"
+              min={1000}
+              className="input"
+              placeholder="Cả nhóm"
+              required
+              aria-label="Số tiền cả nhóm"
+            />
+          </div>
+        )}
+        <button className="btn-ghost" disabled={a.busy}>
+          Thêm vào kế hoạch
+        </button>
+      </form>
+      <ActionNote message={a.message} />
+    </div>
+  );
 }

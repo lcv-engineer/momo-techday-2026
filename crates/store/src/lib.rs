@@ -31,7 +31,7 @@ pub use bills::{
 };
 pub use buffer::{
     apply_buffer, apply_package, buffer_basis, buffer_option, open_buffer_vote, propose_trip_fund_if_ready,
-    BUFFER_CHOICES, BUFFER_MAX_PCT,
+    refresh_buffer_vote, BUFFER_CHOICES, BUFFER_MAX_PCT,
 };
 pub use carry::{carry_into, set_carry_choice};
 pub use jobs::schedule_job;

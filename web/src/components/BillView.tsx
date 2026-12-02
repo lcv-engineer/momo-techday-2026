@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
 
 import { Icon } from "@/components/Icon";
 import { BillLines, bills, Expense, ExpenseSummary, ItemKind, Sandbox, vnd } from "@/lib/api";
@@ -42,7 +42,21 @@ export function BillView({
   onOpen: (id: string | null) => void;
 }) {
   const [list, setList] = useState<ExpenseSummary[]>([]);
+  // Ảnh từ nút Chụp (camera sau trên điện thoại) hoặc Chọn ảnh; laptop thì cả hai mở hộp chọn file.
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const a = useAction();
+  useEffect(() => {
+    if (!photo) return setPreview(null);
+    const url = URL.createObjectURL(photo);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+  const onPick = (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (f) setPhoto(f);
+    e.target.value = "";
+  };
 
   const refresh = useCallback(async () => {
     setList((await bills.list(sandbox, as, fundId).catch(() => ({ items: [] }))).items);
@@ -55,18 +69,20 @@ export function BillView({
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const d = new FormData(e.currentTarget);
-    const file = d.get("image");
+    // Lấy form trước mọi await: sau await, React đã trả `currentTarget` về null.
+    const target = e.currentTarget;
+    const d = new FormData(target);
+    const file = photo;
     const form = new FormData();
     form.set("amount", String(d.get("amount") ?? ""));
     form.set("payer", String(d.get("payer") ?? "member"));
     if (file instanceof File && file.size > 0) form.set("image", await shrink(file), "bill.jpg");
     const reason = String(d.get("reason") ?? "").trim();
     if (reason) form.set("no_receipt_reason", reason);
-    const target = e.currentTarget;
     await a.run(async () => {
       const r = await bills.create(sandbox, as, fundId, form);
       target.reset();
+      setPhoto(null);
       await refresh();
       onOpen(r.expense_id);
     }, "Đã gửi bill");
@@ -78,7 +94,25 @@ export function BillView({
     <div className="space-y-4 text-sm">
       <form onSubmit={submit} className="space-y-2 rounded-xl border border-neutral-200 p-3">
         <p className="text-xs font-medium">Chụp bill</p>
-        <input name="image" type="file" accept="image/jpeg,image/png,image/webp" className="block w-full text-xs" aria-label="Ảnh bill" />
+        <div className="flex gap-2">
+          <label className="btn-ghost cursor-pointer">
+            Chụp bill
+            <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={onPick} aria-label="Chụp ảnh bill" />
+          </label>
+          <label className="btn-ghost cursor-pointer">
+            Chọn ảnh
+            <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={onPick} aria-label="Chọn ảnh bill" />
+          </label>
+        </div>
+        {preview && (
+          <div className="flex items-start gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- ảnh tạm từ máy, không qua next/image */}
+            <img src={preview} alt="Ảnh bill sẽ gửi" className="max-h-40 rounded-lg border border-neutral-200" />
+            <button type="button" className="text-xs underline" onClick={() => setPhoto(null)}>
+              Bỏ ảnh
+            </button>
+          </div>
+        )}
         <input name="amount" type="number" min={1} required className="input" placeholder="Số tiền đã trả" aria-label="Số tiền đã trả" />
         <select name="payer" className="input" defaultValue="member" aria-label="Ai trả">
           <option value="member">Tôi ứng tiền túi</option>
