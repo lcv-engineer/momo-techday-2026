@@ -9,6 +9,7 @@
 pub mod bill;
 pub mod client;
 pub mod narrate;
+pub mod plan_edit;
 pub mod planner;
 pub mod receipt;
 pub mod reconcile;

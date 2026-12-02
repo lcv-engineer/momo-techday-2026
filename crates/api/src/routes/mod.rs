@@ -6,6 +6,7 @@ pub mod leave;
 pub mod obligations;
 pub mod pay;
 pub mod payments;
+pub mod plan_edit;
 pub mod proposals;
 pub mod purchases;
 pub mod sandbox;
@@ -46,6 +47,8 @@ pub fn router(state: AppState) -> Router {
         .route("/agent/message", post(agent::message))
         .route("/trips", post(trips::create))
         .route("/trips/{id}/plan", get(trips::get_plan))
+        .route("/trips/{id}/plan/edit", post(plan_edit::edit_text))
+        .route("/trips/{id}/plan/change", post(plan_edit::change))
         .route("/funds/{id}/pact/accept", post(trips::accept_pact))
         .route("/funds/{id}/leave", post(leave::request))
         .route("/obligations/{id}/pay", post(funds::pay_obligation))

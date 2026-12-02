@@ -19,7 +19,7 @@ use crate::{
     error::{ApiError, ApiResult},
     routes::{
         access::member_role,
-        expenses, funds,
+        expenses, funds, plan_edit,
         proposals::{create_fund_proposal, CreateFundForm, Occasion},
         trips,
     },
@@ -287,11 +287,14 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             }
             None => json!({ "type": "text", "text": "Bạn nhắn trong quỹ đang góp để mình xem phần của bạn nhé." }),
         },
+        Intent::EditPlan => match req.fund_id {
+            Some(fund_id) => plan_edit::from_text(&state, &ctx, fund_id, &text).await?.1,
+            None => json!({ "type": "text", "text": "Bạn nhắn trong chuyến đi đang vote kế hoạch để mình sửa nhé." }),
+        },
         Intent::Other => {
             json!({ "type": "text", "text": "Mình giúp được hai việc: lên kèo chuyến đi chung và lập quỹ góp. \
 Thử nhắn: \"Đi Đà Lạt 3 ngày, 3tr/người, 2 tháng nữa\" hoặc \"Góp mừng cưới anh Tuấn 500k/người, hạn thứ 6\"." })
         }
-        _ => json!({ "type": "text", "text": "Việc này mình chưa làm được trong bản demo." }),
     };
     Ok(Json(json!({ "intent": r.intent, "fallback": false, "reply": reply })))
 }

@@ -165,7 +165,14 @@ export type TripPlan = {
   pact: Pact | null;
   pact_accepted: number;
   pact_accepted_by_me: boolean;
+  /** Chủ kèo, nhóm đang vote kế hoạch: sửa được (TS §5 `plan.edit`). */
+  can_edit: boolean;
+  /** Hạng mục thêm tay được: theo mã danh mục, hoặc theo loại (ăn uống ước tính). */
+  addable: { catalog_id?: string; category?: string; name: string; est_amount: number }[];
 };
+
+/** Một hạng mục thêm khi sửa tay: mã danh mục, loại có giá ước tính, hoặc tên + loại + số tiền cả nhóm. */
+export type PlanAdd = { catalog_id?: string; category?: string; name?: string; amount?: number };
 
 export type AgentReply =
   | { type: "form"; text: string; forms: string[] }
@@ -174,6 +181,13 @@ export type AgentReply =
   | { type: "bill_ask"; text: string; bills: { expense_id: string; merchant: string }[] }
   | { type: "bill_updated"; text: string; expense_id: string }
   | { type: "need_time"; text: string; obligation_id: string }
+  | {
+      type: "plan_edit";
+      text: string;
+      proposal_id: string;
+      fund_id: string;
+      card: { removed: string[]; added: { name: string; amount: number }[]; old_total: number; total: number; monthly_amount: number; months: number };
+    }
   | {
       type: "kickoff_confirm";
       text: string;
@@ -234,6 +248,17 @@ export const funds = {
   cancel: (sb: Sandbox, as: string, proposalId: string) => post(`/proposals/${proposalId}/cancel`, sb, as),
   acceptPact: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/pact/accept`, sb, as),
   setPhase: (sb: Sandbox, as: string, fundId: string, to: string) => post(`/trips/${fundId}/phase`, sb, as, { to }),
+  /** Ô nhắn sửa kế hoạch: trả cùng khuôn với agent (thẻ xác nhận `plan_edit` hoặc câu hỏi lại). */
+  planEdit: (sb: Sandbox, as: string, fundId: string, text: string) =>
+    call<{ intent: string; fallback: boolean; reply: AgentReply }>(`/trips/${fundId}/plan/edit`, {
+      method: "POST",
+      sandbox: sb,
+      as,
+      body: JSON.stringify({ text }),
+    }),
+  /** Sửa tay: áp ngay, cả nhóm vote lại. */
+  planChange: (sb: Sandbox, as: string, fundId: string, change: { remove?: string[]; add?: PlanAdd[] }) =>
+    post(`/trips/${fundId}/plan/change`, sb, as, change),
   /** Góp từ ví; bỏ `amount` = góp hết phần còn thiếu. */
   pay: (sb: Sandbox, as: string, obligationId: string, amount?: number) =>
     post(`/obligations/${obligationId}/pay`, sb, as, { idempotency_key: crypto.randomUUID(), amount }),

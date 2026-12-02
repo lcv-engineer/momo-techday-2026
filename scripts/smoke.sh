@@ -108,6 +108,30 @@ TRIP=$(jq -r .fund_id <<<"$t"); VOTE=$(jq -r .vote_id <<<"$t")
 r=$(as "$A" -X POST "$API/agent/message" -d '{"text":"Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, đi sau 3 tháng"}')
 [ "$(jq .fallback <<<"$r")" = "true" ] && [ "$(jq -r .reply.type <<<"$r")" = "form" ] || { echo "FAIL: LLM tắt thì agent phải trả form: $r"; exit 1; }
 
+echo "9b) Chủ kèo sửa kế hoạch khi đang vote: phiếu cũ xóa, dự toán tính lại; người khác không sửa được; LLM tắt → sửa tay"
+as "$B" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' >/dev/null
+p=$(as "$A" "$API/trips/$TRIP/plan")
+[ "$(jq .can_edit <<<"$p")" = "true" ] && [ "$(as "$B" "$API/trips/$TRIP/plan" | jq .can_edit)" = "false" ] || { echo "FAIL: chỉ chủ kèo sửa được: $p"; exit 1; }
+TICKET=$(jq -r '.items[] | select(.name == "Vé tham quan, vui chơi") | .id' <<<"$p")
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' "$API/trips/$TRIP/plan/change" -d "{\"remove\":[\"$TICKET\"]}")
+[ "$code" = "409" ] || { echo "FAIL: thành viên sửa kế hoạch phải bị 409, nhận $code"; exit 1; }
+r=$(as "$A" -X POST "$API/trips/$TRIP/plan/edit" -d '{"text":"bỏ vé tham quan"}')
+[ "$(jq .fallback <<<"$r")" = "true" ] && [ "$(jq -r .reply.type <<<"$r")" = "text" ] || { echo "FAIL: LLM tắt thì ô nhắn sửa phải trả câu sửa tay: $r"; exit 1; }
+# Bỏ vé tham quan 2,5tr: (12.500.000 − 2.500.000) + 10% = 11.000.000.
+r=$(as "$A" -X POST "$API/trips/$TRIP/plan/change" -d "{\"remove\":[\"$TICKET\"]}")
+[ "$(jq .total <<<"$r")" = "11000000" ] || { echo "FAIL: bỏ vé tham quan thì dự toán 11.000.000: $r"; exit 1; }
+p=$(as "$A" "$API/trips/$TRIP/plan")
+[ "$(jq .vote.yes <<<"$p")" = "0" ] && [ "$(jq .total <<<"$p")" = "11000000" ] || { echo "FAIL: sửa xong phải xóa phiếu cũ: $p"; exit 1; }
+[ "$(jq .monthly_amount <<<"$p")" = "$(jq .monthly_amount <<<"$r")" ] || { echo "FAIL: mức góp phải tính lại: $p"; exit 1; }
+# Hạng mục ngoài danh mục cần số tiền; có số thì thêm, rồi bỏ, rồi thêm lại vé từ danh mục → về đúng 13.750.000.
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $A" -H 'Content-Type: application/json' "$API/trips/$TRIP/plan/change" -d '{"add":[{"name":"BBQ","category":"activity"}]}')
+[ "$code" = "422" ] || { echo "FAIL: thêm hạng mục ngoài danh mục không có số tiền phải 422, nhận $code"; exit 1; }
+as "$A" -X POST "$API/trips/$TRIP/plan/change" -d '{"add":[{"name":"BBQ","category":"activity","amount":1500000}]}' >/dev/null
+BBQ=$(as "$A" "$API/trips/$TRIP/plan" | jq -r '.items[] | select(.name == "BBQ") | .id')
+CAT=$(jq -r '.addable[] | select(.name == "Vé tham quan, vui chơi") | .catalog_id' <<<"$p")
+r=$(as "$A" -X POST "$API/trips/$TRIP/plan/change" -d "{\"remove\":[\"$BBQ\"],\"add\":[{\"catalog_id\":\"$CAT\"}]}")
+[ "$(jq .total <<<"$r")" = "13750000" ] || { echo "FAIL: thêm lại vé thì dự toán về 13.750.000: $r"; exit 1; }
+
 echo "10) Cả nhóm vote kế hoạch (chưa ai góp vẫn bầu được); 3/5 đồng ý → thông qua → chủ quỹ xác nhận lập quỹ"
 for u in "$B" "$C"; do as "$u" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' >/dev/null; done
 [ "$(as "$D" -X POST "$API/votes/$VOTE/ballot" -d '{"choice":"yes"}' | jq -r .status)" = "passed" ] || { echo "FAIL: 3/5 đồng ý phải thông qua"; exit 1; }

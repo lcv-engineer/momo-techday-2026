@@ -24,11 +24,11 @@ use crate::{
 };
 
 /// Mặc định BL ⚙: dự phòng 10% (§7.4), chốt tiền 14 ngày trước ngày đi (§7.1), vote 24h (§6.5).
-const BUFFER_PCT: u32 = 10;
+pub(crate) const BUFFER_PCT: u32 = 10;
 const LOCK_DAYS: i64 = 14;
-const VOTE_HOURS: i64 = 24;
+pub(crate) const VOTE_HOURS: i64 = 24;
 /// Trần mỗi quỹ (TS §12, mặc định 25 triệu): chỉ cảnh báo.
-const FUND_CAP: i64 = 25_000_000;
+pub(crate) const FUND_CAP: i64 = 25_000_000;
 
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -59,19 +59,19 @@ pub async fn create(State(state): State<AppState>, ctx: Ctx, Json(f): Json<Kicko
 }
 
 /// Một dòng danh mục seed (`service_catalog`).
-struct CatalogRow {
-    id: Uuid,
-    kind: String,
-    name: String,
-    price: i64,
+pub(crate) struct CatalogRow {
+    pub(crate) id: Uuid,
+    pub(crate) kind: String,
+    pub(crate) name: String,
+    pub(crate) price: i64,
     destination: String,
 }
 
 /// Giá seed của một điểm đến: danh mục đặt được và giá ước tính theo người theo ngày.
-struct Pricing {
+pub(crate) struct Pricing {
     destination: String,
-    catalog: Vec<CatalogRow>,
-    per_day: Vec<(String, i64)>,
+    pub(crate) catalog: Vec<CatalogRow>,
+    pub(crate) per_day: Vec<(String, i64)>,
 }
 
 /// Một dòng dự toán.
@@ -82,7 +82,7 @@ struct Line {
     amount: i64,
 }
 
-async fn load_pricing(conn: &mut PgConnection, destination: &str) -> ApiResult<Pricing> {
+pub(crate) async fn load_pricing(conn: &mut PgConnection, destination: &str) -> ApiResult<Pricing> {
     let rows: Vec<(Uuid, String, String, i64, String)> = store::sqlx::query_as(
         "SELECT id, kind, name, price, destination FROM service_catalog WHERE lower(destination) = lower($1) ORDER BY name",
     )
@@ -105,7 +105,7 @@ async fn load_pricing(conn: &mut PgConnection, destination: &str) -> ApiResult<P
     Ok(Pricing { destination: canonical, catalog, per_day })
 }
 
-fn category_of(kind: &str) -> &'static str {
+pub(crate) fn category_of(kind: &str) -> &'static str {
     match kind {
         "stay" => "stay",
         "ticket" => "activity",
@@ -113,7 +113,7 @@ fn category_of(kind: &str) -> &'static str {
     }
 }
 
-fn category_label(category: &str, days: u32) -> String {
+pub(crate) fn category_label(category: &str, days: u32) -> String {
     match category {
         "food" => format!("Ăn uống {days} ngày"),
         "transport" => "Đi lại".into(),
@@ -530,7 +530,13 @@ pub async fn get_plan(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pa
     .bind(ctx.user.0)
     .fetch_one(&mut *conn)
     .await?;
+    // Chủ kèo, nhóm đang vote: màn kế hoạch hiện nút bỏ / thêm hạng mục và ô nhắn sửa.
+    let addable = match crate::routes::plan_edit::editable(&mut conn, &ctx, fund_id, false).await {
+        Ok(e) => Some(crate::routes::plan_edit::addable(&mut conn, fund_id, &e).await?),
+        Err(_) => None,
+    };
     Ok(Json(json!({
+        "can_edit": addable.is_some(), "addable": addable.unwrap_or_default(),
         "fund_id": fund_id, "status": status, "phase": phase, "origin": origin, "destination": destination,
         "people": people, "days": days, "budget_per_person": budget, "depart_sim": depart,
         "monthly_amount": monthly, "plan_days": plan_days, "total": total, "estimated": true,
