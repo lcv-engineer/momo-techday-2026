@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { Icon } from "@/components/Icon";
 import { BillLines, bills, Expense, ExpenseSummary, ItemKind, Sandbox, vnd } from "@/lib/api";
@@ -52,9 +52,28 @@ export function BillView({
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [photo]);
+  // Số tiền điền sẵn từ tổng AI đọc trên bill; người gửi vẫn sửa được trước khi bấm Gửi.
+  const [amount, setAmount] = useState("");
+  const [read, setRead] = useState<"idle" | "reading" | "ai" | "fallback">("idle");
+  const picked = useRef<File | null>(null);
+  const pick = (f: File | null) => {
+    picked.current = f;
+    setPhoto(f);
+    setRead(f ? "reading" : "idle");
+    if (!f) return;
+    const done = (total: number | null) => {
+      if (picked.current !== f) return; // đã đổi hoặc bỏ ảnh trong lúc đọc
+      if (total) setAmount((cur) => cur || String(total));
+      setRead(total ? "ai" : "fallback");
+    };
+    shrink(f)
+      .then((b) => bills.read(sandbox, as, fundId, b))
+      .then((r) => done(r.total))
+      .catch(() => done(null));
+  };
   const onPick = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
-    if (f) setPhoto(f);
+    if (f) pick(f);
     e.target.value = "";
   };
 
@@ -82,7 +101,8 @@ export function BillView({
     await a.run(async () => {
       const r = await bills.create(sandbox, as, fundId, form);
       target.reset();
-      setPhoto(null);
+      setAmount("");
+      pick(null);
       await refresh();
       onOpen(r.expense_id);
     }, "Đã gửi bill");
@@ -108,12 +128,27 @@ export function BillView({
           <div className="flex items-start gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element -- ảnh tạm từ máy, không qua next/image */}
             <img src={preview} alt="Ảnh bill sẽ gửi" className="max-h-40 rounded-lg border border-neutral-200" />
-            <button type="button" className="text-xs underline" onClick={() => setPhoto(null)}>
+            <button type="button" className="text-xs underline" onClick={() => pick(null)}>
               Bỏ ảnh
             </button>
           </div>
         )}
-        <input name="amount" type="number" min={1} required className="input" placeholder="Số tiền đã trả" aria-label="Số tiền đã trả" />
+        <input
+          name="amount"
+          type="number"
+          min={1}
+          required
+          className="input"
+          placeholder={read === "reading" ? "Đang đọc bill…" : "Số tiền đã trả"}
+          aria-label="Số tiền đã trả"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+        />
+        {read !== "idle" && (
+          <p className="text-xs text-neutral-500" aria-live="polite">
+            {read === "fallback" ? "Chưa đọc được bill, nhập số tiền giúp mình" : receiptLabel[read]}
+          </p>
+        )}
         <select name="payer" className="input" defaultValue="member" aria-label="Ai trả">
           <option value="member">Tôi ứng tiền túi</option>
           <option value="fund">Quỹ trả</option>
