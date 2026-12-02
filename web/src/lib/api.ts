@@ -363,7 +363,13 @@ export type AgentReply =
       text: string;
       bills: { expense_id: string; merchant: string }[];
     }
-  | { type: "bill_updated"; text: string; expense_id: string }
+  | {
+      type: "bill_exception";
+      text: string;
+      proposal_id: string;
+      expense_id: string;
+      card: { merchant: string; change: string; result: string };
+    }
   /** "mua vé" của chủ quỹ: hiện danh sách tick chọn của quỹ `fund_id`. */
   | { type: "booking_list"; text: string; fund_id: string }
   | { type: "need_time"; text: string; obligation_id: string }

@@ -9,8 +9,33 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# fmt/clippy, test và smoke chạy song song (trước đây nối tiếp trong một job). Bỏ debuginfo để build nhanh, cache nhỏ.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
 jobs:
-  rust:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --no-fail-fast
+
+  smoke:
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -25,17 +50,10 @@ jobs:
           --health-interval 2s --health-retries 30
     env:
       DATABASE_URL: postgres://app:app@localhost:5432/thuquy
-      CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
-      - run: cargo test --workspace --no-fail-fast
-      - run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
-        if: success() || failure()
       - name: Smoke test API against Postgres
         run: |
           cargo build --bin api --bin worker
