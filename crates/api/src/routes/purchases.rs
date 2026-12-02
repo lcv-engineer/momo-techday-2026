@@ -9,6 +9,7 @@ use axum::{
 };
 use chrono::Duration;
 use domain::{threshold, AccountId};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -83,4 +84,83 @@ pub async fn purchase(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uu
     };
     tx.commit().await?;
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+pub struct BatchReq {
+    item_ids: Vec<Uuid>,
+}
+
+/// Nhiều nhất mỗi lần mua (danh sách "Cần đặt" của một chuyến chỉ vài chục dòng).
+const MAX_BATCH: usize = 30;
+
+/// `POST /funds/:id/purchase-batch` (BL §7.5 UC6, quyết định 30/11 và 02/12): chủ quỹ tick nhiều hạng mục
+/// trong kế hoạch đã được nhóm thông qua rồi mua một lần bằng tiền quỹ, **không biểu quyết từng món**.
+/// Cả lô mua chung một giao dịch DB: thiếu tiền hay một món không mua được thì không món nào bị trừ tiền.
+pub async fn purchase_batch(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(fund_id): Path<Uuid>,
+    Json(req): Json<BatchReq>,
+) -> ApiResult<Json<Value>> {
+    let mut ids = req.item_ids;
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() || ids.len() > MAX_BATCH {
+        return Err(ApiError::Unprocessable(format!("chọn từ 1 đến {MAX_BATCH} món")));
+    }
+    let mut tx = state.pool.begin().await?;
+    let fund: Option<(Uuid, Uuid)> =
+        store::sqlx::query_as("SELECT owner_id, account_id FROM funds WHERE id = $1 AND session_id = $2")
+            .bind(fund_id)
+            .bind(ctx.session.id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let (owner, account) = fund.ok_or(ApiError::NotFound("không tìm thấy quỹ"))?;
+    if owner != ctx.user.0 {
+        return Err(ApiError::Unprocessable("chỉ chủ quỹ đặt được các món trong kế hoạch".into()));
+    }
+    // Khóa các dòng theo thứ tự id để hai lần bấm cùng lúc không mua trùng.
+    let items: Vec<(Uuid, String, i64, String, bool)> = store::sqlx::query_as(
+        "SELECT id, name, est_amount, status, catalog_id IS NOT NULL FROM plan_items
+          WHERE fund_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE",
+    )
+    .bind(fund_id)
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    if items.len() != ids.len() {
+        return Err(ApiError::NotFound("có món không thuộc kế hoạch của quỹ này"));
+    }
+    if let Some(i) = items.iter().find(|i| i.3 != "planned") {
+        return Err(ApiError::Unprocessable(format!("{} đã mua hoặc đã bỏ khỏi kế hoạch", i.1)));
+    }
+    if let Some(i) = items.iter().find(|i| !i.4) {
+        return Err(ApiError::Unprocessable(format!("{} không đặt được trong ví", i.1)));
+    }
+    let voting: Option<(String,)> = store::sqlx::query_as(
+        "SELECT i.name FROM votes v JOIN plan_items i ON i.id = v.subject_id
+          WHERE v.subject = 'purchase' AND v.status = 'open' AND v.subject_id = ANY($1) LIMIT 1",
+    )
+    .bind(&ids)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((name,)) = voting {
+        return Err(ApiError::Unprocessable(format!("{name} đang được biểu quyết mua")));
+    }
+    let total: i64 = items.iter().map(|i| i.2).sum();
+    let balance = store::balance(&mut tx, AccountId(account)).await?;
+    if balance < total {
+        return Err(ApiError::Unprocessable(format!(
+            "quỹ đang có {}, các món đã chọn cần {}",
+            store::fmt_vnd(balance),
+            store::fmt_vnd(total)
+        )));
+    }
+    let now = ctx.session.now();
+    for (id, ..) in &items {
+        store::purchase_plan_item(&mut tx, *id, ctx.user.0, now).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "purchased": items.len(), "total": total })))
 }

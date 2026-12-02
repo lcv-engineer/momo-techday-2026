@@ -258,8 +258,20 @@ pub struct FeedQuery {
     since: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-/// Cột cuối `open`: thẻ chủ quỹ cần xử lý (proposal còn chờ, hạng mục chưa mua) → true; thẻ khác → NULL.
-type FeedRow = (Uuid, Option<Uuid>, String, Option<Value>, String, chrono::DateTime<chrono::Utc>, Option<bool>);
+/// `open`: thẻ chủ quỹ cần xử lý (proposal còn chờ, hạng mục chưa mua) → true; thẻ khác → NULL.
+/// `vote_state`: thẻ biểu quyết → trạng thái hiện tại của phiếu (01/12: thẻ cũ luôn hiện nút như còn mở).
+/// `proposal_status`: thẻ yêu cầu chủ quỹ xác nhận → pending | confirmed | cancelled (cùng lý do).
+type FeedRow = (
+    Uuid,
+    Option<Uuid>,
+    String,
+    Option<Value>,
+    String,
+    chrono::DateTime<chrono::Utc>,
+    Option<bool>,
+    Option<Value>,
+    Option<String>,
+);
 
 /// `GET /funds/:id/feed?since=`: tin nhóm + tin riêng của người xem + thẻ, cho polling.
 /// Tin nháp (dịp tang, chờ duyệt) chỉ chủ quỹ thấy; người nhận chỉ thấy khi đã gửi.
@@ -278,9 +290,24 @@ pub async fn feed(
                     (SELECT p.status = 'pending' FROM proposals p WHERE p.id::text = m.card->>'proposal_id')
                   WHEN 'purchase_ready' THEN
                     (SELECT i.status = 'planned' FROM plan_items i WHERE i.id::text = m.card->>'plan_item_id')
+                END,
+                CASE WHEN m.card->>'type' = 'vote' THEN
+                  (SELECT jsonb_build_object(
+                            'status', v.status, 'result', v.result,
+                            'yes', (SELECT COUNT(*) FROM ballots b WHERE b.vote_id = v.id AND b.choice = 'yes'),
+                            'no', (SELECT COUNT(*) FROM ballots b WHERE b.vote_id = v.id AND b.choice = 'no'),
+                            'total', (SELECT COUNT(*) FROM ballots b WHERE b.vote_id = v.id),
+                            'my_choice', (SELECT b.choice FROM ballots b WHERE b.vote_id = v.id AND b.user_id = $2))
+                     FROM votes v WHERE v.id::text = m.card->>'vote_id')
+                END,
+                CASE WHEN m.card->>'type' = 'proposal' THEN
+                  (SELECT p.status FROM proposals p WHERE p.id::text = m.card->>'proposal_id')
                 END
            FROM messages m
           WHERE m.fund_id = $1 AND ($3::timestamptz IS NULL OR m.created_at_sim > $3)
+            -- Câu người dùng gõ cho agent (`channel = 'agent'`, lưu trước khi gọi LLM) là trò chuyện riêng với agent:
+            -- không đưa vào luồng tin của nhóm (01/12: hiện thành tin nhóm không tên người gửi).
+            AND m.channel <> 'agent'
             AND ((m.status = 'sent' AND (m.to_user IS NULL OR m.to_user = $2)) OR (m.status = 'draft' AND $4))
           ORDER BY m.created_at_sim, m.id LIMIT 200",
     )
@@ -292,9 +319,10 @@ pub async fn feed(
     .await?;
     let items: Vec<Value> = rows
         .into_iter()
-        .map(|(mid, to, text, card, status, at, open)| {
+        .map(|(mid, to, text, card, status, at, open, vote_state, proposal_status)| {
             json!({ "id": mid, "private": to.is_some(), "to_user": to, "text": text, "card": card,
-                    "status": status, "created_at_sim": at, "open": open })
+                    "status": status, "created_at_sim": at, "open": open, "vote_state": vote_state,
+                    "proposal_status": proposal_status })
         })
         .collect();
     Ok(Json(json!({ "items": items, "now_sim": ctx.session.now() })))

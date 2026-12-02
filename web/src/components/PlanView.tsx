@@ -1,8 +1,27 @@
 "use client";
 
+import { useState } from "react";
+
+import { BookingList } from "@/components/BookingList";
+import { Icon } from "@/components/Icon";
 import { TripMap } from "@/components/TripMap";
-import { dateVn, Fund, funds, Sandbox, TripPlan, vnd } from "@/lib/api";
+import {
+  dateVn,
+  Fund,
+  funds,
+  PlanDay,
+  Sandbox,
+  TripPlan,
+  vnd,
+} from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
+
+/** "45 phút", "1 giờ", "1,5 giờ". */
+function duration(min: number): string {
+  if (min < 60) return `${min} phút`;
+  const h = min / 60;
+  return `${Number.isInteger(h) ? h : h.toFixed(1).replace(".", ",")} giờ`;
+}
 
 const voteLabel: Record<string, string> = {
   open: "đang mở",
@@ -29,92 +48,321 @@ export const nextPhase: Record<string, [string, string]> = {
 };
 
 /** Màn Kế hoạch + Du lịch (TS §8): lịch trình, dự toán "ước tính", vote, bản đồ, giao kèo. */
-export function PlanView({ plan, fund, sandbox, as }: { plan: TripPlan; fund: Fund | null; sandbox: Sandbox; as: string }) {
+export function PlanView({
+  plan,
+  fund,
+  sandbox,
+  as,
+}: {
+  plan: TripPlan;
+  fund: Fund | null;
+  sandbox: Sandbox;
+  as: string;
+}) {
   const { run: act, message } = useAction();
+
+  const vote = plan.vote;
+  const yesPct = vote
+    ? Math.round((vote.yes / Math.max(plan.people, 1)) * 100)
+    : 0;
 
   return (
     <div className="space-y-4 text-sm">
-      <div>
-        <p className="font-medium">
-          {plan.destination} · {plan.days} ngày · {plan.people} người
-        </p>
-        {plan.depart_sim && <p className="text-xs text-neutral-500">Đi ngày {dateVn(plan.depart_sim)}</p>}
-        <p className="text-xs text-neutral-500">Pha: {phaseLabel[plan.phase] ?? plan.phase}</p>
-      </div>
-
-      <TripMap origin={plan.origin} destination={plan.destination} collected={fund?.collected ?? 0} total={plan.total} />
-
-      {plan.plan_days && (
-        <ol className="space-y-2">
-          {plan.plan_days.map((d) => (
-            <li key={d.title}>
-              <p className="font-medium">{d.title}</p>
-              <p className="text-xs text-neutral-600">{d.activities.join(" · ")}</p>
-            </li>
-          ))}
-        </ol>
-      )}
-
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="text-left text-neutral-500">
-            <th className="py-1 font-normal">Hạng mục</th>
-            <th className="py-1 text-right font-normal">Ước tính</th>
-          </tr>
-        </thead>
-        <tbody>
-          {plan.items.map((i) => (
-            <tr key={i.name} className="border-t border-neutral-100">
-              <td className="py-1">
-                {i.name}
-                {i.status === "purchased" ? (
-                  <span className="ml-1 rounded bg-emerald-100 px-1 text-[10px] text-emerald-800">đã mua</span>
-                ) : (
-                  i.bookable && <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800">đặt được trong ví</span>
-                )}
-              </td>
-              <td className="py-1 text-right">{vnd(i.est_amount)}</td>
-            </tr>
-          ))}
-          <tr className="border-t border-neutral-300 font-semibold">
-            <td className="py-1">Tổng (ước tính, giá giả lập)</td>
-            <td className="py-1 text-right">{vnd(plan.total)}</td>
-          </tr>
-        </tbody>
-      </table>
-      {plan.monthly_amount && (
-        <p>
-          Mỗi người góp <span className="font-semibold">{vnd(plan.monthly_amount)}</span>/tháng
-        </p>
-      )}
-
-      {plan.vote && (
-        <div className="rounded-xl border border-neutral-200 p-3">
-          <p className="text-xs text-neutral-500">
-            Vote kế hoạch: {voteLabel[plan.vote.status] ?? plan.vote.status} · {plan.vote.yes} đồng ý · {plan.vote.no} không
-          </p>
-          {plan.vote.status === "open" && (
-            <div className="mt-2 flex items-center gap-2">
-              <button className="btn-primary" onClick={() => act(() => funds.ballot(sandbox, as, plan.vote!.vote_id, "yes"), "Đã bầu Đồng ý")}>
-                Đồng ý
-              </button>
-              <button className="btn-ghost" onClick={() => act(() => funds.ballot(sandbox, as, plan.vote!.vote_id, "no"), "Đã bầu Không")}>
-                Không
-              </button>
-              {plan.vote.my_choice && (
-                <span className="text-xs text-neutral-500">Bạn: {plan.vote.my_choice === "yes" ? "Đồng ý" : "Không"}</span>
+      {/* Thẻ tóm tắt: những con số nhóm cần biết trước khi biểu quyết. */}
+      <section className="rounded-2xl bg-brand-700 p-4 text-white shadow-sm">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="flex items-center gap-1.5 text-lg font-semibold">
+              <Icon name="pin" className="h-5 w-5" />
+              {plan.destination}
+            </p>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-90">
+              <span className="flex items-center gap-1">
+                <Icon name="clock" className="h-3.5 w-3.5" />
+                {plan.days} ngày
+              </span>
+              <span className="flex items-center gap-1">
+                <Icon name="users" className="h-3.5 w-3.5" />
+                {plan.people} người
+              </span>
+              {plan.depart_sim && (
+                <span className="flex items-center gap-1">
+                  <Icon name="calendar" className="h-3.5 w-3.5" />
+                  {dateVn(plan.depart_sim)}
+                </span>
               )}
-            </div>
-          )}
+              {plan.origin && (
+                <span className="flex items-center gap-1">
+                  <Icon name="arrow" className="h-3.5 w-3.5" />
+                  từ {plan.origin}
+                </span>
+              )}
+            </p>
+          </div>
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5 text-[11px]">
+            {phaseLabel[plan.phase] ?? plan.phase}
+          </span>
         </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="rounded-xl bg-white/10 p-2">
+            <p className="flex items-center gap-1 text-[11px] opacity-80">
+              <Icon name="receipt" className="h-3.5 w-3.5" />
+              Dự toán (ước tính)
+            </p>
+            <p className="text-base font-semibold">{vnd(plan.total)}</p>
+          </div>
+          <div className="rounded-xl bg-white/10 p-2">
+            <p className="flex items-center gap-1 text-[11px] opacity-80">
+              <Icon name="wallet" className="h-3.5 w-3.5" />
+              Mỗi người góp
+            </p>
+            <p className="text-base font-semibold">
+              {plan.monthly_amount ? `${vnd(plan.monthly_amount)}/tháng` : "–"}
+            </p>
+          </div>
+        </div>
+        {vote && (
+          <div className="mt-3 rounded-xl bg-white p-3 text-neutral-900">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="flex min-w-0 items-center gap-1 font-medium">
+                <Icon
+                  name={
+                    vote.status === "open"
+                      ? "clock"
+                      : vote.status === "rejected"
+                        ? "circle-x"
+                        : "circle-check"
+                  }
+                  className="h-4 w-4 shrink-0 text-brand-600"
+                />
+                <span className="truncate">
+                  Biểu quyết: {voteLabel[vote.status] ?? vote.status}
+                </span>
+              </span>
+              <span className="shrink-0 whitespace-nowrap text-neutral-500">
+                {vote.yes}/{plan.people} đồng ý
+                {vote.no > 0 && ` · ${vote.no} không`}
+              </span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-neutral-200">
+              <div
+                className="h-full bg-emerald-500 transition-all"
+                style={{ width: `${yesPct}%` }}
+              />
+            </div>
+            {vote.status === "open" &&
+              (vote.my_choice ? (
+                <p className="mt-2 flex items-center gap-1 text-xs text-neutral-600">
+                  <Icon
+                    name="circle-check"
+                    className="h-4 w-4 text-emerald-600"
+                  />
+                  Bạn đã bầu:{" "}
+                  <span className="font-medium">
+                    {vote.my_choice === "yes" ? "Đồng ý" : "Không"}
+                  </span>
+                </p>
+              ) : (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button
+                    className="btn-primary"
+                    onClick={() =>
+                      act(
+                        () => funds.ballot(sandbox, as, vote.vote_id, "yes"),
+                        "Đã bầu Đồng ý",
+                      )
+                    }
+                  >
+                    Đồng ý
+                  </button>
+                  <button
+                    className="btn-ghost"
+                    onClick={() =>
+                      act(
+                        () => funds.ballot(sandbox, as, vote.vote_id, "no"),
+                        "Đã bầu Không",
+                      )
+                    }
+                  >
+                    Không
+                  </button>
+                </div>
+              ))}
+          </div>
+        )}
+      </section>
+
+      {plan.tickets?.length > 0 && <Tickets plan={plan} />}
+      {plan.package_vote && (
+        <PackageVote plan={plan} sandbox={sandbox} as={as} />
       )}
+      {plan.buffer_vote && (
+        <BufferVote plan={plan} fund={fund} sandbox={sandbox} as={as} />
+      )}
+
+      <TripMap
+        origin={plan.origin}
+        destination={plan.destination}
+        collected={fund?.collected ?? 0}
+        total={plan.total}
+      />
+
+      {/* Lịch trình: mỗi ngày một dòng thời gian, điểm tham quan và hoạt động xếp theo giờ (02/12). */}
+      {plan.plan_days && (
+        <section className="space-y-3">
+          <p className="font-semibold">Lịch trình</p>
+          {plan.plan_days.map((d, i) => (
+            <div
+              key={d.title}
+              className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-neutral-100"
+            >
+              <div className="flex items-center gap-2 border-b border-neutral-100 bg-neutral-50 px-3 py-2">
+                <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                  Ngày {i + 1}
+                </span>
+                <p className="text-sm font-medium">
+                  {d.title.replace(/^Ngày \d+:\s*/, "")}
+                </p>
+              </div>
+              {d.activities.some((a) => typeof a === "string") && (
+                <p className="px-3 pt-2 text-[11px] text-amber-700">
+                  Kế hoạch tạo trước khi có giờ cho từng hoạt động. Nhắn agent
+                  sửa kế hoạch để có khung giờ.
+                </p>
+              )}
+              <ol className="px-3 py-2">
+                {dayTimeline(d).map((row, k) => (
+                  <li
+                    key={k}
+                    className="grid grid-cols-[64px_1fr] gap-2 py-1.5"
+                  >
+                    <div className="text-right text-xs tabular-nums">
+                      <span
+                        className={
+                          row.kind === "stop"
+                            ? "font-semibold text-brand-700"
+                            : "text-neutral-500"
+                        }
+                      >
+                        {row.start || "–"}
+                      </span>
+                      {row.end && (
+                        <span className="block text-[11px] text-neutral-400">
+                          {row.end}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className={`relative border-l-2 pl-3 ${row.kind === "stop" ? "border-brand-200" : "border-neutral-100"}`}
+                    >
+                      <span
+                        className={`absolute -left-[5px] top-1.5 h-2 w-2 rounded-full ${row.kind === "stop" ? "bg-brand-600" : "bg-neutral-300"}`}
+                      />
+                      {row.kind === "stop" ? (
+                        <div className="rounded-lg bg-brand-50/60 px-2 py-1.5">
+                          <p className="text-sm font-medium leading-snug">
+                            {row.stop.name}
+                          </p>
+                          <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-neutral-600">
+                            <span className="flex items-center gap-1">
+                              <Icon
+                                name="ticket"
+                                className="h-3.5 w-3.5 text-neutral-400"
+                              />
+                              {row.stop.price > 0
+                                ? `${vnd(row.stop.price)}/người`
+                                : "Miễn phí"}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Icon
+                                name="timer"
+                                className="h-3.5 w-3.5 text-neutral-400"
+                              />
+                              {duration(row.stop.duration_min)}
+                            </span>
+                            {row.stop.area && (
+                              <span className="flex items-center gap-1">
+                                <Icon
+                                  name="pin"
+                                  className="h-3.5 w-3.5 text-neutral-400"
+                                />
+                                {row.stop.area}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="pt-0.5 text-xs text-neutral-700">
+                          {row.title}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+          {plan.plan_days.some((d) => d.stops?.length) && (
+            <p className="text-[11px] text-neutral-500">
+              Giá vé là giá tham khảo (người lớn), có nguồn, có thể thay đổi.
+              Giờ là gợi ý: 30 phút di chuyển giữa các điểm, nghỉ trưa
+              11:30–13:00; giờ ăn, nghỉ do agent gợi ý.
+            </p>
+          )}
+        </section>
+      )}
+
+      {fund && (
+        <BookingList plan={plan} fund={fund} sandbox={sandbox} as={as} />
+      )}
+
+      <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-neutral-100">
+        <p className="mb-1 font-semibold">Dự toán</p>
+        <table className="w-full text-xs">
+          <tbody>
+            {plan.items.map((i) => (
+              <tr
+                key={i.name}
+                className="border-t border-neutral-100 first:border-t-0"
+              >
+                <td className="py-1.5">
+                  {i.name}
+                  {i.status === "purchased" ? (
+                    <span className="ml-1 rounded bg-emerald-100 px-1 text-[10px] text-emerald-800">
+                      đã mua
+                    </span>
+                  ) : (
+                    i.bookable && (
+                      <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800">
+                        đặt được trong ví
+                      </span>
+                    )
+                  )}
+                </td>
+                <td className="py-1.5 text-right tabular-nums">
+                  {vnd(i.est_amount)}
+                </td>
+              </tr>
+            ))}
+            <tr className="border-t border-neutral-300 font-semibold">
+              <td className="py-1.5">Tổng (ước tính)</td>
+              <td className="py-1.5 text-right tabular-nums">
+                {vnd(plan.total)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
 
       {plan.pact && (
         <div className="rounded-xl bg-neutral-50 p-3 text-xs">
-          <p className="font-medium">Giao kèo · {plan.pact_accepted}/{plan.people} người đã vào kèo</p>
+          <p className="font-medium">
+            Giao kèo · {plan.pact_accepted}/{plan.people} người đã vào kèo
+          </p>
           <ul className="mt-1 list-disc pl-4 text-neutral-700">
             <li>
-              Góp {vnd(plan.pact.monthly_amount)}/tháng vào ngày {plan.pact.collect_day}, {plan.pact.months} tháng; chốt tiền{" "}
+              Góp {vnd(plan.pact.monthly_amount)}/tháng vào ngày{" "}
+              {plan.pact.collect_day}, {plan.pact.months} tháng; chốt tiền{" "}
               {dateVn(plan.pact.lock_sim)}
             </li>
             {plan.pact.leave.map((l) => (
@@ -126,21 +374,355 @@ export function PlanView({ plan, fund, sandbox, as }: { plan: TripPlan; fund: Fu
           {plan.pact_accepted_by_me ? (
             <p className="mt-2 text-emerald-700">Bạn đã vào kèo</p>
           ) : (
-            <button className="btn-primary mt-2" onClick={() => act(() => funds.acceptPact(sandbox, as, plan.fund_id), "Bạn đã vào kèo")}>
+            <button
+              className="btn-primary mt-2"
+              onClick={() =>
+                act(
+                  () => funds.acceptPact(sandbox, as, plan.fund_id),
+                  "Bạn đã vào kèo",
+                )
+              }
+            >
               Tôi đồng ý giao kèo
             </button>
           )}
-          {fund && fund.my_role !== "owner" && ["collecting", "pre_trip"].includes(plan.phase) && (
-            <button
-              className="btn-ghost mt-2 block"
-              onClick={() => act(() => funds.leave(sandbox, as, plan.fund_id), "Đã tính số hoàn. Xem thẻ xác nhận trong tab Chat.")}
-            >
-              Tôi không đi nữa
-            </button>
-          )}
+          {fund &&
+            fund.my_role !== "owner" &&
+            ["collecting", "pre_trip"].includes(plan.phase) && (
+              <button
+                className="btn-ghost mt-2 block"
+                onClick={() =>
+                  act(
+                    () => funds.leave(sandbox, as, plan.fund_id),
+                    "Đã tính số hoàn. Xem thẻ xác nhận trong tab Chat.",
+                  )
+                }
+              >
+                Tôi không đi nữa
+              </button>
+            )}
         </div>
       )}
       <ActionNote message={message} />
     </div>
   );
+}
+
+/**
+ * Phiếu chọn mức dự phòng (quyết định 02/12): 5% / 10% / 20% và một mức chủ quỹ tự điền 0–30%. Mở cùng phiếu kế
+ * hoạch; đủ người bầu hoặc hết hạn thì mức nhiều phiếu nhất thắng, hòa thì chủ quỹ quyết. Chọn xong mới lập quỹ.
+ */
+function BufferVote({
+  plan,
+  fund,
+  sandbox,
+  as,
+}: {
+  plan: TripPlan;
+  fund: Fund | null;
+  sandbox: Sandbox;
+  as: string;
+}) {
+  const v = plan.buffer_vote!;
+  const { run: act, message, busy } = useAction();
+  const [pct, setPct] = useState("");
+  const open = v.status === "open";
+  const owner = fund?.my_role === "owner";
+  const total = v.options.reduce((s, o) => s + o.count, 0);
+  const winner = v.options.find((o) => o.key === v.result);
+  const n = Number(pct);
+  const pctOk = pct !== "" && Number.isInteger(n) && n >= 0 && n <= 30;
+
+  return (
+    <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-neutral-100">
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 font-semibold">
+          <Icon name="shield" className="h-4 w-4 text-brand-600" />
+          Mức dự phòng
+        </p>
+        <span className="text-[11px] text-neutral-500">
+          {open
+            ? `${total}/${plan.people} đã chọn`
+            : winner
+              ? `Nhóm chọn ${winner.pct}%`
+              : "Chủ quỹ quyết"}
+        </span>
+      </div>
+      <p className="mt-1 text-[11px] text-neutral-500">
+        Quỹ dự trù thêm so với dự toán, phòng khi giá đổi hoặc phát sinh.
+      </p>
+      <ul className="mt-2 space-y-1.5">
+        {[...v.options]
+          .sort((x, y) => x.pct - y.pct)
+          .map((o) => {
+            const mine = v.my_choice === o.key;
+            const won = !open && v.result === o.key;
+            return (
+              <li key={o.key}>
+                <button
+                  className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs ${
+                    won
+                      ? "border-emerald-300 bg-emerald-50"
+                      : mine
+                        ? "border-brand-300 bg-brand-50"
+                        : "border-neutral-200"
+                  } ${open ? "hover:bg-brand-50" : "cursor-default"}`}
+                  disabled={!open || busy}
+                  onClick={() =>
+                    act(
+                      () => funds.ballot(sandbox, as, v.vote_id, o.key),
+                      `Đã chọn dự phòng ${o.pct}%`,
+                    )
+                  }
+                >
+                  {won || mine ? (
+                    <Icon
+                      name="circle-check"
+                      className={`h-4 w-4 shrink-0 ${won ? "text-emerald-600" : "text-brand-600"}`}
+                    />
+                  ) : (
+                    <span className="h-4 w-4 shrink-0 rounded-full border-2 border-neutral-300" />
+                  )}
+                  <span className="flex-1">{o.label}</span>
+                  <span className="shrink-0 tabular-nums text-neutral-500">
+                    {o.count} phiếu
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+      </ul>
+      {open && owner && !v.options.some((o) => o.key === "d") && (
+        <div className="mt-2 flex items-center gap-2 text-xs">
+          <input
+            className="input w-20"
+            inputMode="numeric"
+            placeholder="15"
+            value={pct}
+            onChange={(e) => setPct(e.target.value.replace(/[^0-9]/g, ""))}
+            aria-label="Mức dự phòng tự điền (%)"
+          />
+          <span>%</span>
+          <button
+            className="btn-ghost"
+            disabled={!pctOk || busy}
+            onClick={() =>
+              act(
+                () => funds.customOption(sandbox, as, v.vote_id, n),
+                `Đã thêm mức ${n}% vào phiếu`,
+              )
+            }
+          >
+            Thêm mức khác (0–30%)
+          </button>
+        </div>
+      )}
+      <ActionNote message={message} />
+    </section>
+  );
+}
+
+/**
+ * Đổi budget (quyết định 02/12): nhóm bầu 1 trong 3 gói Tiết kiệm / Cân bằng / Xịn (khác ở chỗ ở, ăn uống, điểm vui
+ * chơi). Một vòng: gói thắng là kế hoạch, hòa thì chủ quỹ quyết. Lịch trình bên dưới là của gói đề xuất cho tới khi có
+ * gói thắng.
+ */
+function PackageVote({
+  plan,
+  sandbox,
+  as,
+}: {
+  plan: TripPlan;
+  sandbox: Sandbox;
+  as: string;
+}) {
+  const v = plan.package_vote!;
+  const { run: act, message, busy } = useAction();
+  const open = v.status === "open";
+  const cast = v.options.reduce((s, o) => s + o.count, 0);
+  const tierNote = [
+    "Homestay · ăn bình dân · điểm rẻ, miễn phí",
+    "Khách sạn 3 sao · tầm trung · 1 điểm đinh",
+    "4–5 sao, resort · nhà hàng · nhiều điểm xịn",
+  ];
+
+  return (
+    <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-neutral-100">
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 font-semibold">
+          <Icon name="sliders" className="h-4 w-4 text-brand-600" />
+          Chọn gói
+        </p>
+        <span className="text-[11px] text-neutral-500">
+          {open
+            ? `${cast}/${plan.people} đã chọn`
+            : v.result
+              ? "Nhóm đã chọn"
+              : "Chủ quỹ quyết"}
+        </span>
+      </div>
+      {open && (
+        <p className="mt-1 text-[11px] text-neutral-500">
+          Lịch trình bên dưới là của gói đề xuất, đổi theo gói nhóm chọn.
+        </p>
+      )}
+      <div className="mt-2 grid gap-2">
+        {v.options.map((o) => {
+          const mine = v.my_choice === o.key;
+          const won = !open && v.result === o.key;
+          return (
+            <button
+              key={o.key}
+              className={`rounded-xl border p-3 text-left ${
+                won
+                  ? "border-emerald-300 bg-emerald-50"
+                  : mine
+                    ? "border-brand-400 bg-brand-50"
+                    : "border-neutral-200"
+              } ${open ? "hover:bg-brand-50" : "cursor-default"}`}
+              disabled={!open || busy}
+              onClick={() =>
+                act(
+                  () => funds.ballot(sandbox, as, v.vote_id, o.key),
+                  `Đã chọn gói ${o.name}`,
+                )
+              }
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-sm font-semibold">
+                  {(won || mine) && (
+                    <Icon
+                      name="circle-check"
+                      className={`h-4 w-4 ${won ? "text-emerald-600" : "text-brand-600"}`}
+                    />
+                  )}
+                  {o.name}
+                  {o.recommended && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
+                      vừa budget
+                    </span>
+                  )}
+                  {!o.fits && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                      vượt budget
+                    </span>
+                  )}
+                </span>
+                <span className="text-[11px] text-neutral-500">
+                  {o.count} phiếu
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-neutral-600">
+                {tierNote[o.tier - 1]}
+              </p>
+              <p className="mt-1 text-xs">
+                Dự toán <span className="font-semibold">{vnd(o.total)}</span> ·
+                khoảng {vnd(o.per_person)}/người
+              </p>
+            </button>
+          );
+        })}
+      </div>
+      <ActionNote message={message} />
+    </section>
+  );
+}
+
+const clock = (m: number) =>
+  `${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** Vé đi lại đã chọn (quyết định 02/12): cả nhóm thấy ngày, giờ đi → đến, nhà xe / hãng, giá mỗi người, tổng, đã đặt chưa. */
+function Tickets({ plan }: { plan: TripPlan }) {
+  return (
+    <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-neutral-100">
+      <p className="flex items-center gap-1.5 font-semibold">
+        <Icon
+          name={plan.tickets[0]?.kind === "flight" ? "plane" : "ticket"}
+          className="h-4 w-4 text-brand-600"
+        />
+        Vé đi lại
+      </p>
+      <div className="mt-2 space-y-2">
+        {plan.tickets.map((t) => (
+          <div
+            key={t.direction}
+            className="rounded-xl border border-dashed border-brand-200 bg-brand-50/40 p-3 text-xs"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-brand-700">
+                {t.direction === "out"
+                  ? `Chiều đi · ${plan.origin} → ${plan.destination}`
+                  : `Chiều về · ${plan.destination} → ${plan.origin}`}
+              </span>
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                  t.status === "purchased"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-neutral-100 text-neutral-600"
+                }`}
+              >
+                {t.status === "purchased" ? "đã đặt" : "chưa đặt"}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] text-neutral-600">{t.name}</p>
+            <div className="mt-2 flex items-end justify-between gap-2">
+              <div>
+                <p className="text-[11px] text-neutral-500">
+                  {t.date_sim ? dateVn(t.date_sim) : "Ngày đi chưa chốt"}
+                </p>
+                <p className="text-base font-semibold tabular-nums">
+                  {clock(t.depart_min)} → {clock(t.arrive_min)}
+                  {t.arrive_min >= 1440 && (
+                    <span className="ml-1 text-[11px] font-normal text-neutral-500">
+                      (hôm sau)
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[11px] text-neutral-500">
+                  {vnd(t.price)}/người × {plan.people}
+                </p>
+                <p className="text-sm font-semibold tabular-nums">
+                  {vnd(t.amount)}
+                </p>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[11px] text-neutral-500">
+        Giá giả lập. Quỹ đủ tiền thì chủ quỹ bấm đặt ở mục “Cần đặt”.
+      </p>
+    </section>
+  );
+}
+
+type Stop = NonNullable<PlanDay["stops"]>[number];
+type TimelineRow =
+  | { kind: "stop"; start: string; end: string; stop: Stop }
+  | { kind: "activity"; start: string; end: string; title: string };
+
+/** Ghép điểm tham quan (giờ do code xếp) và hoạt động (giờ agent gợi ý) thành một dòng thời gian theo giờ.
+ * Kế hoạch cũ: hoạt động là chuỗi không có giờ → xếp cuối, ô giờ để "–". */
+function dayTimeline(d: PlanDay): TimelineRow[] {
+  const rows: TimelineRow[] = [
+    ...(d.stops ?? []).map((s) => ({
+      kind: "stop" as const,
+      start: s.start,
+      end: s.end,
+      stop: s,
+    })),
+    ...d.activities.map((a) =>
+      typeof a === "string"
+        ? { kind: "activity" as const, start: "", end: "", title: a }
+        : {
+            kind: "activity" as const,
+            start: a.time,
+            end: a.end ?? "",
+            title: a.title,
+          },
+    ),
+  ];
+  return rows.sort((x, y) => (x.start || "99").localeCompare(y.start || "99"));
 }

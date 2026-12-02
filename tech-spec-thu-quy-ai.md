@@ -99,9 +99,9 @@ Mỗi module là hàm thuần. Cột "Test" là bất biến hoặc ví dụ ph�
 | `obligation` | `status(due, paid_confirmed, arrangement) -> Unpaid/Partial/InProgress/Paid/Over` | §6.3 | Dư/trùng thành tín dụng, không mất đồng nào; tiền mặt `pending` không được tính |
 | `installment` | `split(remaining, parts, first_due, lock_date) -> Vec<(amount, due)>` | §8.3 | Tổng các đợt = phần còn thiếu; không đợt nào quá hạn chốt; làm tròn 1.000đ, phần lẻ vào đợt cuối |
 | `reconcile` | `match_by_code(memo, codes)`; quyết định khớp/"chưa rõ" theo độ tin cậy | §6.3 | Memo chứa câu ra lệnh không đổi kết quả |
-| `vote` | `tally(eligible, ballots, now, closes_at, proposer) -> Open/Passed/Rejected/OwnerDecides` | §6.5 | Thông qua/bác sớm khi > 50% người có quyền; **hết hạn không ai phản đối → Passed**; có phản đối → đa số phiếu đã bỏ; hòa → `OwnerDecides`; phiếu người đề xuất một mình không đủ thông qua sớm |
+| `vote` | `tally(eligible, ballots, expired) -> Open/Passed/Rejected/OwnerDecides`; `tally_options(eligible, counts, expired)` | §6.5 | **Không đóng sớm** (02/12): còn `Open` tới khi mọi người có quyền đã bầu hoặc hết hạn; rồi: không ai phản đối → Passed; có phản đối → đa số phiếu đã bỏ; hòa → `OwnerDecides` |
 | `threshold` | `needs_vote(amount, balance, pct, abs, same_payee_24h)` | §6.5 | Cộng dồn chống chia nhỏ |
-| `plan` | `estimate(items, buffer_pct) -> total`; `monthly_amount(total, people, months)` làm tròn lên 10.000đ; `shortfall(total, collected, purchased)` | §7.4, §7.5 | Ví dụ BL §7.4: 12.500.000 + 10% = 13.750.000 → 920.000đ/người/tháng (5 người, 3 tháng) |
+| `plan` | `estimate(items, buffer_pct) -> total`; `monthly_amount(total, people, months)` làm tròn lên 10.000đ; `shortfall(total, collected, purchased)` | §7.4, §7.5 | Ví dụ BL §7.4: 11.575.000 + 10% = 12.732.500 → 850.000đ/người/tháng (5 người, 3 tháng) |
 | `bill` | `split(items, mode, present, exceptions, claims, extras) -> Result<Vec<Share>, Questions>` | §7.6 | Tổng phần chia = tổng bill; VAT/phí/giảm giá theo tỷ lệ món; món riêng chưa ai nhận → trả `Questions`, không tự đoán; món không ai nhận sau hạn → chia đều người có mặt |
 | `settlement` | `balances(contribs, advances, shares) -> Vec<Balance>`; `payouts(balances, fund_balance)` | §7.7 | **Σ số dư = tiền quỹ còn lại**; ví dụ 1 BL §7.7 ra +1,0tr/+1,0tr/+1,2tr/−300k (quỹ 2,9tr); ví dụ 2 ra +900k/+1,4tr/−100k/+400k/+400k |
 | `confirm` | `ready(members, confirms, deadline, now) -> Ready/Waiting/Disputed` | §6.7, §13 | Tất cả OK → Ready; hết 48h không ai "Sai chỗ này" → Ready; có "Sai chỗ này" → Disputed |
@@ -165,7 +165,7 @@ proposals(id, session_id, fund_id NULL, user_id, intent, payload jsonb,
 jobs(id, session_id, fund_id, kind, run_at_sim, payload jsonb, done_at NULL)
 ```
 
-`0005_purchase_ready.sql` **[Có]**: `plan_items.ready_notified_at`. Chia đợt: dòng gốc giữ số phải góp và nhận tiền, mỗi đợt là dòng con (`parent_id`) chỉ để lên lịch nhắc; mọi truy vấn tổng chỉ lấy dòng gốc. `0003_vote_proposer.sql` **[Có]**: `votes.proposer_id` (phiếu người đề xuất một mình không đủ thông qua sớm). P1 thêm ở migration sau nếu cần: `users.birthday`.
+`0005_purchase_ready.sql` **[Có]**: `plan_items.ready_notified_at`. Chia đợt: dòng gốc giữ số phải góp và nhận tiền, mỗi đợt là dòng con (`parent_id`) chỉ để lên lịch nhắc; mọi truy vấn tổng chỉ lấy dòng gốc. `0003_vote_proposer.sql` **[Có]**: `votes.proposer_id` (ghi người đề xuất; từ 02/12 không còn dùng khi đếm phiếu). P1 thêm ở migration sau nếu cần: `users.birthday`.
 
 **Không lưu:** lý do kẹt tiền của thành viên (chỉ lưu lựa chọn, BL §8.3). **Không lộ:** `payments.source = 'bnpl_sim'` và `obligations.arrangement` chỉ trả về cho chính người đó; chủ quỹ thấy `arrangement` (chia đợt / lùi hạn) nhưng không thấy `bnpl_sim`; người khác chỉ thấy "đang hoàn thành phần góp".
 
@@ -188,7 +188,7 @@ Không dùng vòng lặp tool-use: một lần gọi structured output mỗi lư
 - **Xác nhận chỉ chạy một lần.** `confirm` / `cancel` khóa dòng `proposals` bằng `SELECT … FOR UPDATE` trong cùng transaction; chỉ chạy khi `status = 'pending'`, nếu không trả **409**. Lý do: 5 điện thoại cùng một trình duyệt, giám khảo có thể bấm hai lần. `execute_transfer` idempotent **[Có sẵn]** nhưng confirm còn ghi các bảng khác.
 
 ### Intent
-`intent.route` trả về một trong các giá trị (enum đóng): `create_fund`, `kickoff_trip`, `edit_plan`, `bill_exception`, `need_time`, `query_status`, `other`. Tin nhắn trong khung chat của quỹ du lịch đang đi cũng đi qua route này để bắt ngoại lệ chia bill.
+`intent.route` trả về một trong các giá trị (enum đóng): `create_fund`, `kickoff_trip`, `edit_plan`, `book_items`, `bill_exception`, `need_time`, `query_status`, `other`. Tin nhắn trong khung chat của quỹ du lịch đang đi cũng đi qua route này để bắt ngoại lệ chia bill.
 
 ### Danh sách route
 | Route | Vào | Ra (schema) | Timeout | Câu mẫu khi lỗi |
@@ -320,8 +320,8 @@ Thể lệ: video tối đa 3 phút, phần quá 3 phút không được xem. K�
 
 | # | Cảnh | Gọi gì | Giây |
 |---|---|---|---|
-| 1 | An nói: "Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, chia theo món, đi sau 3 tháng" → kế hoạch + dự toán 13.750.000đ → cả nhóm vote | `agent/message` (`kickoff_trip`), `trip.plan`, `ballot` | 20 |
-| 2 | Quỹ, QR và mức góp 920.000đ/tháng hiện ra; cả nhóm bấm đồng ý giao kèo | `proposals/confirm`, `pact/accept` | 15 |
+| 1 | An nói: "Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, chia theo món, đi sau 3 tháng" → kế hoạch + dự toán 12.732.500đ → cả nhóm vote | `agent/message` (`kickoff_trip`), `trip.plan`, `ballot` | 20 |
+| 2 | Quỹ, QR và mức góp 850.000đ/tháng hiện ra; cả nhóm bấm đồng ý giao kèo | `proposals/confirm`, `pact/accept` | 15 |
 | 3 | Giám khảo quét QR bằng điện thoại thật → bảng cập nhật, xe trên bản đồ chạy | `/pay` | 15 |
 | 4 | Tua 1 tháng → Chi nhận nhắc riêng; Dũng nhắn "đang kẹt" → chọn chia đợt; bảng chung hiện "đang hoàn thành phần góp" | `clock`, worker `remind`, `need-time` | 25 |
 | 5 | "Đủ tiền đặt homestay rồi" → vượt ngưỡng → vote → mua bằng tiền quỹ | worker `purchase_ready`, `purchase`, `ballot` | 20 |
@@ -345,7 +345,7 @@ Mảng dữ liệu chỉ làm phần có kết quả kiểm tra được (seed, 
 ### Lịch
 | Ngày | Code | Dữ liệu + kiểm thử + sản phẩm |
 |---|---|---|
-| **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code`. Xem credit AWS có trả được Claude trên Bedrock không, rồi gửi thử 1 request Bedrock thật (`output_config.format`). Wireframe các màn chính | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 13.750.000đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
+| **T7 28/11** | Merge PR #2, #3. Migration `0002`. `domain::plan`, `obligation`, `settlement`, `confirm` + test các ví dụ BL §7.4, §7.7. Nới `clock`. Tạo quỹ (proposal/confirm), góp ví, `/pay/:code`. Xem credit AWS có trả được Claude trên Bedrock không, rồi gửi thử 1 request Bedrock thật (`output_config.format`). Wireframe các màn chính | Seed danh mục + giá giả lập Đà Lạt sao cho dự toán ra 12.732.500đ. Chuyển 2 ví dụ tất toán BL §7.7 thành bảng số cho test. Kiểm tra app (V1–V4, V6, V8, V9); gửi khảo sát (V5) |
 | **CN 29/11** | `intent.route` (gồm `kickoff_trip`), `trip.plan`, vote (`domain::vote` luật mới), lập quỹ từ dự toán, `/sim/bank-transfer`, Reconciler bước 1, tiền mặt có xác nhận, `period_open`, `remind`, `vote_close`, `cash_reminder`. Màn kế hoạch + vote, màn quỹ, bản đồ, giao kèo. Staging: chạy local, mở ra ngoài qua Cloudflare Tunnel. DynamoDB đếm tần suất cho `/pay` và hạn mức AI. **Tối: cảnh 1–4 chạy trên staging** | 40 câu thử (lên kèo, tạo quỹ) theo mẫu ca thử. Nháp 9 câu mẫu `remind.compose` (gồm tang). Tổng hợp khảo sát |
 | **T2 30/11** | `installment` + `need-time`, `purchase_ready` + mua dịch vụ, `lock_check`, chi + hóa đơn, `threshold`, `domain::bill` + `expenses` + `claims`, `receipt.extract`, `bill.exception`. Màn chia đợt, thẻ "đủ tiền đặt", màn bill. Ghi `input_tokens`/`output_tokens` vào `llm_calls`. Test 2 worker chạy cùng lúc không xử lý trùng job. Ảnh bill lên S3; Lambda đọc bill (client `ai` thêm phần gửi ảnh). Dựng sẵn EC2 + RDS (sao lưu tự động 7 ngày) + DynamoDB + S3 + Lambda. **Tối: cảnh 5–7 chạy** | 2 bill demo (ảnh + JSON bóc sẵn dự phòng). Câu thử `bill.exception` và câu thử cài lệnh qua memo / bill / chat. Bắt đầu nội dung slide |
 | **T3 01/12** | `/shop` + hạn mức, `allowance`, tất toán (`settlement`, `confirm`, `settle_confirm_timeout`), `surplus`, `wrapped`, dịp tang từ câu tạo quỹ + duyệt tin tang; P1 tối thiểu. Màn tương ứng. **14:00 đóng băng tính năng**, deploy prod theo §13: bản cuối lên EC2 (Docker Compose) + RDS, `cloudflared`, Turnstile, Access cho bảng giả lập, web lên Workers, cảnh báo ngân sách $50 / $80; snapshot RDS thủ công và diễn tập khôi phục một lần (§13) | Chạy toàn bộ bộ thử, báo lỗi. Đối chiếu số trên màn tất toán và Wrapped. Kịch bản quay 9 cảnh. **Tối: bug bash (cả hai mảng)** |

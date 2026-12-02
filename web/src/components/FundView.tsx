@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "@/components/Icon";
 import { NeedTime } from "@/components/NeedTime";
 import { QrCode } from "@/components/QrCode";
 import { dateVn, Fund, funds, Sandbox, vnd } from "@/lib/api";
@@ -101,8 +102,20 @@ export function OwnerFundPanel({ fund, sandbox, as }: { fund: Fund; sandbox: San
     <>
       <div className="rounded-xl bg-amber-50 p-3">
         <p className="text-xs font-medium text-amber-800">Tiến độ góp (chỉ chủ quỹ thấy)</p>
-        <p className="mt-1 text-xs text-neutral-600">Chưa góp đủ</p>
-        {fund.unpaid.length === 0 && <p>Mọi người đã góp đủ</p>}
+        {/* 02/12: tiêu đề "Chưa góp đủ" từng hiện cả khi danh sách trống, đọc thành hai câu ngược nhau. */}
+        {fund.unpaid.length > 0 ? (
+          <p className="mt-1 text-xs text-neutral-600">Chưa góp đủ ({fund.unpaid.length} người)</p>
+        ) : (
+          <p className="mt-1 flex items-center gap-1.5 text-sm text-emerald-800">
+            <Icon name="circle-check" className="h-4 w-4 shrink-0" />
+            {fund.in_progress.length > 0 ? "Không ai còn nợ" : "Mọi người đã góp đủ"}
+          </p>
+        )}
+        {fund.in_progress.length > 0 && (
+          <p className="mt-1 text-xs text-neutral-600">
+            Đang hoàn thành phần góp (chia đợt / lùi hạn): {fund.in_progress.join(", ")}
+          </p>
+        )}
         {fund.unpaid.map((u) => (
           <div key={u.obligation_id} className="flex items-center justify-between gap-2">
             <span>

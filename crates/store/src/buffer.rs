@@ -1,0 +1,217 @@
+//! Biểu quyết mức dự phòng của kế hoạch chuyến đi (quyết định 02/12, BL §7.4).
+//!
+//! Mở cùng lúc với phiếu kế hoạch: 5% / 10% / 20% và một mức chủ quỹ tự điền (0–30%). Kế hoạch tạm tính 10%.
+//! Mức thắng → tính lại dòng "Dự phòng", tổng và mức góp. Quỹ chỉ lập (thẻ xác nhận cho chủ quỹ) khi phiếu kế
+//! hoạch đã thông qua **và** phiếu dự phòng đã xong, phiếu nào xong sau thì phiếu đó gửi thẻ.
+
+use chrono::{DateTime, Utc};
+use domain::plan;
+use serde_json::{json, Value};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::{
+    messages::{post_message, NewMessage},
+    proposals::owner_proposal,
+    schedule::{collect_dates, fmt_vnd},
+    votes::{open_vote_with, NewVote},
+    StoreError,
+};
+
+/// Các mức có sẵn trên phiếu (khóa phương án a, b, c); mức tự điền là d.
+pub const BUFFER_CHOICES: [(&str, u32); 3] = [("a", 5), ("b", 10), ("c", 20)];
+/// Mức tự điền tối đa: giữ mức góp không bị đẩy quá cao.
+pub const BUFFER_MAX_PCT: u32 = 30;
+
+/// Một phương án trên phiếu: nhãn ghi luôn mức góp mỗi người để nhóm so sánh.
+pub fn buffer_option(key: &str, pct: u32, subtotal: i64, people: u32, months: u32) -> Value {
+    let total = plan::estimate(&[subtotal], pct);
+    let monthly = plan::monthly_amount(total, people, months).unwrap_or(0);
+    json!({ "key": key, "pct": pct,
+            "label": format!("Dự phòng {pct}%: dự toán {}, mỗi người {}/tháng", fmt_vnd(total), fmt_vnd(monthly)) })
+}
+
+/// Mở phiếu dự phòng cho kế hoạch vừa lập (`subtotal`: dự toán chưa cộng dự phòng).
+#[allow(clippy::too_many_arguments)]
+pub async fn open_buffer_vote(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+    fund_id: Uuid,
+    proposer: Uuid,
+    subtotal: i64,
+    people: u32,
+    months: u32,
+    closes_at_sim: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<Uuid, StoreError> {
+    let options: Vec<Value> =
+        BUFFER_CHOICES.iter().map(|(k, p)| buffer_option(k, *p, subtotal, people, months)).collect();
+    let question =
+        format!("Quỹ nên dự trù thêm bao nhiêu so với dự toán {}? Cả nhóm chọn mức dự phòng:", fmt_vnd(subtotal));
+    let v = NewVote {
+        session_id,
+        fund_id,
+        subject: "buffer",
+        subject_id: Some(fund_id),
+        proposer,
+        question: &question,
+        closes_at_sim,
+        options: Some(Value::Array(options)),
+    };
+    open_vote_with(conn, v, now).await
+}
+
+/// Dữ liệu để tính lại: dự toán chưa dự phòng, số người, số kỳ góp (như lúc lên kèo: từ ngày tạo quỹ tới hạn chốt).
+pub async fn buffer_basis(conn: &mut PgConnection, fund_id: Uuid) -> Result<(i64, u32, u32), StoreError> {
+    let (subtotal, people, created, lock): (i64, i32, DateTime<Utc>, Option<DateTime<Utc>>) = sqlx::query_as(
+        "SELECT COALESCE((SELECT SUM(est_amount) FROM plan_items
+                           WHERE fund_id = f.id AND category <> 'buffer' AND status <> 'cancelled'), 0)::bigint,
+                t.people, f.created_at_sim, f.deadline_sim
+           FROM funds f JOIN trips t ON t.fund_id = f.id WHERE f.id = $1",
+    )
+    .bind(fund_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let months = lock.map_or(0, |l| collect_dates(created, l).len()) as u32;
+    Ok((subtotal, people.max(0) as u32, months.max(1)))
+}
+
+/// Áp mức dự phòng đã chọn: dòng "Dự phòng", tổng, mức góp; rồi gửi thẻ lập quỹ nếu phiếu kế hoạch đã qua.
+/// Quỹ đã lập (không còn nháp) thì không đổi gì.
+pub async fn apply_buffer(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+    fund_id: Uuid,
+    option: &Value,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let pct = option.get("pct").and_then(Value::as_u64).unwrap_or(10).min(u64::from(BUFFER_MAX_PCT)) as u32;
+    let (status,): (String,) =
+        sqlx::query_as("SELECT status FROM funds WHERE id = $1 FOR UPDATE").bind(fund_id).fetch_one(&mut *conn).await?;
+    if status != "draft" {
+        return Ok(());
+    }
+    let (total, monthly, months) = recompute(conn, fund_id, pct).await?;
+    let text = format!(
+        "Mức dự phòng {pct}%: dự toán {}, mỗi người góp {}/tháng trong {months} tháng.",
+        fmt_vnd(total),
+        fmt_vnd(monthly)
+    );
+    let m = NewMessage { session_id, fund_id, to_user: None, text: &text, card: None, draft: false, at_sim: now };
+    post_message(conn, m).await?;
+    propose_trip_fund_if_ready(conn, session_id, fund_id, now).await
+}
+
+/// Tính lại dòng "Dự phòng {pct}%", trips.buffer_pct và mức góp từ các hạng mục hiện có. Trả (tổng, mức góp, số kỳ).
+async fn recompute(conn: &mut PgConnection, fund_id: Uuid, pct: u32) -> Result<(i64, i64, u32), StoreError> {
+    let (subtotal, people, months) = buffer_basis(conn, fund_id).await?;
+    let total = plan::estimate(&[subtotal], pct);
+    let monthly = plan::monthly_amount(total, people, months).unwrap_or(0);
+    sqlx::query("DELETE FROM plan_items WHERE fund_id = $1 AND category = 'buffer' AND status = 'planned'")
+        .bind(fund_id)
+        .execute(&mut *conn)
+        .await?;
+    if total > subtotal {
+        sqlx::query("INSERT INTO plan_items (id, fund_id, category, name, est_amount) VALUES ($1,$2,'buffer',$3,$4)")
+            .bind(Uuid::new_v4())
+            .bind(fund_id)
+            .bind(format!("Dự phòng {pct}%"))
+            .bind(total - subtotal)
+            .execute(&mut *conn)
+            .await?;
+    }
+    sqlx::query("UPDATE trips SET buffer_pct = $2, monthly_amount = $3 WHERE fund_id = $1")
+        .bind(fund_id)
+        .bind(pct as i32)
+        .bind(monthly)
+        .execute(&mut *conn)
+        .await?;
+    Ok((total, monthly, months))
+}
+
+/// Áp gói nhóm đã chọn (quyết định 02/12): thay hạng mục và lịch trình bằng của gói (dữ liệu nằm sẵn trong phương án),
+/// giữ mức dự phòng hiện tại, tính lại mức góp; rồi gửi thẻ lập quỹ nếu phiếu dự phòng cũng xong.
+pub async fn apply_package(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+    fund_id: Uuid,
+    option: &Value,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let (status, pct): (String, i32) = sqlx::query_as(
+        "SELECT f.status, t.buffer_pct FROM funds f JOIN trips t ON t.fund_id = f.id WHERE f.id = $1 FOR UPDATE OF f",
+    )
+    .bind(fund_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if status != "draft" {
+        return Ok(());
+    }
+    sqlx::query("DELETE FROM plan_items WHERE fund_id = $1 AND category <> 'buffer' AND status = 'planned'")
+        .bind(fund_id)
+        .execute(&mut *conn)
+        .await?;
+    for l in option.get("lines").and_then(Value::as_array).into_iter().flatten() {
+        let catalog_id = l.get("catalog_id").and_then(Value::as_str).and_then(|s| s.parse::<Uuid>().ok());
+        sqlx::query(
+            "INSERT INTO plan_items (id, fund_id, category, name, est_amount, catalog_id) VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(fund_id)
+        .bind(l.get("category").and_then(Value::as_str).unwrap_or("activity"))
+        .bind(l.get("name").and_then(Value::as_str).unwrap_or_default())
+        .bind(l.get("amount").and_then(Value::as_i64).unwrap_or(0))
+        .bind(catalog_id)
+        .execute(&mut *conn)
+        .await?;
+    }
+    sqlx::query("UPDATE trips SET plan = $2 WHERE fund_id = $1")
+        .bind(fund_id)
+        .bind(option.get("plan_days").cloned().unwrap_or(Value::Null))
+        .execute(&mut *conn)
+        .await?;
+    let (total, monthly, months) = recompute(conn, fund_id, pct.max(0) as u32).await?;
+    let name = option.get("name").and_then(Value::as_str).unwrap_or_default();
+    let text = format!(
+        "Nhóm chọn gói {name}: dự toán {} (gồm dự phòng {pct}%), mỗi người góp {}/tháng trong {months} tháng.",
+        fmt_vnd(total),
+        fmt_vnd(monthly)
+    );
+    let m = NewMessage { session_id, fund_id, to_user: None, text: &text, card: None, draft: false, at_sim: now };
+    post_message(conn, m).await?;
+    propose_trip_fund_if_ready(conn, session_id, fund_id, now).await
+}
+
+/// Thẻ "lập quỹ" cho chủ quỹ khi kế hoạch đã được duyệt (phiếu kế hoạch qua, hoặc phiếu chọn gói đã có gói) và
+/// không còn phiếu dự phòng / chọn gói đang mở; gửi một lần.
+pub async fn propose_trip_fund_if_ready(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+    fund_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let (plan_ok, buffer_open, already, owner): (bool, bool, bool, Uuid) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM votes WHERE fund_id = $1 AND ((subject = 'plan' AND status IN ('passed', 'owner_decides'))
+                                                           OR (subject = 'package' AND status = 'passed'))),
+                EXISTS (SELECT 1 FROM votes WHERE fund_id = $1 AND subject IN ('buffer', 'package')
+                                              AND status IN ('open', 'owner_decides')),
+                EXISTS (SELECT 1 FROM proposals WHERE fund_id = $1 AND intent = 'create_trip_fund'
+                                                  AND status IN ('pending', 'confirmed')),
+                (SELECT owner_id FROM funds WHERE id = $1)",
+    )
+    .bind(fund_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !plan_ok || already {
+        return Ok(());
+    }
+    if buffer_open {
+        let text = "Kế hoạch đã được duyệt. Chờ nhóm chọn xong các phiếu còn lại rồi lập quỹ.";
+        let m = NewMessage { session_id, fund_id, to_user: None, text, card: None, draft: false, at_sim: now };
+        return post_message(conn, m).await.map(|_| ());
+    }
+    let text = "Kế hoạch đã chốt. Bấm xác nhận để lập quỹ và mở kỳ góp đầu tiên.";
+    owner_proposal(conn, session_id, fund_id, owner, "create_trip_fund", json!({ "fund_id": fund_id }), text, now)
+        .await?;
+    Ok(())
+}

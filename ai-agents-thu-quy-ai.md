@@ -99,7 +99,7 @@ Khuôn kết quả sinh tự động từ struct Rust (`schemars`), và kết qu
 ### 5.1 Router: "người này muốn gì?"
 - **Route:** `intent.route` (8 giây).
 - **Đầu vào:** câu người dùng, tên các thành viên, quỹ đang mở.
-- **Đầu ra:** một trong 7 ý định cố định: `create_fund`, `kickoff_trip`, `edit_plan`, `bill_exception`, `need_time`, `query_status`, `other`; cộng các thông tin đã hiểu và danh sách thông tin còn thiếu (`missing[]`).
+- **Đầu ra:** một trong 8 ý định cố định: `create_fund`, `kickoff_trip`, `edit_plan`, `book_items` (chủ quỹ nhắn "mua vé" → danh sách tick chọn), `bill_exception`, `need_time`, `query_status`, `other`; cộng các thông tin đã hiểu và danh sách thông tin còn thiếu (`missing[]`).
 - **Không được:** đưa ra số tiền cuối cùng, hay chọn ý định ngoài danh sách.
 - **Khi thiếu thông tin:** hỏi lại, tối đa 2 lần (BL §6.2). Không chắc ý định thì trả `other` và hỏi lại, không đoán; nút bấm không đi qua Router (§15).
 - **Khi lỗi:** mở form thủ công.
@@ -158,8 +158,8 @@ Orchestrator là **code thường**, không phải AI. Nó làm 3 việc:
 An: "Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, đi sau 3 tháng"
   → Router: intent = kickoff_trip, people = 5, days = 3, budget = 3.000.000
   → Planner: lịch trình + hạng mục (không có giá)
-  → code: tra giá seed → dự toán 13.750.000đ → mức góp 920.000đ/người/tháng
-  → proposal "Lập quỹ Đà Lạt, góp 920.000đ/tháng" → cả nhóm vote → An xác nhận
+  → code: tra giá seed → dự toán 12.732.500đ → mức góp 850.000đ/người/tháng
+  → proposal "Lập quỹ Đà Lạt, góp 850.000đ/tháng" → cả nhóm vote → An xác nhận
   → code tạo quỹ, kỳ góp, mã QR
 ```
 
@@ -177,7 +177,7 @@ Chi nhắn: "t với Bình uống bia thôi"
 
 **c) Tiền vào**
 ```
-Có chuyển khoản 920.000đ, nội dung "DL3 AN"
+Có chuyển khoản 850.000đ, nội dung "DL3 AN"
   → code: khớp mã DL3 → xong, không cần AI
 Nếu nội dung là "tien di da lat cua an"
   → Treasurer: đoán là nghĩa vụ của An, độ tin cậy 0,9
@@ -220,7 +220,7 @@ sequenceDiagram
   R-->>O: Kết quả (hoặc câu mẫu nếu lỗi / quá 4 giây)
   O->>G: Kiểm khuôn, số, quyền
   O->>DB: Tạo proposal (số do code tính)
-  O-->>A: Thẻ "Lập quỹ Đà Lạt, 920.000đ/tháng" [Xác nhận]
+  O-->>A: Thẻ "Lập quỹ Đà Lạt, 850.000đ/tháng" [Xác nhận]
   A->>O: Bấm Xác nhận
   O->>DB: Khóa proposal, thực thi một lần (bấm lần 2 → 409)
 ```

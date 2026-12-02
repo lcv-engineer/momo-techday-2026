@@ -7,6 +7,9 @@ use serde_json::{json, Value};
 pub const DEFAULT_MODEL: &str = "claude-haiku-5-5";
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 
+/// `Low`: route cần nhanh (Router, Planner): effort low và tắt suy nghĩ (Claude Haiku 5.5 nhận
+/// `thinking: disabled` ở effort `high` trở xuống). Đo 01/12: Router hết token suy nghĩ, ~3 giây.
+/// `Medium`: route cần chính xác (đọc bill, hóa đơn): effort medium, để model tự suy nghĩ.
 #[derive(Debug, Clone, Copy)]
 pub enum Effort {
     Low,
@@ -93,7 +96,7 @@ fn messages_body(req: &LlmRequest) -> Value {
             { "type": "text", "text": req.user },
         ]),
     };
-    json!({
+    let mut body = json!({
         "max_tokens": req.max_tokens,
         "system": req.system,
         "messages": [{ "role": "user", "content": content }],
@@ -101,7 +104,11 @@ fn messages_body(req: &LlmRequest) -> Value {
             "effort": req.effort.as_str(),
             "format": { "type": "json_schema", "schema": req.schema },
         },
-    })
+    });
+    if matches!(req.effort, Effort::Low) {
+        body["thinking"] = json!({ "type": "disabled" });
+    }
+    body
 }
 
 fn usage_of(resp: &Value) -> Usage {

@@ -21,6 +21,40 @@ pub fn shortfall(total: i64, in_fund: i64, purchased: i64) -> i64 {
     (total - in_fund - purchased).max(0)
 }
 
+/// Di chuyển giữa hai điểm tham quan, phút.
+pub const TRAVEL_MIN: u32 = 30;
+/// Nghỉ trưa từ 11:30 đến 13:00 (phút trong ngày).
+const LUNCH: (u32, u32) = (11 * 60 + 30, 13 * 60);
+
+/// Xếp giờ các điểm trong một ngày (quyết định 01/12): bắt đầu `start_min` (phút trong ngày), mỗi điểm cách điểm
+/// trước `TRAVEL_MIN` phút. Điểm bắt đầu trong giờ nghỉ trưa, hoặc bắt đầu trước 11:30 mà kéo quá 12:00, thì dời
+/// sang 13:00. Trả (bắt đầu, kết thúc).
+pub fn schedule_day(start_min: u32, durations: &[u32]) -> Vec<(u32, u32)> {
+    let mut t = start_min;
+    durations
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            if i > 0 {
+                t += TRAVEL_MIN;
+            }
+            // Điểm dài hơn 3 giờ (Bà Nà, Langbiang…) ăn trưa ngay trong khu, không dời.
+            let into_lunch = t < LUNCH.0 && t + d > 12 * 60 && *d <= 180;
+            if (LUNCH.0..LUNCH.1).contains(&t) || into_lunch {
+                t = LUNCH.1;
+            }
+            let slot = (t, t + d);
+            t += d;
+            slot
+        })
+        .collect()
+}
+
+/// "08:30" từ số phút trong ngày.
+pub fn hhmm(min: u32) -> String {
+    format!("{:02}:{:02}", min / 60, min % 60)
+}
+
 /// Tiền một hạng mục theo đơn vị giá ở `migrations/0004_seed_dalat.sql`:
 /// chỗ ở tính theo đêm cho cả nhóm (đêm = ngày − 1, ít nhất 1); vé tính theo người cho cả chuyến.
 pub fn line_cost(kind: &str, price: i64, people: u32, days: u32) -> i64 {
@@ -65,6 +99,43 @@ pub fn raised_monthly(total: i64, people: u32, monthly: i64, periods_total: u32,
 /// `i64::div_ceil` chưa ổn định; số tiền ở đây không âm nên dùng công thức thường.
 fn ceil_div(a: i64, b: i64) -> i64 {
     (a + b - 1) / b
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+
+    #[test]
+    fn stops_follow_each_other_with_travel_and_skip_lunch() {
+        // 08:00 Vườn hoa 60' → 09:30 Ga 45' → 10:45 Dinh 60' → 12:15 rơi vào giờ trưa → 13:00 Thung lũng 120'.
+        let s = schedule_day(8 * 60, &[60, 45, 60, 120]);
+        let shown: Vec<(String, String)> = s.iter().map(|(a, b)| (hhmm(*a), hhmm(*b))).collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("08:00".into(), "09:00".into()),
+                ("09:30".into(), "10:15".into()),
+                ("10:45".into(), "11:45".into()),
+                ("13:00".into(), "15:00".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn long_stop_does_not_run_through_lunch() {
+        // Langbiang 150' bắt đầu 10:45 sẽ kéo tới 13:15 → dời sang 13:00–15:30.
+        assert_eq!(schedule_day(10 * 60 + 45, &[150]), vec![(780, 930)]);
+        // Điểm ngắn kết thúc trước 12:00 thì giữ: 11:00–11:45.
+        assert_eq!(schedule_day(11 * 60, &[45]), vec![(660, 705)]);
+        // Bà Nà 6 giờ từ 08:00: ăn trưa trong khu, giữ 08:00–14:00.
+        assert_eq!(schedule_day(8 * 60, &[360]), vec![(480, 840)]);
+    }
+
+    #[test]
+    fn afternoon_start_has_no_lunch_shift() {
+        assert_eq!(schedule_day(13 * 60, &[90]), vec![(780, 870)]);
+        assert!(schedule_day(8 * 60, &[]).is_empty());
+    }
 }
 
 #[cfg(test)]

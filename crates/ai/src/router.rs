@@ -20,6 +20,7 @@ pub enum Intent {
     CreateFund,
     KickoffTrip,
     EditPlan,
+    BookItems,
     BillException,
     NeedTime,
     QueryStatus,
@@ -32,6 +33,14 @@ pub enum Occasion {
     Happy,
     Neutral,
     Sensitive,
+}
+
+/// Phương tiện câu nói: xe (khách, giường nằm, limousine) hay máy bay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Transport {
+    Bus,
+    Flight,
 }
 
 /// Budget trong câu là cho mỗi người hay cho cả nhóm.
@@ -78,6 +87,8 @@ pub struct Route {
     pub depart_in_months: Option<u32>,
     /// kickoff_trip: chia bill đều hay theo món.
     pub split_mode: Option<SplitMode>,
+    /// kickoff_trip, edit_plan: đi xe hay máy bay; câu không nói thì null (code gợi ý theo quãng đường).
+    pub transport: Option<Transport>,
     /// Tên các trường bắt buộc của ý định mà câu chưa nói.
     pub missing: Vec<String>,
 }
@@ -98,6 +109,7 @@ impl Route {
             budget_scope: None,
             depart_in_months: None,
             split_mode: None,
+            transport: None,
             missing: vec![],
         }
     }
@@ -109,7 +121,8 @@ const SYSTEM: &str = "Bạn là bộ phân loại ý định cho trợ lý thủ
 Ý định:\n\
 - create_fund: lập một quỹ góp một lần (quà cưới, phúng viếng, quà sếp...). Bắt buộc: title, amount_per_member, deadline_days.\n\
 - kickoff_trip: lên kèo một chuyến đi chung. Bắt buộc: destination, days, budget, depart_in_months.\n\
-- edit_plan: sửa kế hoạch chuyến đi đang có.\n\
+- edit_plan: sửa kế hoạch chuyến đi đang có. Câu nói giá trị mới thì điền vào destination, days, budget, budget_scope, depart_in_months, transport (ví dụ \"đổi sang Nha Trang\" → destination = Nha Trang; \"đi máy bay đi\" → transport = flight); câu chưa nói đổi sang gì thì để null.\n\
+- book_items: muốn mua / đặt vé, homestay, xe hoặc dịch vụ trong kế hoạch chuyến đi (ví dụ \"mua vé\", \"đặt homestay đi\", \"chọn vé để mua\").\n\
 - bill_exception: ngoại lệ khi chia hóa đơn (ví dụ có người không uống bia).\n\
 - need_time: thành viên cần thêm thời gian để góp.\n\
 - query_status: hỏi tình hình quỹ.\n\
@@ -121,6 +134,7 @@ Quy tắc:\n\
 - budget_scope: per_person khi câu nói rõ cho mỗi người (\"3tr/người\", \"mỗi người 3tr\"); total khi câu nói rõ cho \
 cả nhóm (\"cả nhóm 6tr\", \"tổng 6tr\"); null khi câu chỉ ghi số tiền (\"budget 6tr\").\n\
 - people: chỉ điền khi câu nói số người.\n\
+- transport: bus khi câu nói đi xe (xe khách, giường nằm, limousine); flight khi câu nói đi máy bay, bay; null khi câu không nói.\n\
 - deadline_days và depart_in_months tính từ ngày `today` trong dữ liệu đầu vào.\n\
 - occasion: sensitive cho tang lễ, ốm đau, hoạn nạn; happy cho cưới, sinh nhật, du lịch; neutral cho trường hợp khác.\n\
 - missing: tên các trường bắt buộc của ý định đã chọn mà câu chưa nói.\n\

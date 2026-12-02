@@ -10,6 +10,7 @@ pub mod bill;
 pub mod client;
 pub mod planner;
 pub mod receipt;
+pub mod research;
 pub mod router;
 mod structured;
 

@@ -6,7 +6,7 @@
 //! nhớ phần đã có; lượt sau Router thấy phần đó, code gộp các trường qua các lượt. Mỗi (người, quỹ) tối đa một,
 //! hết hạn 30 phút giờ sandbox, "thôi" / "hủy" để bỏ. Hỏi tối đa 2 lần (BL §6.2), vẫn thiếu thì hiện form điền sẵn.
 
-use ai::router::{BudgetScope, Intent, Occasion as RouterOccasion, Route, SplitMode};
+use ai::router::{BudgetScope, Intent, Occasion as RouterOccasion, Route, SplitMode, Transport};
 use axum::{extract::State, Json};
 use chrono::{DateTime, Duration, Utc};
 use domain::{guard, Amount};
@@ -81,7 +81,16 @@ fn merge(mut r: Route, prev: &Route) -> Route {
     r.budget_scope = r.budget_scope.or(prev.budget_scope);
     r.depart_in_months = r.depart_in_months.or(prev.depart_in_months);
     r.split_mode = r.split_mode.or(prev.split_mode);
+    r.transport = r.transport.or(prev.transport);
     r
+}
+
+/// Giá trị `KickoffForm::transport`; `None` = gợi ý theo quãng đường.
+fn transport_str(t: Option<Transport>) -> Option<String> {
+    t.map(|t| match t {
+        Transport::Bus => "bus".into(),
+        Transport::Flight => "flight".into(),
+    })
 }
 
 struct Pending {
@@ -141,6 +150,8 @@ async fn follow_up(
                 "prefill": { "destination": r.destination, "days": r.days, "depart_in_months": r.depart_in_months,
                              "budget": guarded(r.budget, said), "budget_scope": r.budget_scope },
             }),
+            Intent::EditPlan => json!({ "type": "text",
+                "text": "Bạn nhắn lại thay đổi cụ thể nhé, ví dụ “đổi sang Nha Trang” hoặc “đi 4 ngày”." }),
             _ => json!({ "type": "form", "text": text, "forms": ["create_fund"] }),
         });
     }
@@ -162,6 +173,89 @@ async fn follow_up(
 
 fn labels(missing: &[&str]) -> String {
     missing.iter().map(|m| label(m)).collect::<Vec<_>>().join(", ")
+}
+
+type DraftTrip = (Uuid, String, String, i32, i64, Option<DateTime<Utc>>, String);
+
+/// UC10 chỉnh kế hoạch bằng lời (đúng phạm vi sơ đồ use case: giai đoạn 1, quỹ còn nháp). Câu nói giá trị mới cho
+/// điểm đến, số ngày, ngân sách hoặc thời gian đi → lập lại kế hoạch, dự toán, mức góp và mở biểu quyết mới thay kế
+/// hoạch cũ (`trips::kickoff` với `replaces_fund_id`). Câu chưa nói đổi gì → hỏi lại, nhớ ý định đang chờ.
+#[allow(clippy::too_many_arguments)]
+async fn edit_plan(
+    state: &AppState,
+    ctx: &Ctx,
+    fund_id: Option<Uuid>,
+    r: &Route,
+    said: &[i64],
+    asks: i32,
+    scope: Uuid,
+    now: DateTime<Utc>,
+) -> ApiResult<Value> {
+    // Kế hoạch nháp gần nhất của người nhắn (hoặc đúng quỹ đang mở).
+    let trip: Option<DraftTrip> = store::sqlx::query_as(
+        "SELECT f.id, COALESCE(t.destination, ''), t.origin, t.days, t.budget_per_person, t.depart_sim, f.split_mode
+           FROM funds f JOIN trips t ON t.fund_id = f.id
+           JOIN fund_members m ON m.fund_id = f.id AND m.user_id = $2 AND m.left_at IS NULL
+          WHERE f.session_id = $1 AND f.kind = 'trip' AND f.status = 'draft' AND t.phase = 'planning'
+            AND ($3::uuid IS NULL OR f.id = $3)
+          ORDER BY f.created_at_sim DESC LIMIT 1",
+    )
+    .bind(ctx.session.id)
+    .bind(ctx.user.0)
+    .bind(fund_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((old, destination, origin, days, budget_pp, depart, split_mode)) = trip else {
+        return Ok(json!({ "type": "text", "text":
+            "Chỉ sửa được kế hoạch đang chờ biểu quyết (quỹ chưa lập). Hiện không có kế hoạch nào như vậy." }));
+    };
+    let new_dest =
+        r.destination.as_deref().map(str::trim).filter(|d| !d.is_empty() && !d.eq_ignore_ascii_case(&destination));
+    let new_days = r.days.filter(|d| *d as i32 != days);
+    let new_budget = guarded(r.budget, said);
+    if new_dest.is_none()
+        && new_days.is_none()
+        && new_budget.is_none()
+        && r.depart_in_months.is_none()
+        && r.transport.is_none()
+    {
+        let mut reply = follow_up(state, ctx.user.0, scope, r, said, asks, &["destination"], now).await?;
+        if reply["type"] == "ask" {
+            reply["text"] = json!(format!(
+                "Bạn muốn đổi gì trong kế hoạch {destination}: điểm đến, số ngày, ngân sách, thời gian đi hay đi xe / máy bay? Ví dụ: “đổi sang Nha Trang”."
+            ));
+        }
+        return Ok(reply);
+    }
+    clear_pending(state, ctx.user.0, scope).await?;
+    let members: Vec<(Uuid,)> =
+        store::sqlx::query_as("SELECT user_id FROM fund_members WHERE fund_id = $1 AND left_at IS NULL")
+            .bind(old)
+            .fetch_all(&state.pool)
+            .await?;
+    // Giữ thời gian đi cũ nếu câu không nói: số tháng từ hôm nay tới ngày đi cũ (1..12).
+    let months = r
+        .depart_in_months
+        .unwrap_or_else(|| depart.map_or(3, |d| ((d - now).num_days() as f64 / 30.0).round().clamp(1.0, 12.0) as u32));
+    // Chỉ đổi cách tính ngân sách khi câu nói ngân sách mới; không thì giữ budget mỗi người cũ.
+    let total = new_budget.is_some() && r.budget_scope == Some(BudgetScope::Total);
+    let budget = new_budget.map(Amount::new).transpose()?;
+    let form = KickoffForm {
+        destination: new_dest.map(str::to_string).unwrap_or(destination),
+        origin: Some(origin),
+        days: new_days.unwrap_or(days as u32),
+        budget_per_person: if total { None } else { Some(budget.unwrap_or(Amount::new(budget_pp)?)) },
+        budget_total: if total { budget } else { None },
+        depart_in_months: months,
+        split_mode: Some(split_mode),
+        member_ids: members.into_iter().map(|m| m.0).collect(),
+        transport: transport_str(r.transport),
+        // Đổi budget → 3 gói cho nhóm bầu (quyết định 02/12).
+        packages: new_budget.is_some(),
+        selection: None,
+        replaces_fund_id: Some(old),
+    };
+    kickoff(state, ctx, form).await
 }
 
 /// `POST /agent/message`
@@ -224,6 +318,10 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
         if r.intent == Intent::Other {
             r.intent = p.route.intent;
         }
+        // Đang chờ câu trả lời cho việc sửa kế hoạch: "Nha Trang" có thể bị Router hiểu là lên kèo mới.
+        if p.route.intent == Intent::EditPlan && r.intent == Intent::KickoffTrip {
+            r.intent = Intent::EditPlan;
+        }
         if r.intent == p.route.intent {
             r = merge(r, &p.route);
             said.extend(p.said);
@@ -253,9 +351,11 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             let people_mismatch = r.people.is_some_and(|p| p as usize != group.len());
             if !missing.is_empty() {
                 follow_up(&state, user, scope, &r, &said, asks, &missing, now).await?
-            } else if people_mismatch || r.budget_scope.is_none() {
+            } else {
                 clear_pending(&state, user, scope).await?;
-                // Hỏi lại bằng nút (đi thẳng tới `POST /trips`, không qua Router): ai đi, budget cho ai.
+                // Thẻ đề xuất (quyết định 02/12): địa điểm + giá vé, phương tiện + giá, hạng chỗ ở và ăn uống, tick sẵn
+                // phần vừa budget; người lên kèo chỉnh rồi bấm "Lên kế hoạch" (đi thẳng `POST /trips`, không qua Router).
+                // Hỏi thêm bằng nút khi cần: ai đi, budget cho ai.
                 let amount = budget.unwrap_or_default();
                 let mut questions = vec![];
                 if let Some(p) = r.people.filter(|_| people_mismatch) {
@@ -264,29 +364,19 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                 if r.budget_scope.is_none() {
                     questions.push(format!("Budget {} là cho cả nhóm hay mỗi người?", store::fmt_vnd(amount)));
                 }
+                questions.push(
+                    "Mình đề xuất địa điểm, phương tiện và chỗ ở vừa budget (đã tick sẵn). Bạn chỉnh rồi bấm “Lên kế hoạch” nhé."
+                        .into(),
+                );
                 let members: Vec<Value> = group.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
                 json!({
                     "type": "kickoff_confirm", "text": questions.join(" "),
                     "form": { "destination": r.destination, "origin": r.origin, "days": r.days,
-                              "depart_in_months": r.depart_in_months, "split_mode": split_mode },
+                              "depart_in_months": r.depart_in_months, "split_mode": split_mode,
+                              "transport": transport_str(r.transport) },
                     "budget": amount, "budget_scope": r.budget_scope, "people_said": r.people,
                     "ask_people": people_mismatch, "members": members,
                 })
-            } else {
-                clear_pending(&state, user, scope).await?;
-                let amount = Amount::new(budget.unwrap_or_default())?;
-                let total = r.budget_scope == Some(BudgetScope::Total);
-                let form = KickoffForm {
-                    destination: r.destination.clone().unwrap_or_default(),
-                    origin: r.origin.clone(),
-                    days: r.days.unwrap_or_default(),
-                    budget_per_person: (!total).then_some(amount),
-                    budget_total: total.then_some(amount),
-                    depart_in_months: r.depart_in_months.unwrap_or_default(),
-                    split_mode,
-                    member_ids: vec![],
-                };
-                kickoff(&state, &ctx, form).await?
             }
         }
         Intent::CreateFund => {
@@ -321,6 +411,11 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                 create_fund_proposal(&mut conn, &ctx, form).await?
             }
         }
+        Intent::EditPlan => edit_plan(&state, &ctx, req.fund_id, &r, &said, asks, scope, now).await?,
+        Intent::BookItems => match req.fund_id {
+            Some(fund_id) => booking_list(&state, &ctx, fund_id).await?,
+            None => json!({ "type": "text", "text": "Bạn mở quỹ chuyến đi rồi nhắn lại để chọn vé cần mua nhé." }),
+        },
         Intent::BillException => match req.fund_id {
             Some(fund_id) => expenses::exception_from_chat(&state, &ctx, fund_id, &text).await?,
             None => json!({ "type": "text", "text": "Bạn nhắn trong quỹ chuyến đi để mình chỉnh bill nhé." }),
@@ -328,6 +423,33 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
         _ => json!({ "type": "text", "text": "Việc này mình chưa làm được trong bản demo." }),
     };
     Ok(Json(json!({ "intent": r.intent, "fallback": false, "reply": reply })))
+}
+
+/// "mua vé" (BL §7.5 UC6, quyết định 02/12): chủ quỹ nhận danh sách tick chọn các món đặt được trong kế hoạch;
+/// thành viên chỉ được chỉ sang tab Kế hoạch để xem món nào đã mua.
+async fn booking_list(state: &AppState, ctx: &Ctx, fund_id: Uuid) -> ApiResult<Value> {
+    let row: Option<(Uuid, String)> = store::sqlx::query_as(
+        "SELECT f.owner_id, f.status FROM funds f JOIN fund_members m ON m.fund_id = f.id
+          WHERE f.id = $1 AND f.session_id = $2 AND f.kind = 'trip' AND m.user_id = $3 AND m.left_at IS NULL",
+    )
+    .bind(fund_id)
+    .bind(ctx.session.id)
+    .bind(ctx.user.0)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((owner, status)) = row else {
+        return Ok(json!({ "type": "text", "text": "Bạn nhắn trong quỹ chuyến đi để chọn vé cần mua nhé." }));
+    };
+    if owner != ctx.user.0 {
+        return Ok(json!({ "type": "text",
+            "text": "Chủ quỹ là người đặt vé cho cả nhóm. Bạn xem món nào đã mua ở tab Kế hoạch nhé." }));
+    }
+    if status == "draft" {
+        return Ok(json!({ "type": "text",
+            "text": "Kế hoạch chưa được nhóm thông qua nên chưa mua được. Mua được khi quỹ đã lập." }));
+    }
+    Ok(json!({ "type": "booking_list", "fund_id": fund_id,
+        "text": "Đây là các món trong kế hoạch đặt được bằng tiền quỹ. Tick món cần mua rồi bấm “Mua bằng tiền quỹ”." }))
 }
 
 #[cfg(test)]

@@ -162,7 +162,7 @@ flowchart TB
   end
   CLAUDE["Claude qua Anthropic API<br/>chỉ trả JSON"]
   subgraph DATA["DỮ LIỆU + EVAL · B12"]
-    SEED["Seed Đà Lạt → dự toán 13.750.000đ"]
+    SEED["Seed Đà Lạt → dự toán 12.732.500đ"]
     BILL["Bill demo · ảnh + JSON bóc sẵn"]
     EVAL["Bộ thử · 30 · 20 · 20 · 15 ca"]
   end
@@ -431,7 +431,7 @@ kickoff → planning → collecting → pre_trip → traveling → settling → 
 1. `trip.plan` nhận điểm đến, số người, số ngày, budget và danh sách `service_catalog` + `price_estimates` của điểm đến.
 2. LLM trả `days[]` và `items[{catalog_id?, category, qty}]`, **không có giá**.
 3. Code tra giá từ danh mục, rồi `plan::estimate` (+ 10% dự phòng) và `plan::monthly_amount`.
-4. Kiểm tra theo BL §7.4: 12.500.000 + 10% = 13.750.000 → 920.000đ/người/tháng (5 người, 3 tháng).
+4. Kiểm tra theo BL §7.4: 11.575.000 + 10% = 12.732.500 → 850.000đ/người/tháng (5 người, 3 tháng).
 
 **Mua dịch vụ** **[Spec]**
 - Job `purchase_ready`: số dư ≥ giá hạng mục `planned` kế tiếp → báo nhóm.
@@ -595,7 +595,7 @@ Trên giao diện mọi giả lập đều ghi "giả lập"; không dùng logo 
 **Trách nhiệm:** dữ liệu seed, bill demo, bộ thử AI, đối chiếu số.
 
 **Thiết kế MVP** **[Spec, TS §5]**
-- **Seed:** `service_catalog`, `price_estimates` cho Đà Lạt. Ràng buộc: kế hoạch mẫu phải ra đúng dự toán 13.750.000đ.
+- **Seed:** `service_catalog`, `price_estimates` cho Đà Lạt. Ràng buộc: kế hoạch mẫu phải ra đúng dự toán 12.732.500đ.
 - **Bill demo:** 2 bill in máy, mỗi bill kèm JSON bóc sẵn làm câu mẫu dự phòng cho `receipt.extract`.
 - **Bộ thử** (`crates/ai/tests/fixtures/`, chạy bằng tay với `LLM_PROVIDER=anthropic`, không chạy trong CI):
 

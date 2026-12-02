@@ -3,17 +3,46 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { BillView } from "@/components/BillView";
+import { BookingList } from "@/components/BookingList";
 import { FeedCard } from "@/components/FeedCard";
 import { FundView } from "@/components/FundView";
+import { Icon } from "@/components/Icon";
 import { KickoffConfirm } from "@/components/KickoffConfirm";
 import { OwnerView } from "@/components/OwnerView";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
 import { SettleView } from "@/components/SettleView";
 import { TravelView } from "@/components/TravelView";
-import { AgentReply, FeedItem, Fund, funds, KickoffForm, Sandbox, SeededUser, TripPlan, vnd } from "@/lib/api";
+import {
+  AgentReply,
+  FeedItem,
+  Fund,
+  funds,
+  KickoffForm,
+  Sandbox,
+  SeededUser,
+  TripPlan,
+  vnd,
+} from "@/lib/api";
 
 type Tab = "chat" | "fund" | "plan" | "manage" | "travel" | "bill" | "settle";
+
+/** Câu mẫu khi khung chat còn trống (demo dễ theo). */
+const SUGGESTIONS = [
+  "nhóm mình đi Đà Lạt 3 ngày, mỗi người 3 triệu, đi sau 3 tháng",
+  "đi Đà Nẵng 3 ngày, cả nhóm 20 triệu, tháng sau đi",
+  "đi Nha Trang 2 ngày",
+];
+
+const tabIcon: Record<Tab, string> = {
+  chat: "chat",
+  fund: "wallet",
+  plan: "map",
+  manage: "shield",
+  travel: "plane",
+  bill: "receipt",
+  settle: "scale",
+};
 type Bubble = { id: string; mine: boolean; text: string };
 
 /** Hỏi tin mới mỗi 1,5 giây (TS §8). */
@@ -45,13 +74,26 @@ export function MemberPhone({
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [text, setText] = useState("");
   const [showForm, setShowForm] = useState(false);
+  // Điểm đến mới: agent Tra cứu đang tra ở nền; xong hiện nút gửi lại form lên kèo.
+  const [research, setResearch] = useState<{
+    destination: string;
+    form: KickoffForm;
+    done: boolean;
+  } | null>(null);
   // Agent hỏi lại 2 lần vẫn thiếu → form điền sẵn phần đã biết, phần thiếu để trống (không đoán).
-  const [prefill, setPrefill] = useState<Extract<AgentReply, { type: "form" }>["prefill"]>(undefined);
+  const [prefill, setPrefill] =
+    useState<Extract<AgentReply, { type: "form" }>["prefill"]>(undefined);
   const [proposal, setProposal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [openBill, setOpenBill] = useState<string | null>(null);
-  const [askBills, setAskBills] = useState<{ expense_id: string; merchant: string }[]>([]);
-  const [confirm, setConfirm] = useState<Extract<AgentReply, { type: "kickoff_confirm" }> | null>(null);
+  const [askBills, setAskBills] = useState<
+    { expense_id: string; merchant: string }[]
+  >([]);
+  const [booking, setBooking] = useState(false);
+  const [confirm, setConfirm] = useState<Extract<
+    AgentReply,
+    { type: "kickoff_confirm" }
+  > | null>(null);
   const showBill = (id: string) => {
     setOpenBill(id);
     setTab("bill");
@@ -60,7 +102,10 @@ export function MemberPhone({
   const refresh = useCallback(async () => {
     if (!fundId) return;
     try {
-      const [f, fd] = await Promise.all([funds.get(sandbox, user.id, fundId), funds.feed(sandbox, user.id, fundId)]);
+      const [f, fd] = await Promise.all([
+        funds.get(sandbox, user.id, fundId),
+        funds.feed(sandbox, user.id, fundId),
+      ]);
       setFund(f);
       setFeed(fd.items);
       setPlan(await funds.plan(sandbox, user.id, fundId).catch(() => null));
@@ -78,7 +123,8 @@ export function MemberPhone({
     return () => clearInterval(t);
   }, [refresh]);
 
-  const say = (mine: boolean, t: string) => setBubbles((b) => [...b, { id: crypto.randomUUID(), mine, text: t }]);
+  const say = (mine: boolean, t: string) =>
+    setBubbles((b) => [...b, { id: crypto.randomUUID(), mine, text: t }]);
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -90,12 +136,23 @@ export function MemberPhone({
     try {
       const res = await funds.agent(sandbox, user.id, t, fundId ?? undefined);
       say(false, replyText(res.reply));
-      if (res.reply.type === "form" && res.reply.forms.includes("kickoff_trip")) {
+      if (res.reply.type === "researching") {
+        setResearch({
+          destination: res.reply.destination,
+          form: res.reply.form,
+          done: false,
+        });
+      }
+      if (
+        res.reply.type === "form" &&
+        res.reply.forms.includes("kickoff_trip")
+      ) {
         setPrefill(res.reply.prefill);
         setShowForm(true);
       }
       setAskBills(res.reply.type === "bill_ask" ? res.reply.bills : []);
       setConfirm(res.reply.type === "kickoff_confirm" ? res.reply : null);
+      setBooking(res.reply.type === "booking_list");
       if ("vote_id" in res.reply) {
         onFundCreated(res.reply.fund_id);
         setTab("plan");
@@ -108,20 +165,20 @@ export function MemberPhone({
     }
   };
 
-  const submitKickoff = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const d = new FormData(e.currentTarget);
-    const form: KickoffForm = {
-      destination: String(d.get("destination") ?? ""),
-      days: Number(d.get("days")),
-      budget_per_person: Number(d.get("budget")),
-      depart_in_months: Number(d.get("months")),
-      split_mode: d.get("split") === "items" ? "items" : "equal",
-    };
+  /** Gửi form lên kèo; điểm đến chưa có dữ liệu thì API trả "researching" và mình chờ agent Tra cứu. */
+  const startKickoff = async (form: KickoffForm) => {
     setBusy(true);
     try {
-      const r = (await funds.kickoff(sandbox, user.id, form)) as { fund_id: string };
+      const r = (await funds.kickoff(sandbox, user.id, form)) as
+        | { fund_id: string; type?: undefined }
+        | Extract<AgentReply, { type: "researching" }>;
       setShowForm(false);
+      if (r.type === "researching") {
+        say(false, r.text);
+        setResearch({ destination: r.destination, form: r.form, done: false });
+        return;
+      }
+      setResearch(null);
       say(false, "Đã lên kế hoạch. Cả nhóm vote ở tab Kế hoạch nhé.");
       onFundCreated(r.fund_id);
       setTab("plan");
@@ -132,54 +189,154 @@ export function MemberPhone({
     }
   };
 
+  const submitKickoff = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    await startKickoff({
+      destination: String(d.get("destination") ?? ""),
+      days: Number(d.get("days")),
+      budget_per_person: Number(d.get("budget")),
+      depart_in_months: Number(d.get("months")),
+      split_mode: d.get("split") === "items" ? "items" : "equal",
+    });
+  };
+
+  // Hỏi tiến độ tra cứu mỗi 4 giây tới khi xong.
+  useEffect(() => {
+    if (!research || research.done) return;
+    const t = setInterval(async () => {
+      try {
+        const st = await funds.research(sandbox, user.id, research.destination);
+        if (st.status === "done") {
+          setResearch((r) => (r ? { ...r, done: true } : r));
+          say(
+            false,
+            `Đã có dữ liệu ${research.destination}: giá vé tham quan, chỗ ở, ăn uống, xe (giá tham khảo, có nguồn).`,
+          );
+        } else if (st.status === "failed") {
+          setResearch(null);
+          say(
+            false,
+            `Chưa tra được dữ liệu ${research.destination}: ${st.error ?? "lỗi"}. Bạn thử lại sau ít phút nhé.`,
+          );
+        }
+      } catch {
+        /* mất kết nối: hỏi lại lượt sau */
+      }
+    }, 4000);
+    return () => clearInterval(t);
+  }, [research, sandbox, user.id]);
+
   const isOwner = fund?.my_role === "owner";
   const waiting = feed.filter((m) => m.open).length;
   const tabs: [Tab, string][] = [
     ["chat", "Chat"],
     ["fund", "Quỹ"],
     ...(plan ? ([["plan", "Kế hoạch"]] as [Tab, string][]) : []),
-    ...(isOwner ? ([["manage", waiting ? `Quản lý (${waiting})` : "Quản lý"]] as [Tab, string][]) : []),
-    ...(plan?.phase === "traveling" ? ([["travel", "Đang đi"]] as [Tab, string][]) : []),
+    ...(isOwner
+      ? ([["manage", waiting ? `Quản lý (${waiting})` : "Quản lý"]] as [
+          Tab,
+          string,
+        ][])
+      : []),
+    ...(plan?.phase === "traveling"
+      ? ([["travel", "Đang đi"]] as [Tab, string][])
+      : []),
     ...(fund ? ([["bill", "Bill"]] as [Tab, string][]) : []),
-    ...(fund && ["confirming", "closed"].includes(fund.status) ? ([["settle", "Tất toán"]] as [Tab, string][]) : []),
+    ...(fund && ["confirming", "closed"].includes(fund.status)
+      ? ([["settle", "Tất toán"]] as [Tab, string][])
+      : []),
   ];
 
   return (
-    <Phone title={fund?.title} subtitle={user.name} role={fund?.my_role}>
-      <nav className="-mx-4 -mt-4 mb-3 flex border-b border-neutral-200 text-sm">
-        {tabs.map(([k, label]) => (
-          <button
-            key={k}
-            className={`flex-1 py-2 ${tab === k ? "border-b-2 border-brand-600 font-medium text-brand-700" : "text-neutral-500"}`}
-            onClick={() => setTab(k)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-
+    <Phone
+      title={fund?.title}
+      subtitle={user.name}
+      role={fund?.my_role}
+      footer={
+        <nav className="flex overflow-x-auto" aria-label="Các tab">
+          {tabs.map(([k, label]) => (
+            <button
+              key={k}
+              className={`flex min-w-[64px] flex-1 flex-col items-center gap-0.5 py-2 text-[11px] ${
+                tab === k ? "font-semibold text-brand-700" : "text-neutral-500"
+              }`}
+              onClick={() => setTab(k)}
+              aria-current={tab === k ? "page" : undefined}
+            >
+              <Icon
+                name={tabIcon[k]}
+                className={`h-5 w-5 ${tab === k ? "text-brand-600" : ""}`}
+              />
+              {label}
+            </button>
+          ))}
+        </nav>
+      }
+    >
       {tab === "chat" && (
-        <div className="flex h-[470px] flex-col">
+        <div className="flex h-full flex-col">
           <div className="flex-1 space-y-2 overflow-y-auto pb-2 text-sm">
+            {feed.length === 0 && bubbles.length === 0 && (
+              <div className="grid h-full place-items-center text-center">
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">
+                    Nhắn Thủ quỹ AI một câu để bắt đầu
+                  </p>
+                  <p className="text-xs text-neutral-500">
+                    Bấm một câu mẫu để điền vào ô nhắn:
+                  </p>
+                  {SUGGESTIONS.map((s) => (
+                    <button
+                      key={s}
+                      className="block w-full rounded-xl border border-brand-100 bg-white px-3 py-2 text-left text-xs text-brand-700 hover:bg-brand-50"
+                      onClick={() => setText(s)}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {feed.map((m) => (
-              <div key={m.id} className={`rounded-xl p-2 ${m.private ? "bg-amber-50" : "bg-neutral-100"}`}>
+              <div
+                key={m.id}
+                className={`rounded-xl p-2 ${m.private ? "bg-amber-50" : "bg-neutral-100"}`}
+              >
                 <p className="text-[10px] uppercase tracking-wide text-neutral-500">
                   {m.private ? "Tin riêng" : "Nhóm"}
                   {m.status === "draft" && " · nháp, chờ chủ quỹ duyệt"}
                 </p>
-                <p>{m.text}</p>
-                {m.card && <FeedCard card={m.card} sandbox={sandbox} as={user.id} onOpenBill={showBill} onOpenSettle={() => setTab("settle")} />}
+                <p className="whitespace-pre-line">{m.text}</p>
+                {m.card && (
+                  <FeedCard
+                    card={m.card}
+                    sandbox={sandbox}
+                    as={user.id}
+                    voteState={m.vote_state}
+                    proposalStatus={m.proposal_status}
+                    onOpenBill={showBill}
+                    onOpenSettle={() => setTab("settle")}
+                  />
+                )}
               </div>
             ))}
             {bubbles.map((b) => (
-              <p key={b.id} className={`max-w-[85%] rounded-xl p-2 ${b.mine ? "ml-auto bg-neutral-900 text-white" : "bg-sky-50"}`}>
+              <p
+                key={b.id}
+                className={`max-w-[85%] rounded-xl p-2 ${b.mine ? "ml-auto bg-neutral-900 text-white" : "bg-sky-50"}`}
+              >
                 {b.text}
               </p>
             ))}
             {askBills.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {askBills.map((b) => (
-                  <button key={b.expense_id} className="btn-ghost" onClick={() => showBill(b.expense_id)}>
+                  <button
+                    key={b.expense_id}
+                    className="btn-ghost"
+                    onClick={() => showBill(b.expense_id)}
+                  >
                     Mở bill {b.merchant || "mới"}
                   </button>
                 ))}
@@ -197,9 +354,44 @@ export function MemberPhone({
                 }}
               />
             )}
+            {booking && plan && fund && (
+              <BookingList
+                plan={plan}
+                fund={fund}
+                sandbox={sandbox}
+                as={user.id}
+              />
+            )}
             {proposal && (
               <div className="rounded-xl bg-sky-50 p-2">
-                <FeedCard card={{ type: "proposal", proposal_id: proposal, intent: "create_fund" }} sandbox={sandbox} as={user.id} />
+                <FeedCard
+                  card={{
+                    type: "proposal",
+                    proposal_id: proposal,
+                    intent: "create_fund",
+                  }}
+                  sandbox={sandbox}
+                  as={user.id}
+                />
+              </div>
+            )}
+            {research && (
+              <div className="rounded-xl border border-brand-100 bg-brand-50 p-2 text-xs">
+                {research.done ? (
+                  <button
+                    className="btn-primary w-full"
+                    disabled={busy}
+                    onClick={() => startKickoff(research.form)}
+                  >
+                    Lên kế hoạch {research.destination}
+                  </button>
+                ) : (
+                  <p className="flex items-center gap-2 text-brand-700">
+                    <Icon name="spinner" className="h-4 w-4 animate-spin" />
+                    Đang tra dữ liệu {research.destination} trên web (khoảng 1
+                    phút)
+                  </p>
+                )}
               </div>
             )}
             {showForm && (
@@ -213,7 +405,9 @@ export function MemberPhone({
                   name="destination"
                   className="input"
                   placeholder="Điểm đến"
-                  defaultValue={prefill ? (prefill.destination ?? "") : "Đà Lạt"}
+                  defaultValue={
+                    prefill ? (prefill.destination ?? "") : "Đà Lạt"
+                  }
                   required
                 />
                 <div className="flex gap-2">
@@ -235,7 +429,9 @@ export function MemberPhone({
                     max={12}
                     className="input"
                     placeholder="Đi sau mấy tháng"
-                    defaultValue={prefill ? (prefill.depart_in_months ?? "") : 3}
+                    defaultValue={
+                      prefill ? (prefill.depart_in_months ?? "") : 3
+                    }
                     aria-label="Đi sau mấy tháng"
                     required
                   />
@@ -246,11 +442,22 @@ export function MemberPhone({
                   min={1}
                   className="input"
                   placeholder="Budget mỗi người"
-                  defaultValue={prefill ? (prefill.budget_scope === "per_person" ? (prefill.budget ?? "") : "") : 3000000}
+                  defaultValue={
+                    prefill
+                      ? prefill.budget_scope === "per_person"
+                        ? (prefill.budget ?? "")
+                        : ""
+                      : 3000000
+                  }
                   aria-label="Budget mỗi người"
                   required
                 />
-                <select name="split" className="input" defaultValue="items" aria-label="Chia bill">
+                <select
+                  name="split"
+                  className="input"
+                  defaultValue="items"
+                  aria-label="Chia bill"
+                >
                   <option value="items">Chia bill theo món</option>
                   <option value="equal">Chia đều</option>
                 </select>
@@ -260,7 +467,10 @@ export function MemberPhone({
               </form>
             )}
           </div>
-          <form onSubmit={send} className="flex gap-2 border-t border-neutral-200 pt-2">
+          <form
+            onSubmit={send}
+            className="flex gap-2 border-t border-neutral-200 pt-2"
+          >
             <input
               className="input mt-0"
               value={text}
@@ -268,7 +478,15 @@ export function MemberPhone({
               placeholder="Nhắn cho Thủ quỹ AI…"
               aria-label="Tin nhắn cho agent"
             />
-            <button className="btn-primary" disabled={busy}>
+            <button
+              className="btn-primary flex items-center gap-1.5"
+              disabled={busy}
+              aria-label="Gửi"
+            >
+              <Icon
+                name={busy ? "spinner" : "send"}
+                className={`h-4 w-4 ${busy ? "animate-spin" : ""}`}
+              />
               Gửi
             </button>
           </form>
@@ -283,15 +501,44 @@ export function MemberPhone({
           </button>
         </div>
       )}
-      {tab === "fund" && (fund ? <FundView fund={fund} sandbox={sandbox} as={user.id} /> : <p className="text-sm text-neutral-500">Chưa có quỹ.</p>)}
-      {tab === "plan" && plan && <PlanView plan={plan} fund={fund} sandbox={sandbox} as={user.id} />}
-      {tab === "manage" && fund && isOwner && (
-        <OwnerView fund={fund} plan={plan} feed={feed} sandbox={sandbox} as={user.id} onOpenTab={setTab} />
+      {tab === "fund" &&
+        (fund ? (
+          <FundView fund={fund} sandbox={sandbox} as={user.id} />
+        ) : (
+          <p className="text-sm text-neutral-500">Chưa có quỹ.</p>
+        ))}
+      {tab === "plan" && plan && (
+        <PlanView plan={plan} fund={fund} sandbox={sandbox} as={user.id} />
       )}
-      {tab === "travel" && fundId && <TravelView sandbox={sandbox} as={user.id} fundId={fundId} />}
-      {tab === "settle" && fundId && fund && <SettleView sandbox={sandbox} as={user.id} fundId={fundId} closed={fund.status === "closed"} />}
+      {tab === "manage" && fund && isOwner && (
+        <OwnerView
+          fund={fund}
+          plan={plan}
+          feed={feed}
+          sandbox={sandbox}
+          as={user.id}
+          onOpenTab={setTab}
+        />
+      )}
+      {tab === "travel" && fundId && (
+        <TravelView sandbox={sandbox} as={user.id} fundId={fundId} />
+      )}
+      {tab === "settle" && fundId && fund && (
+        <SettleView
+          sandbox={sandbox}
+          as={user.id}
+          fundId={fundId}
+          closed={fund.status === "closed"}
+        />
+      )}
       {tab === "bill" && fundId && (
-        <BillView sandbox={sandbox} as={user.id} fundId={fundId} openId={openBill} onOpen={setOpenBill} />
+        <BillView
+          sandbox={sandbox}
+          as={user.id}
+          fundId={fundId}
+          openId={openBill}
+          onOpen={setOpenBill}
+        />
       )}
     </Phone>
   );

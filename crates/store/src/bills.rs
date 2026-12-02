@@ -490,7 +490,7 @@ pub async fn object_advance(
         return Err(StoreError::State("người ứng không phản đối khoản của chính mình"));
     }
     if !eligible_voters(conn, fund_id, "expense").await?.contains(&user) {
-        return Err(StoreError::State("chỉ thành viên đã góp mới được phản đối"));
+        return Err(StoreError::State("chỉ thành viên đã góp (hoặc đã xin góp muộn) mới được phản đối"));
     }
     sqlx::query(
         "INSERT INTO expense_objections (expense_id, user_id, at_sim) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",

@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { Icon } from "@/components/Icon";
 import { BillLines, bills, Expense, ExpenseSummary, ItemKind, Sandbox, vnd } from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
 
@@ -223,10 +224,12 @@ function BillDetail({ sandbox, as, id, onBack }: { sandbox: Sandbox; as: string;
                 )}
                 <div className="mt-1 flex gap-3 text-xs">
                   <button className={i.mine ? "font-medium text-emerald-700" : "underline"} disabled={a.busy} onClick={() => setMine(i.mine ? { clear: i.id } : { mine: i.id })}>
-                    {i.mine ? "✓ Của tôi" : "Của tôi"}
+                    {i.mine && <Icon name="check" className="mr-0.5 inline h-3.5 w-3.5" />}
+                    Của tôi
                   </button>
                   <button className={i.excluded_me ? "font-medium text-rose-700" : "underline"} disabled={a.busy} onClick={() => setMine(i.excluded_me ? { clear: i.id } : { skip: i.id })}>
-                    {i.excluded_me ? "✓ Không dùng" : "Không dùng"}
+                    {i.excluded_me && <Icon name="check" className="mr-0.5 inline h-3.5 w-3.5" />}
+                    Không dùng
                   </button>
                 </div>
               </div>

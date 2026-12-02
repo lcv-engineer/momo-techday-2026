@@ -80,16 +80,20 @@ pub async fn open_vote_with(conn: &mut PgConnection, v: NewVote<'_>, now: DateTi
     Ok(id)
 }
 
-/// Người được bầu (BL §6.5, quyết định 29/11): vote kế hoạch / điểm đến thì cả nhóm;
-/// vote khác chỉ người đã góp ít nhất một phần (tiền mặt chỉ tính khi đã xác nhận). Người được tặng không bầu.
+/// Người được bầu (BL §6.5, quyết định 29/11 và 02/12): vote kế hoạch / điểm đến thì cả nhóm;
+/// vote khác: người đã góp ít nhất một phần (tiền mặt chỉ tính khi đã xác nhận; Ví Trả Sau là `bnpl_sim`, đã tính),
+/// hoặc đã xin góp muộn (chia đợt / lùi hạn) trong quỹ này. Người được tặng không bầu.
 pub async fn eligible_voters(conn: &mut PgConnection, fund_id: Uuid, subject: &str) -> Result<Vec<Uuid>, StoreError> {
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT m.user_id FROM fund_members m JOIN funds f ON f.id = m.fund_id
           WHERE m.fund_id = $1 AND m.left_at IS NULL AND m.user_id IS DISTINCT FROM f.honoree_id
-            AND ($2 IN ('plan', 'destination') OR EXISTS (
+            AND ($2 IN ('plan', 'destination', 'buffer', 'package') OR EXISTS (
                  SELECT 1 FROM payments p JOIN obligations o ON o.id = p.obligation_id
                   WHERE p.fund_id = m.fund_id AND o.user_id = m.user_id
-                    AND (p.source <> 'cash' OR p.cash_state = 'confirmed')))",
+                    AND (p.source <> 'cash' OR p.cash_state = 'confirmed'))
+              OR EXISTS (
+                 SELECT 1 FROM obligations o JOIN periods pe ON pe.id = o.period_id
+                  WHERE pe.fund_id = m.fund_id AND o.user_id = m.user_id AND o.arrangement IS NOT NULL))",
     )
     .bind(fund_id)
     .bind(subject)
@@ -98,7 +102,7 @@ pub async fn eligible_voters(conn: &mut PgConnection, fund_id: Uuid, subject: &s
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
-/// Đếm phiếu và đóng vote nếu đã có kết quả (sớm, hoặc khi hết hạn). Trả trạng thái mới nếu vừa đóng.
+/// Đếm phiếu và đóng vote khi mọi người có quyền bầu đã bầu, hoặc khi hết hạn. Trả trạng thái mới nếu vừa đóng.
 /// Gọi từ `POST /votes/:id/ballot` và việc `vote_close`; khóa dòng vote nên hai bên không đóng trùng.
 /// Hệ quả của vote (lập quỹ, mua dịch vụ…) do luồng của từng `subject` làm, chưa có ở đây.
 pub async fn settle_vote(
@@ -106,16 +110,16 @@ pub async fn settle_vote(
     vote_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<Option<&'static str>, StoreError> {
-    type VoteRow = (Uuid, Uuid, String, Option<Uuid>, DateTime<Utc>, String, Option<Uuid>, Uuid, Option<Value>);
+    type VoteRow = (Uuid, Uuid, String, Option<Uuid>, DateTime<Utc>, String, Uuid, Option<Value>);
     let row: Option<VoteRow> = sqlx::query_as(
-        "SELECT v.fund_id, f.session_id, v.subject, v.subject_id, v.closes_at_sim, v.status, v.proposer_id, f.owner_id,
+        "SELECT v.fund_id, f.session_id, v.subject, v.subject_id, v.closes_at_sim, v.status, f.owner_id,
                 v.options
            FROM votes v JOIN funds f ON f.id = v.fund_id WHERE v.id = $1 FOR UPDATE OF v",
     )
     .bind(vote_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((fund_id, session_id, subject, subject_id, closes_at, status, proposer, owner, options)) = row else {
+    let Some((fund_id, session_id, subject, subject_id, closes_at, status, owner, options)) = row else {
         return Ok(None);
     };
     if status != "open" {
@@ -135,7 +139,7 @@ pub async fn settle_vote(
         .filter(|(u, _)| eligible.contains(u))
         .map(|(u, c)| (u, if c == "yes" { vote::Choice::Yes } else { vote::Choice::No }))
         .collect();
-    let outcome = vote::tally(eligible.len(), &ballots, proposer.unwrap_or_default(), now >= closes_at);
+    let outcome = vote::tally(eligible.len(), &ballots, now >= closes_at);
     let (new_status, text) = match outcome {
         vote::Outcome::Open => return Ok(None),
         vote::Outcome::Passed => ("passed", "Biểu quyết đã thông qua."),
@@ -150,10 +154,9 @@ pub async fn settle_vote(
     let decided = Decided { session_id, fund_id, owner, subject_id, now };
     match (subject.as_str(), new_status) {
         // Kế hoạch đã chốt (hoặc hòa, chủ quỹ quyết) → chủ quỹ nhận thẻ "Lập quỹ" để bấm xác nhận.
+        // Quỹ lập khi cả phiếu dự phòng cũng xong (quyết định 02/12).
         ("plan", "passed" | "owner_decides") => {
-            let text = "Kế hoạch đã chốt. Bấm xác nhận để lập quỹ và mở kỳ góp đầu tiên.";
-            let payload = serde_json::json!({ "fund_id": fund_id });
-            owner_proposal(conn, session_id, fund_id, owner, "create_trip_fund", payload, text, now).await?;
+            crate::buffer::propose_trip_fund_if_ready(conn, session_id, fund_id, now).await?;
         }
         ("purchase", "passed") => purchase_after_vote(conn, &decided).await?,
         ("purchase", "owner_decides") => {
@@ -199,6 +202,22 @@ pub fn vote_option<'a>(options: &'a Value, key: &str) -> Option<&'a Value> {
     options.as_array()?.iter().find(|o| o.get("key").and_then(Value::as_str) == Some(key))
 }
 
+/// Áp phương án thắng của vote chọn phương án, theo loại vote: dự phòng (`buffer`) hoặc cách bù tiền (`rebalance`).
+pub async fn apply_option(
+    conn: &mut PgConnection,
+    subject: &str,
+    session_id: Uuid,
+    fund_id: Uuid,
+    option: &Value,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    match subject {
+        "buffer" => crate::buffer::apply_buffer(conn, session_id, fund_id, option, now).await,
+        "package" => crate::buffer::apply_package(conn, session_id, fund_id, option, now).await,
+        _ => apply_rebalance(conn, session_id, fund_id, option, now).await,
+    }
+}
+
 /// Đếm phiếu vote chọn phương án (`domain::vote::tally_options`). Thắng → áp phương án;
 /// hòa → mỗi phương án một thẻ cho chủ quỹ, chủ quỹ xác nhận một thẻ thì các thẻ kia tự hủy.
 async fn settle_option_vote(
@@ -233,7 +252,7 @@ async fn settle_option_vote(
         Some(key) => {
             let option = list.iter().find(|o| o.get("key").and_then(Value::as_str) == Some(key)).cloned();
             if let Some(option) = option {
-                apply_rebalance(conn, v.session_id, v.fund_id, &option, v.now).await?;
+                apply_option(conn, v.subject, v.session_id, v.fund_id, &option, v.now).await?;
             }
         }
         None => {

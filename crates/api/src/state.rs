@@ -15,6 +15,8 @@ pub struct AppState {
     pub llm: Arc<dyn LlmClient>,
     pub limiter: Arc<RateLimiter>,
     pub receipts: Arc<Receipts>,
+    /// Agent Tra cứu điểm đến mới (Sonnet + web search); `None` khi tắt LLM.
+    pub researcher: Option<Arc<ai::research::Researcher>>,
 }
 
 impl AppState {

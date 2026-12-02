@@ -8,6 +8,7 @@ pub mod pay;
 pub mod payments;
 pub mod proposals;
 pub mod purchases;
+pub mod research;
 pub mod sandbox;
 pub mod settlement;
 pub mod swipe;
@@ -27,6 +28,7 @@ use crate::{error::ApiResult, state::AppState};
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/destinations/research", get(research::status))
         .route("/sandbox", post(sandbox::create))
         .route("/sandbox/clock", post(sandbox::advance_clock))
         .route("/me", get(sandbox::me))
@@ -44,12 +46,15 @@ pub fn router(state: AppState) -> Router {
         .route("/votes/{id}/ballot", post(votes::ballot))
         .route("/agent/message", post(agent::message))
         .route("/trips", post(trips::create))
+        .route("/trips/options", get(trips::options))
         .route("/trips/{id}/plan", get(trips::get_plan))
         .route("/funds/{id}/pact/accept", post(trips::accept_pact))
         .route("/funds/{id}/leave", post(leave::request))
         .route("/obligations/{id}/pay", post(funds::pay_obligation))
         .route("/obligations/{id}/need-time", post(obligations::need_time))
         .route("/plan-items/{id}/purchase", post(purchases::purchase))
+        .route("/funds/{id}/purchase-batch", post(purchases::purchase_batch))
+        .route("/votes/{id}/custom-option", post(votes::custom_option))
         .route(
             "/funds/{id}/expenses",
             // Ảnh tối đa 2 MB cộng các trường form.

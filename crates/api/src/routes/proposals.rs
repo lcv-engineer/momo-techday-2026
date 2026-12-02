@@ -172,12 +172,12 @@ async fn lock_pending(conn: &mut PgConnection, ctx: &Ctx, id: Uuid) -> ApiResult
     .bind(ctx.session.id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (owner, intent, payload, status) = row.ok_or(ApiError::NotFound("không tìm thấy proposal"))?;
+    let (owner, intent, payload, status) = row.ok_or(ApiError::NotFound("không tìm thấy yêu cầu"))?;
     if owner != ctx.user.0 {
-        return Err(ApiError::NotFound("không tìm thấy proposal"));
+        return Err(ApiError::NotFound("không tìm thấy yêu cầu"));
     }
     if status != "pending" {
-        return Err(ApiError::Conflict("proposal đã được xử lý"));
+        return Err(ApiError::Conflict("việc này đã được xử lý rồi (đã xác nhận hoặc đã hủy)"));
     }
     Ok((intent, payload))
 }
@@ -324,15 +324,15 @@ async fn execute_rebalance(conn: &mut PgConnection, ctx: &Ctx, proposal: Uuid, p
         .and_then(|s| s.parse().ok())
         .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
     let key = payload.get("option").and_then(Value::as_str).unwrap_or_default().to_string();
-    let row: Option<(Uuid, String, Option<Value>)> = store::sqlx::query_as(
-        "SELECT v.fund_id, v.status, v.options FROM votes v JOIN funds f ON f.id = v.fund_id
+    let row: Option<(Uuid, String, Option<Value>, String)> = store::sqlx::query_as(
+        "SELECT v.fund_id, v.status, v.options, v.subject FROM votes v JOIN funds f ON f.id = v.fund_id
           WHERE v.id = $1 AND f.session_id = $2 FOR UPDATE OF v",
     )
     .bind(vote_id)
     .bind(ctx.session.id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (fund_id, status, options) = row.ok_or(ApiError::NotFound("không tìm thấy biểu quyết"))?;
+    let (fund_id, status, options, subject) = row.ok_or(ApiError::NotFound("không tìm thấy biểu quyết"))?;
     let option = options
         .as_ref()
         .and_then(|o| store::vote_option(o, &key))
@@ -354,7 +354,8 @@ async fn execute_rebalance(conn: &mut PgConnection, ctx: &Ctx, proposal: Uuid, p
     .bind(proposal)
     .execute(&mut *conn)
     .await?;
-    store::apply_rebalance(conn, ctx.session.id, fund_id, &option, ctx.session.now()).await?;
+    // Dùng chung cho mọi vote chọn phương án hòa phiếu: cách bù tiền, mức dự phòng (02/12).
+    store::apply_option(conn, &subject, ctx.session.id, fund_id, &option, ctx.session.now()).await?;
     Ok(fund_id)
 }
 

@@ -4,6 +4,7 @@
 //! Khi schema ổn định, chuyển dần sang `sqlx::query!` + `cargo sqlx prepare` (`.sqlx/`).
 
 mod bills;
+mod buffer;
 mod jobs;
 mod leave;
 mod ledger;
@@ -26,6 +27,10 @@ pub use bills::{
     pay_expense, question_text, recheck_threshold, set_bill_lines, settle_contest, split_expense, user_names,
     CLAIM_HOURS, CONTEST_HOURS,
 };
+pub use buffer::{
+    apply_buffer, apply_package, buffer_basis, buffer_option, open_buffer_vote, propose_trip_fund_if_ready,
+    BUFFER_CHOICES, BUFFER_MAX_PCT,
+};
 pub use jobs::schedule_job;
 pub use leave::{apply_leave, apply_rebalance, Leave};
 pub use ledger::{balance, execute_transfer, NewTransfer};
@@ -44,7 +49,9 @@ pub use swipe::{
     allowance, announce_allowance, approve_swipe, daily_limit, expire_swipe, find_swiper, next_morning, set_swipe,
     swipe, swiped_today, Allowance, SwipeReq, Swiped, Swiper, APPROVE_MINUTES,
 };
-pub use votes::{eligible_voters, open_vote, open_vote_with, settle_vote, spend_vote_hours, vote_option, NewVote};
+pub use votes::{
+    apply_option, eligible_voters, open_vote, open_vote_with, settle_vote, spend_vote_hours, vote_option, NewVote,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

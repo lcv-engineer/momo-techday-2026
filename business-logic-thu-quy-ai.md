@@ -276,11 +276,11 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 
 | Mục | Quy tắc |
 |---|---|
-| Ai được bầu | Thành viên MoMo đã góp ít nhất một phần. **Riêng vote kế hoạch và điểm đến** (trước khi có ai góp): mọi thành viên còn trong quỹ. Người được tặng không bầu |
+| Ai được bầu | Thành viên MoMo đã góp ít nhất một phần (kể cả trả bằng Ví Trả Sau), **hoặc đã xin góp muộn** (bấm "Tôi cần thêm thời gian": chia đợt / lùi hạn) — quyết định 02/12. **Riêng vote kế hoạch và điểm đến** (trước khi có ai góp): mọi thành viên còn trong quỹ. Người được tặng không bầu |
 | Hạn | 24h ⚙; khi đang đi có thể chọn 1h |
-| Thông qua / bác sớm | Khi Đồng ý (hoặc Không) > 50% số người có quyền bầu |
-| **Hết hạn** | **Không ai phản đối → coi như đồng ý.** Có phản đối → theo đa số phiếu đã bỏ; hòa → chủ quỹ quyết (cùng cách xử lý hòa ở §7.4) |
-| Người đề xuất | Được bầu, nhưng một mình phiếu của họ không đủ thông qua sớm |
+| Khi nào tổng kết | **Không đóng sớm** (quyết định 02/12, áp dụng mọi loại biểu quyết): chờ **mọi người có quyền bầu đã bầu**, hoặc hết hạn. Lý do: phiếu khóa khi mình chưa kịp bầu gây ức chế |
+| **Cách tổng kết** (đủ người hoặc hết hạn) | **Không ai phản đối → coi như đồng ý.** Có phản đối → theo đa số phiếu đã bỏ; hòa → chủ quỹ quyết (cùng cách xử lý hòa ở §7.4). Vote chọn phương án: nhiều phiếu nhất thắng, hòa → chủ quỹ quyết |
+| Người đề xuất | Được bầu như mọi người |
 
 ### 6.6 Báo cáo
 - Gửi khi tất toán, cuối mỗi tháng (quỹ nhiều kỳ), hoặc khi có người hỏi.
@@ -299,7 +299,7 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 **Ví dụ quỹ cưới.** 10 người, mỗi người 500k, Minh là người được tặng → 9 người góp, mục tiêu 4.500.000đ.
 - 6 người góp đúng qua QR. Hà góp 300k (thiếu 200k). Tú góp 500k hai lần (trùng 500k). Khang chưa góp.
 - Hà được nhắc "còn 200k". Khang được nhắc riêng. Tú chọn hoàn → hoàn 500k. Chủ quỹ ghi Khang đưa 500k tiền mặt; Khang bấm xác nhận → mới tính.
-- Quỹ minh bạch bật. Quà 4.200.000đ > ngưỡng (30% của 4.300.000 = 1.290.000) → biểu quyết → 6/9 đồng ý, thông qua sớm → chi.
+- Quỹ minh bạch bật. Quà 4.200.000đ > ngưỡng (30% của 4.300.000 = 1.290.000) → biểu quyết → cả 9 người bầu xong, 7 đồng ý, 2 không → thông qua → chi.
 - Hà góp nốt 200k. Thu 4.500.000, chi 4.200.000, dư 300.000 → mỗi người 33.333đ → làm tròn 33.000đ, phần lẻ 3.000đ vào phần của chủ quỹ.
 
 ---
@@ -354,7 +354,7 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
   - (a) đổi sang chỗ ở rẻ hơn gần nhất trong danh mục (chỉ khi chỗ ở chưa mua và danh mục có);
   - (b) giữ kế hoạch, tăng mức góp các kỳ còn lại;
   - (c) giữ mức góp, phần thiếu xử lý lúc chốt tiền: chỉ có khi thiếu (a) hoặc (b).
-  - Luật thắng: phương án được quá nửa số người có quyền bầu thì thắng sớm; hết hạn thì phương án nhiều phiếu nhất thắng; hòa hoặc không ai bầu thì chủ quỹ quyết. Không áp luật 2/3 của "sửa giao kèo", vì nhóm buộc phải chọn một cách để đủ tiền.
+  - Luật thắng: tổng kết khi mọi người có quyền bầu đã bầu hoặc hết hạn (không thắng sớm, quyết định 02/12); phương án nhiều phiếu nhất thắng; hòa hoặc không ai bầu thì chủ quỹ quyết. Không áp luật 2/3 của "sửa giao kèo", vì nhóm buộc phải chọn một cách để đủ tiền.
   - Chọn (a) hoặc (b) thì mức góp mới ghi vào giao kèo và áp cho các kỳ chưa mở.
 - **Rút giữa chuyến (quyết định 30/11, chưa làm trong code):** người rút chỉ trả phần mình đã dùng.
   - Bill chi tại chỗ: chỉ chịu bill có mặt. Từ lúc rút, người rút mặc định không có mặt trong các bill sau (§7.6).
@@ -368,24 +368,42 @@ Mỗi người có **mã góp riêng** mỗi kỳ, nằm trong QR và nội dung
 - **Vote kế hoạch:** ai muốn đổi thì nhắn ("bỏ canyoning, thêm BBQ"), agent tính lại dự toán; vote theo §6.5.
 - **Dự toán thành quỹ:** mức góp = dự toán ÷ số người ÷ số tháng tới hạn chốt, làm tròn lên 10.000đ. Agent lập quỹ với mục tiêu, lịch góp, cách chia bill.
 
-**Ví dụ dự toán** (giá giả lập để minh họa; 5 người, Đà Lạt 3 ngày 2 đêm, góp 3 tháng):
+**Ví dụ dự toán** (kế hoạch mẫu khi AI tắt; 5 người, Đà Lạt 3 ngày 2 đêm, góp 3 tháng). Xe và chỗ ở là giá giả lập; vé từng điểm là giá tham khảo tra 01/12/2026 (`migrations/0012_dalat_attractions.sql`, có nguồn từng điểm):
 
 | Hạng mục | Ước tính | Đặt trên MoMo |
 |---|---|---|
 | Vé xe giường nằm khứ hồi | 2.500.000 | Có |
 | Homestay 2 đêm | 3.000.000 | Có |
 | Ăn uống 3 ngày | 4.500.000 | Một phần (quét QR) |
-| Vé tham quan, vui chơi | 2.500.000 | Một phần |
-| Dự phòng 10% | 1.250.000 | – |
-| **Tổng** | **13.750.000** | |
+| Vé tham quan: cáp treo Đồi Robin 100k, Dinh III 25k, Đường hầm điêu khắc 90k, Ga Đà Lạt 50k, Langbiang 50k (Quảng trường Lâm Viên miễn phí) = 315k × 5 người | 1.575.000 | Có |
+| Dự phòng 10% | 1.157.500 | – |
+| **Tổng** | **12.732.500** | |
 
-Mức góp: 13.750.000 ÷ 5 người ÷ 3 tháng = 916.667đ → làm tròn lên **920.000đ/người/tháng**.
+Mức góp: 12.732.500 ÷ 5 người ÷ 3 tháng = 848.834đ → làm tròn lên **850.000đ/người/tháng**.
+
+**Thẻ đề xuất khi lên kèo bằng chat (quyết định 02/12):** đủ thông tin thì agent không tự chốt một kế hoạch mà đưa thẻ cho người lên kèo chọn: phương tiện (xe / máy bay, giá khứ hồi mỗi người, thời gian; có nhãn "gợi ý" theo luật ≤ 10 giờ), chỗ ở 3 hạng và ăn uống 3 mức (giá mỗi người), danh sách địa điểm (giá vé, thời gian, khu vực). Phần vừa budget được tick sẵn: hạng ở/ăn cao nhất mà phần ở, ăn, đi còn ≤ 80% budget, rồi thêm điểm từ đắt tới rẻ khi còn vừa budget (gồm dự phòng 10%) và lịch còn chỗ. Phương tiện hiển thị **lịch chuyến như trang bán vé** (quyết định 02/12): chọn xe hoặc máy bay, rồi chọn một chuyến chiều đi (ngày đầu) và một chuyến chiều về (ngày cuối), mỗi chuyến có giờ đi → giờ đến, nhà xe / hãng, thời gian, giá một chiều mỗi người; chuyến rẻ nhất được chọn sẵn. Giá là **giả lập có căn cứ**: nhà xe / hãng và khung giá lấy từ nguồn, giờ chạy lấy từ nguồn khi có (vd Hạnh Cafe 7:30, 21:30), còn lại giả lập, ghi rõ trên thẻ (migration 0018). Hai chuyến đã chọn là hai hạng mục "đặt được trong ví": quỹ đủ tiền thì agent chuẩn bị đặt đúng chuyến đó, **chủ quỹ bấm xác nhận** (UC6). Tổng và thời gian tham quan cập nhật ngay khi tick; chọn quá số ngày thì chặn. Bấm "Lên kế hoạch" → kế hoạch đúng các mục đã tick, nhóm biểu quyết như cũ. Câu nói số người khác nhóm hoặc chưa rõ budget cho ai thì hỏi ngay trên thẻ.
+
+**Đổi budget → 3 gói (quyết định 02/12):** khi kế hoạch còn chờ biểu quyết mà có người nhắn ngân sách mới (UC10), agent lập 3 gói thay cho một kế hoạch: **Tiết kiệm** (homestay, ăn bình dân, điểm rẻ hoặc miễn phí), **Cân bằng** (khách sạn 3 sao, ăn tầm trung, thêm 1 điểm "đinh" đắt nhất), **Xịn** (4–5 sao/resort, nhà hàng, ưu tiên điểm đắt). Giá chỗ ở và ăn uống theo hạng lấy từ kho (`price_tiers`, có nguồn). Gói đắt nhất mà không vượt budget gắn nhãn "vừa budget"; gói vượt ghi "vượt X/người" nhưng vẫn chọn được. **Nhóm bầu một vòng**: chọn 1 gói, gói thắng là kế hoạch (không bầu đồng ý / không nữa), hòa thì chủ quỹ quyết; phiếu dự phòng mở cùng lúc. Lên kèo lần đầu vẫn là một kế hoạch như cũ.
+
+**Mức dự phòng do nhóm chọn (quyết định 02/12):** cùng lúc với phiếu kế hoạch, mở phiếu chọn phương án 5% / 10% / 20%; người lên kèo (chủ quỹ) được thêm một mức tự điền 0–30% làm phương án thứ tư. Mỗi phương án ghi dự toán và mức góp mỗi người. Kế hoạch tạm tính 10% (như bảng trên). Đủ người bầu hoặc hết hạn: mức nhiều phiếu nhất thắng, hòa thì chủ quỹ quyết; mức thắng tính lại dòng dự phòng, tổng và mức góp. **Quỹ chỉ lập khi phiếu kế hoạch đã thông qua và đã có mức dự phòng.** Ai được bầu: như phiếu kế hoạch (mọi thành viên còn trong quỹ).
+
+**Lịch trình (quyết định 01/12):** mỗi ngày gồm các điểm tham quan cụ thể có giờ, giá vé và thời gian gợi ý. AI chọn điểm và thứ tự (không thấy giá); code xếp giờ: ngày đầu từ 13:00, các ngày khác từ 8:00, 30 phút di chuyển giữa hai điểm, nghỉ trưa 11:30–13:00 (điểm kéo quá 12:00 thì dời sang 13:00). Dự toán cộng vé từng điểm × số người; điểm miễn phí không có dòng dự toán. Giao diện ghi "giá tham khảo".
+
+**Kho điểm đến và agent Tra cứu (quyết định 01/12):**
+- Kho giá dùng chung cho mọi phiên. Điểm đến đã có trong kho thì lên kèo ngay, không gọi web.
+- **Dữ liệu có sẵn (quyết định 02/12, migration 0015):** Đà Lạt, Đà Nẵng (kèm Hội An), Nha Trang, Phú Quốc, Hà Nội, Sa Pa, Vũng Tàu: điểm tham quan nổi tiếng (có cả điểm miễn phí như Chùa Linh Ứng), xe và/hoặc máy bay khứ hồi từ TP.HCM, chỗ ở và ăn uống theo người theo ngày. Mỗi dòng ghi link nguồn và ngày trang; nguồn lệch nhau thì ghi cả hai.
+- **Đi xe hay bay (quyết định 02/12):** agent gợi ý theo quãng đường: xe khi đi xe một chiều ≤ 10 giờ, xa hơn hoặc ra đảo thì máy bay. Người lên kèo đổi được bằng lời ("đi máy bay", "đổi sang đi xe") hoặc trên thẻ xác nhận; dự toán chỉ tính một dòng đi lại theo lựa chọn cuối.
+- Điểm đến chưa có: agent Tra cứu (Claude Sonnet 5.5 + web search) tra ở nền khoảng 1–3 phút: 6–8 điểm tham quan (giá vé người lớn, thời gian, khu vực), chỗ ở, ăn uống, xe khách từ nơi xuất phát (không nói thì mặc định TP.HCM, ghi trên thẻ). Agent trả lời ngay "đang tra", xong thì hiện nút "Lên kế hoạch [điểm đến]" với thông tin đã nói.
+- Giá AI tra được vào dự toán chỉ khi qua kiểm tra của code: con số phải có trên chính trang nguồn (code tự tải trang), và nằm trong khoảng hợp lý (vé 0–2tr, phòng 0,3–15tr/đêm, ăn 100k–1tr/ngày, xe một chiều 50k–2tr). Mỗi mục giá có tối đa 3 nguồn, lấy nguồn đầu tiên qua kiểm tra. Code quy đổi: vé xe một chiều × 2, giá phòng ÷ số người một phòng.
+- Lưu kèm link nguồn và ngày tra; tra lại sau 30 ngày. Dữ liệu người nhập (Đà Lạt) không bao giờ bị ghi đè.
+- AI tắt (`LLM_PROVIDER=none`) thì không tra cứu; điểm đến chưa có trong kho báo "chưa có dữ liệu giá".
 
 ### 7.5 Mua dịch vụ và trước chuyến (D13)
 - **Mua dịch vụ (quyết định 30/11, chưa làm trong code):** chỉ mua các hạng mục trong kế hoạch đã được nhóm biểu quyết thông qua (lúc tạo và sau mỗi lần sửa). Vì vậy **chủ quỹ có quyền đặt, không cần biểu quyết từng khoản**, kể cả khoản vượt ngưỡng. Khoản chi ngoài kế hoạch vẫn theo ngưỡng §6.5.
   - **Mốc đặt:** chủ quỹ chọn lúc lập quỹ, ghi vào giao kèo (từng thành viên đồng ý khi vào kèo). Ba lựa chọn: (1) đặt từng hạng mục ngay khi quỹ đủ tiền; (2) đặt hết tại hạn chốt tiền (ngày đi − 14); (3) đặt hết N ngày trước khi đi, N từ 1 đến 14.
   - Tới mốc: agent báo chủ quỹ "đủ tiền đặt X" (thứ tự chỗ ở → đi lại → vui chơi), chủ quỹ bấm đặt. Mua xong, vé nằm trong quỹ để cả nhóm xem.
-  - Code hiện tại: đặt từng hạng mục khi quỹ đủ tiền, vượt ngưỡng thì cả nhóm biểu quyết.
+  - **Chọn món để mua (quyết định 02/12):** tab Kế hoạch có mục "Cần đặt" liệt kê các món đặt được trong ví (chỗ ở → đi lại → vé tham quan), món đã mua có dấu ✓. Chủ quỹ tick nhiều món, thấy tổng tiền và số quỹ còn thiếu, bấm "Mua bằng tiền quỹ" một lần, **không biểu quyết**. Chủ quỹ nhắn "mua vé" thì agent hiện cùng danh sách trong chat. Thành viên chỉ xem trạng thái. Cả lô mua trong một giao dịch: thiếu tiền hoặc có món không mua được thì không món nào bị trừ tiền.
+  - Code hiện tại: danh sách "Cần đặt" theo luật mới; thẻ "đủ tiền đặt X" trong chat vẫn theo luật cũ (vượt ngưỡng thì cả nhóm biểu quyết); chưa có mốc đặt trong giao kèo.
 - **Cần đặt sớm mà quỹ chưa đủ:** chủ quỹ ứng phần thiếu; phần ứng tính là **đã góp thêm** của chủ quỹ (tín dụng, hoàn khi tất toán).
 - **Hạn chốt tiền (UC9):** ngày đi − 14 ngày, chuyến chuyển sang "trước chuyến". Số thiếu = dự toán − tiền đang có trong quỹ − tiền đã mua dịch vụ.
   - Thiếu = 0 → báo nhóm "quỹ đã đủ tiền theo dự toán".

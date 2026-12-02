@@ -1,7 +1,17 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
-export type SeededUser = { id: string; name: string; role: "member"; account_number: string };
-export type Sandbox = { token: string; session_id: string; users: SeededUser[] };
+export type SeededUser = {
+  id: string;
+  name: string;
+  role: "member";
+  account_number: string;
+};
+export type Sandbox = {
+  token: string;
+  session_id: string;
+  users: SeededUser[];
+};
 
 export type Tx = {
   id: string;
@@ -13,7 +23,13 @@ export type Tx = {
   at: string;
   outgoing: boolean;
 };
-export type InboxItem = { id: string; from: string | null; channel: string; text: string; at: string };
+export type InboxItem = {
+  id: string;
+  from: string | null;
+  channel: string;
+  text: string;
+  at: string;
+};
 export type Me = {
   user_id: string;
   name: string;
@@ -24,13 +40,21 @@ export type Me = {
   inbox: InboxItem[];
 };
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
 
-async function call<T>(path: string, init: RequestInit & { sandbox?: Sandbox; as?: string } = {}): Promise<T> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+async function call<T>(
+  path: string,
+  init: RequestInit & { sandbox?: Sandbox; as?: string } = {},
+): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
   if (init.sandbox) headers["Authorization"] = `Bearer ${init.sandbox.token}`;
   if (init.as) headers["X-Acting-User"] = init.as;
   const res = await fetch(`${API_URL}${path}`, { ...init, headers });
@@ -42,7 +66,11 @@ async function call<T>(path: string, init: RequestInit & { sandbox?: Sandbox; as
 export const api = {
   createSandbox: () => call<Sandbox>("/sandbox", { method: "POST" }),
   me: (sb: Sandbox, as: string) => call<Me>("/me", { sandbox: sb, as }),
-  transfer: (sb: Sandbox, as: string, body: { to_account_number: string; amount: number; memo: string }) =>
+  transfer: (
+    sb: Sandbox,
+    as: string,
+    body: { to_account_number: string; amount: number; memo: string },
+  ) =>
     call<{ transaction_id: string; balance: number }>("/transfers", {
       method: "POST",
       sandbox: sb,
@@ -50,7 +78,11 @@ export const api = {
       body: JSON.stringify({ ...body, idempotency_key: crypto.randomUUID() }),
     }),
   advanceClock: (sb: Sandbox, hours: number) =>
-    call<{ now_sim: string }>("/sandbox/clock", { method: "POST", sandbox: sb, body: JSON.stringify({ hours }) }),
+    call<{ now_sim: string }>("/sandbox/clock", {
+      method: "POST",
+      sandbox: sb,
+      body: JSON.stringify({ hours }),
+    }),
 };
 
 export type FundSummary = {
@@ -63,10 +95,21 @@ export type FundSummary = {
 };
 
 export type Card =
-  | { type: "vote"; vote_id: string; subject: string; closes_at_sim: string; options?: VoteOption[] | null }
+  | {
+      type: "vote";
+      vote_id: string;
+      subject: string;
+      closes_at_sim: string;
+      options?: VoteOption[] | null;
+    }
   | { type: "vote_result"; vote_id: string; subject: string; status: string }
   | { type: "proposal"; proposal_id: string; intent: string }
-  | { type: "purchase_ready"; plan_item_id: string; name: string; amount: number }
+  | {
+      type: "purchase_ready";
+      plan_item_id: string;
+      name: string;
+      amount: number;
+    }
   | { type: "purchased"; plan_item_id: string; name: string; amount: number }
   | { type: "pact"; fund_id: string; destination: string; pact: Pact }
   | {
@@ -79,7 +122,13 @@ export type Card =
     }
   | { type: "cash_confirm"; payment_id: string; amount: number }
   | { type: "cash_disputed"; payment_id: string; amount: number }
-  | { type: "unclear_payment"; payment_id: string; amount: number; memo: string; payer_name: string }
+  | {
+      type: "unclear_payment";
+      payment_id: string;
+      amount: number;
+      memo: string;
+      payer_name: string;
+    }
   | { type: "fund_open"; fund_id: string }
   | { type: "bill"; expense_id: string }
   | { type: "bill_duplicate"; expense_id: string; duplicate_of: string }
@@ -96,6 +145,20 @@ export type FeedItem = {
   created_at_sim: string;
   /** Thẻ chủ quỹ cần xử lý (proposal còn chờ, hạng mục chưa mua): true; thẻ khác: null. */
   open?: boolean | null;
+  /** Thẻ biểu quyết: trạng thái hiện tại của phiếu; thẻ khác: null. */
+  vote_state?: VoteState | null;
+  /** Thẻ yêu cầu chủ quỹ xác nhận: trạng thái hiện tại; thẻ khác: null. */
+  proposal_status?: "pending" | "confirmed" | "cancelled" | null;
+};
+
+export type VoteState = {
+  status: "open" | "passed" | "rejected" | "owner_decides" | "cancelled";
+  /** Phiếu nhiều phương án: key phương án thắng. */
+  result: string | null;
+  yes: number;
+  no: number;
+  total: number;
+  my_choice: string | null;
 };
 
 export type Pact = {
@@ -109,7 +172,8 @@ export type Pact = {
   amend: string;
 };
 
-export type ObligationStatus = "unpaid" | "partial" | "in_progress" | "paid" | "over";
+export type ObligationStatus =
+  "unpaid" | "partial" | "in_progress" | "paid" | "over";
 
 export type Fund = {
   id: string;
@@ -136,8 +200,18 @@ export type Fund = {
     installments?: { amount: number; due_at_sim: string }[];
     next_installment?: { amount: number; due_at_sim: string } | null;
   } | null;
-  unpaid?: { obligation_id: string; name: string; status: ObligationStatus; remaining: number }[];
-  unclear?: { payment_id: string; amount: number; memo: string; payer_name: string }[];
+  unpaid?: {
+    obligation_id: string;
+    name: string;
+    status: ObligationStatus;
+    remaining: number;
+  }[];
+  unclear?: {
+    payment_id: string;
+    amount: number;
+    memo: string;
+    payer_name: string;
+  }[];
 };
 
 export type TripPlan = {
@@ -151,7 +225,7 @@ export type TripPlan = {
   budget_per_person: number;
   depart_sim: string | null;
   monthly_amount: number | null;
-  plan_days: { title: string; activities: string[] }[] | null;
+  plan_days: PlanDay[] | null;
   total: number;
   items: {
     id: string;
@@ -161,10 +235,71 @@ export type TripPlan = {
     bookable: boolean;
     status: "planned" | "purchased" | "cancelled";
   }[];
-  vote: { vote_id: string; status: string; closes_at_sim: string; yes: number; no: number; my_choice: string | null } | null;
+  vote: {
+    vote_id: string;
+    status: string;
+    closes_at_sim: string;
+    yes: number;
+    no: number;
+    my_choice: string | null;
+  } | null;
+  /** Đổi budget (02/12): phiếu chọn 1 trong 3 gói; gói thắng là kế hoạch (không có phiếu đồng ý / không). */
+  package_vote: {
+    vote_id: string;
+    status: string;
+    result: string | null;
+    options: {
+      key: string;
+      tier: number;
+      name: string;
+      label: string;
+      total: number;
+      per_person: number;
+      fits: boolean;
+      recommended: boolean;
+      count: number;
+    }[];
+    my_choice: string | null;
+  } | null;
+  /** Vé đi lại đã chọn (lịch chuyến): ngày, giờ đi/đến (phút, có thể ≥ 1440 = hôm sau), giá/người, tổng, trạng thái. */
+  tickets: {
+    direction: "out" | "back";
+    kind: "bus" | "flight";
+    name: string;
+    date_sim: string | null;
+    depart_min: number;
+    arrive_min: number;
+    price: number;
+    amount: number;
+    status: "planned" | "purchased" | "cancelled";
+  }[];
+  /** Phiếu chọn mức dự phòng (02/12), mở cùng phiếu kế hoạch. */
+  buffer_vote: {
+    vote_id: string;
+    status: string;
+    result: string | null;
+    options: { key: string; pct: number; label: string; count: number }[];
+    my_choice: string | null;
+  } | null;
   pact: Pact | null;
   pact_accepted: number;
   pact_accepted_by_me: boolean;
+};
+
+/** Một ngày trong lịch trình; `stops` là điểm tham quan đã xếp giờ (kế hoạch cũ không có). */
+export type PlanDay = {
+  title: string;
+  /** Hoạt động có giờ gợi ý (02/12); kế hoạch cũ là chuỗi không có giờ. */
+  activities: (string | { time: string; end?: string; title: string })[];
+  stops?: {
+    catalog_id: string;
+    name: string;
+    area: string | null;
+    price: number;
+    duration_min: number;
+    start: string;
+    end: string;
+  }[];
 };
 
 export type AgentReply =
@@ -183,8 +318,22 @@ export type AgentReply =
     }
   | { type: "ask"; text: string; missing: string[] }
   | { type: "text"; text: string }
-  | { type: "bill_ask"; text: string; bills: { expense_id: string; merchant: string }[] }
+  /** Điểm đến chưa có dữ liệu: agent Tra cứu đang tra ở nền; xong thì gửi lại `form` qua `funds.kickoff`. */
+  | {
+      type: "researching";
+      text: string;
+      destination: string;
+      origin: string;
+      form: KickoffForm;
+    }
+  | {
+      type: "bill_ask";
+      text: string;
+      bills: { expense_id: string; merchant: string }[];
+    }
   | { type: "bill_updated"; text: string; expense_id: string }
+  /** "mua vé" của chủ quỹ: hiện danh sách tick chọn của quỹ `fund_id`. */
+  | { type: "booking_list"; text: string; fund_id: string }
   | {
       type: "kickoff_confirm";
       text: string;
@@ -194,6 +343,7 @@ export type AgentReply =
         days: number;
         depart_in_months: number;
         split_mode: "equal" | "items" | null;
+        transport: "bus" | "flight" | null;
       };
       budget: number;
       budget_scope: "per_person" | "total" | null;
@@ -201,8 +351,18 @@ export type AgentReply =
       ask_people: boolean;
       members: { id: string; name: string }[];
     }
-  | { type?: undefined; fund_id: string; vote_id: string; card: { total: number; monthly_amount: number; months: number } }
-  | { type?: undefined; proposal_id: string; intent: "create_fund"; card: { title: string; amount_per_member: number; total: number } };
+  | {
+      type?: undefined;
+      fund_id: string;
+      vote_id: string;
+      card: { total: number; monthly_amount: number; months: number };
+    }
+  | {
+      type?: undefined;
+      proposal_id: string;
+      intent: "create_fund";
+      card: { title: string; amount_per_member: number; total: number };
+    };
 
 /** Đúng một trong `budget_per_person` / `budget_total`. `member_ids` rỗng = cả nhóm. */
 export type KickoffForm = {
@@ -214,51 +374,168 @@ export type KickoffForm = {
   depart_in_months: number;
   split_mode?: "equal" | "items";
   member_ids?: string[];
+  /** UC10: kế hoạch nháp được thay (giữ chủ quỹ cũ). */
+  replaces_fund_id?: string | null;
+  /** Đi xe hay bay; bỏ trống = agent gợi ý theo quãng đường (xe ≤ 10 giờ). */
+  transport?: "bus" | "flight";
+  /** Thẻ đề xuất: lập kế hoạch đúng các mục đã tick. Hạng 0 = giá ước tính chung. */
+  selection?: {
+    sight_ids: string[];
+    stay_tier: number;
+    food_tier: number;
+    out_trip_id?: string | null;
+    back_trip_id?: string | null;
+  };
 };
+
+export type Trip = { id: string; kind: "bus" | "flight"; name: string; price: number; depart_min: number; duration_min: number };
+
+/** `GET /trips/options`: giá đi lại khứ hồi/người, chỗ ở/người/đêm, ăn/người/ngày, vé/người. */
+export type TripOptions =
+  | { available: false; destination: string }
+  | {
+      available: true;
+      destination: string;
+      origin: string;
+      days: number;
+      people: number;
+      nights: number;
+      budget_total: number;
+      buffer_pct: number;
+      transport: { kind: "bus" | "flight"; name: string; price: number; travel_min: number | null }[];
+      stay: { tier: number; label: string; price: number }[];
+      food: { tier: number; label: string; price: number }[];
+      sights: { id: string; name: string; price: number; duration_min: number; area: string | null }[];
+      capacity_min: number[];
+      travel_between_min: number;
+      /** Lịch chuyến một chiều (giá giả lập có căn cứ): chiều đi ngày đầu, chiều về ngày cuối. */
+      trips: { out: Trip[]; back: Trip[] };
+      recommended: {
+        transport: "bus" | "flight" | null;
+        stay_tier: number;
+        food_tier: number;
+        sight_ids: string[];
+        out_trip_id: string | null;
+        back_trip_id: string | null;
+      };
+    };
 
 export type VoteOption = { key: string; label: string };
 
-export type PayView = { fund_title: string; member: string; amount_due: number; paid: number; remaining: number };
+export type PayView = {
+  fund_title: string;
+  member: string;
+  amount_due: number;
+  paid: number;
+  remaining: number;
+};
 
 const post = (path: string, sb: Sandbox, as: string, body: unknown = {}) =>
-  call<Record<string, unknown>>(path, { method: "POST", sandbox: sb, as, body: JSON.stringify(body) });
+  call<Record<string, unknown>>(path, {
+    method: "POST",
+    sandbox: sb,
+    as,
+    body: JSON.stringify(body),
+  });
 
 export const funds = {
-  list: (sb: Sandbox, as: string) => call<{ items: FundSummary[] }>("/funds", { sandbox: sb, as }),
-  get: (sb: Sandbox, as: string, id: string) => call<Fund>(`/funds/${id}`, { sandbox: sb, as }),
+  list: (sb: Sandbox, as: string) =>
+    call<{ items: FundSummary[] }>("/funds", { sandbox: sb, as }),
+  get: (sb: Sandbox, as: string, id: string) =>
+    call<Fund>(`/funds/${id}`, { sandbox: sb, as }),
   feed: (sb: Sandbox, as: string, id: string) =>
-    call<{ items: FeedItem[]; now_sim: string }>(`/funds/${id}/feed`, { sandbox: sb, as }),
-  plan: (sb: Sandbox, as: string, id: string) => call<TripPlan>(`/trips/${id}/plan`, { sandbox: sb, as }),
-  /** `yes` / `no`, hoặc key phương án khi vote có `options`. */
-  ballot: (sb: Sandbox, as: string, voteId: string, choice: string) => post(`/votes/${voteId}/ballot`, sb, as, { choice }),
-  /** Xin rút khỏi chuyến: trả `{ proposal_id, refund, lost }`; thẻ xác nhận nằm trong tin riêng. */
-  leave: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/leave`, sb, as),
-  confirm: (sb: Sandbox, as: string, proposalId: string) => post(`/proposals/${proposalId}/confirm`, sb, as),
-  cancel: (sb: Sandbox, as: string, proposalId: string) => post(`/proposals/${proposalId}/cancel`, sb, as),
-  acceptPact: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/pact/accept`, sb, as),
-  setPhase: (sb: Sandbox, as: string, fundId: string, to: string) => post(`/trips/${fundId}/phase`, sb, as, { to }),
-  /** Góp từ ví; bỏ `amount` = góp hết phần còn thiếu. */
-  pay: (sb: Sandbox, as: string, obligationId: string, amount?: number) =>
-    post(`/obligations/${obligationId}/pay`, sb, as, { idempotency_key: crypto.randomUUID(), amount }),
-  needTime: (sb: Sandbox, as: string, obligationId: string, option: "installment" | "defer", parts?: 2 | 3) =>
-    post(`/obligations/${obligationId}/need-time`, sb, as, { option, parts }),
-  /** Trả `{ proposal_id }` (chủ quỹ bấm xác nhận) hoặc `{ vote_id }` (vượt ngưỡng, cả nhóm biểu quyết). */
-  purchase: (sb: Sandbox, as: string, planItemId: string) => post(`/plan-items/${planItemId}/purchase`, sb, as),
-  cashConfirm: (sb: Sandbox, as: string, paymentId: string, ok: boolean) =>
-    post(`/payments/${paymentId}/cash-confirm`, sb, as, { ok }),
-  recordCash: (sb: Sandbox, as: string, fundId: string, userId: string, amount: number) =>
-    post(`/funds/${fundId}/cash`, sb, as, { user_id: userId, amount }),
-  assign: (sb: Sandbox, as: string, paymentId: string, obligationId: string) =>
-    post(`/payments/${paymentId}/assign`, sb, as, { obligation_id: obligationId }),
-  kickoff: (sb: Sandbox, as: string, form: KickoffForm) => post("/trips", sb, as, form),
-  agent: (sb: Sandbox, as: string, text: string, fundId?: string) =>
-    call<{ intent: string; fallback: boolean; reply: AgentReply }>("/agent/message", {
-      method: "POST",
+    call<{ items: FeedItem[]; now_sim: string }>(`/funds/${id}/feed`, {
       sandbox: sb,
       as,
-      body: JSON.stringify({ text, fund_id: fundId }),
     }),
-  bankTransfer: (sb: Sandbox, body: { fund_id: string; memo: string; amount: number; payer_name: string }) =>
+  plan: (sb: Sandbox, as: string, id: string) =>
+    call<TripPlan>(`/trips/${id}/plan`, { sandbox: sb, as }),
+  /** `yes` / `no`, hoặc key phương án khi vote có `options`. */
+  ballot: (sb: Sandbox, as: string, voteId: string, choice: string) =>
+    post(`/votes/${voteId}/ballot`, sb, as, { choice }),
+  /** Chủ quỹ thêm mức dự phòng tự điền (0–30%) vào phiếu dự phòng đang mở. */
+  customOption: (sb: Sandbox, as: string, voteId: string, pct: number) =>
+    post(`/votes/${voteId}/custom-option`, sb, as, { pct }),
+  /** Xin rút khỏi chuyến: trả `{ proposal_id, refund, lost }`; thẻ xác nhận nằm trong tin riêng. */
+  leave: (sb: Sandbox, as: string, fundId: string) =>
+    post(`/funds/${fundId}/leave`, sb, as),
+  confirm: (sb: Sandbox, as: string, proposalId: string) =>
+    post(`/proposals/${proposalId}/confirm`, sb, as),
+  cancel: (sb: Sandbox, as: string, proposalId: string) =>
+    post(`/proposals/${proposalId}/cancel`, sb, as),
+  acceptPact: (sb: Sandbox, as: string, fundId: string) =>
+    post(`/funds/${fundId}/pact/accept`, sb, as),
+  setPhase: (sb: Sandbox, as: string, fundId: string, to: string) =>
+    post(`/trips/${fundId}/phase`, sb, as, { to }),
+  /** Góp từ ví; bỏ `amount` = góp hết phần còn thiếu. */
+  pay: (sb: Sandbox, as: string, obligationId: string, amount?: number) =>
+    post(`/obligations/${obligationId}/pay`, sb, as, {
+      idempotency_key: crypto.randomUUID(),
+      amount,
+    }),
+  needTime: (
+    sb: Sandbox,
+    as: string,
+    obligationId: string,
+    option: "installment" | "defer",
+    parts?: 2 | 3,
+  ) =>
+    post(`/obligations/${obligationId}/need-time`, sb, as, { option, parts }),
+  /** Trả `{ proposal_id }` (chủ quỹ bấm xác nhận) hoặc `{ vote_id }` (vượt ngưỡng, cả nhóm biểu quyết). */
+  purchase: (sb: Sandbox, as: string, planItemId: string) =>
+    post(`/plan-items/${planItemId}/purchase`, sb, as),
+  /** Chủ quỹ mua nhiều món trong kế hoạch một lần (UC6, không biểu quyết từng món). */
+  purchaseBatch: (sb: Sandbox, as: string, fundId: string, itemIds: string[]) =>
+    post(`/funds/${fundId}/purchase-batch`, sb, as, { item_ids: itemIds }),
+  cashConfirm: (sb: Sandbox, as: string, paymentId: string, ok: boolean) =>
+    post(`/payments/${paymentId}/cash-confirm`, sb, as, { ok }),
+  recordCash: (
+    sb: Sandbox,
+    as: string,
+    fundId: string,
+    userId: string,
+    amount: number,
+  ) => post(`/funds/${fundId}/cash`, sb, as, { user_id: userId, amount }),
+  assign: (sb: Sandbox, as: string, paymentId: string, obligationId: string) =>
+    post(`/payments/${paymentId}/assign`, sb, as, {
+      obligation_id: obligationId,
+    }),
+  kickoff: (sb: Sandbox, as: string, form: KickoffForm) =>
+    post("/trips", sb, as, form),
+  /** Thẻ đề xuất: lựa chọn của điểm đến kèm giá và phần tick sẵn vừa budget. */
+  tripOptions: (sb: Sandbox, as: string, q: { destination: string; origin?: string | null; days: number; people: number; budget_total: number }) =>
+    call<TripOptions>(
+      `/trips/options?${new URLSearchParams({
+        destination: q.destination,
+        days: String(q.days),
+        people: String(q.people),
+        budget_total: String(q.budget_total),
+        ...(q.origin ? { origin: q.origin } : {}),
+      })}`,
+      { sandbox: sb, as },
+    ),
+  research: (sb: Sandbox, as: string, destination: string) =>
+    call<{
+      status: "none" | "running" | "done" | "failed";
+      error?: string | null;
+    }>(
+      `/destinations/research?destination=${encodeURIComponent(destination)}`,
+      { sandbox: sb, as },
+    ),
+  agent: (sb: Sandbox, as: string, text: string, fundId?: string) =>
+    call<{ intent: string; fallback: boolean; reply: AgentReply }>(
+      "/agent/message",
+      {
+        method: "POST",
+        sandbox: sb,
+        as,
+        body: JSON.stringify({ text, fund_id: fundId }),
+      },
+    ),
+  bankTransfer: (
+    sb: Sandbox,
+    body: { fund_id: string; memo: string; amount: number; payer_name: string },
+  ) =>
     call<{ payment_id: string; matched: boolean }>("/sim/bank-transfer", {
       method: "POST",
       sandbox: sb,
@@ -339,32 +616,69 @@ export type BillLines = {
   date: string | null;
 };
 
-const authHeaders = (sb: Sandbox, as: string) => ({ Authorization: `Bearer ${sb.token}`, "X-Acting-User": as });
+const authHeaders = (sb: Sandbox, as: string) => ({
+  Authorization: `Bearer ${sb.token}`,
+  "X-Acting-User": as,
+});
 
 export const bills = {
   list: (sb: Sandbox, as: string, fundId: string) =>
-    call<{ items: ExpenseSummary[] }>(`/funds/${fundId}/expenses`, { sandbox: sb, as }),
-  get: (sb: Sandbox, as: string, id: string) => call<Expense>(`/expenses/${id}`, { sandbox: sb, as }),
+    call<{ items: ExpenseSummary[] }>(`/funds/${fundId}/expenses`, {
+      sandbox: sb,
+      as,
+    }),
+  get: (sb: Sandbox, as: string, id: string) =>
+    call<Expense>(`/expenses/${id}`, { sandbox: sb, as }),
   /** Gửi bill (multipart). Trả `expense_id`, và `vote_id` hoặc `proposal_id` khi quỹ trả. */
   create: async (sb: Sandbox, as: string, fundId: string, form: FormData) => {
-    const res = await fetch(`${API_URL}/funds/${fundId}/expenses`, { method: "POST", headers: authHeaders(sb, as), body: form });
+    const res = await fetch(`${API_URL}/funds/${fundId}/expenses`, {
+      method: "POST",
+      headers: authHeaders(sb, as),
+      body: form,
+    });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
-    return body as { expense_id: string; vote_id?: string; proposal_id?: string };
+    return body as {
+      expense_id: string;
+      vote_id?: string;
+      proposal_id?: string;
+    };
   },
   /** Ảnh bill qua header xác thực, trả object URL để gắn vào <img>. */
   receiptUrl: async (sb: Sandbox, as: string, id: string) => {
-    const res = await fetch(`${API_URL}/expenses/${id}/receipt`, { headers: authHeaders(sb, as) });
+    const res = await fetch(`${API_URL}/expenses/${id}/receipt`, {
+      headers: authHeaders(sb, as),
+    });
     if (!res.ok) throw new ApiError(res.status, res.statusText);
     return URL.createObjectURL(await res.blob());
   },
   editItems: (sb: Sandbox, as: string, id: string, lines: BillLines) =>
-    call<Expense>(`/expenses/${id}/items`, { method: "PUT", sandbox: sb, as, body: JSON.stringify(lines) }),
-  claims: (sb: Sandbox, as: string, id: string, body: { item_ids: string[]; excluded_item_ids: string[]; present: boolean }) =>
-    call<Expense>(`/expenses/${id}/claims`, { method: "POST", sandbox: sb, as, body: JSON.stringify(body) }),
-  cancel: (sb: Sandbox, as: string, id: string) => post(`/expenses/${id}/cancel`, sb, as),
+    call<Expense>(`/expenses/${id}/items`, {
+      method: "PUT",
+      sandbox: sb,
+      as,
+      body: JSON.stringify(lines),
+    }),
+  claims: (
+    sb: Sandbox,
+    as: string,
+    id: string,
+    body: { item_ids: string[]; excluded_item_ids: string[]; present: boolean },
+  ) =>
+    call<Expense>(`/expenses/${id}/claims`, {
+      method: "POST",
+      sandbox: sb,
+      as,
+      body: JSON.stringify(body),
+    }),
+  cancel: (sb: Sandbox, as: string, id: string) =>
+    post(`/expenses/${id}/cancel`, sb, as),
   object: (sb: Sandbox, as: string, id: string) =>
-    call<Expense>(`/expenses/${id}/object`, { method: "POST", sandbox: sb, as }),
+    call<Expense>(`/expenses/${id}/object`, {
+      method: "POST",
+      sandbox: sb,
+      as,
+    }),
 };
 
 export type SettleRow = {
@@ -419,37 +733,89 @@ export type Report = {
   balances: SettleRow[];
 };
 
-export type Wrapped = { title: string; destination: string | null; lines: string[] };
-
-export type Settled =
-  | { result: "done"; payouts: { user_id: string; name: string; amount: number }[]; owner_extra: number }
-  | { result: "waiting"; owing: { user_id: string; name: string; amount: number }[] };
-
-export const settlement = {
-  get: (sb: Sandbox, as: string, fundId: string) => call<Settlement>(`/funds/${fundId}/settlement`, { sandbox: sb, as }),
-  confirm: (sb: Sandbox, as: string, fundId: string, status: "ok" | "dispute", note?: string) =>
-    post(`/funds/${fundId}/settlement/confirm`, sb, as, { status, note }),
-  resend: (sb: Sandbox, as: string, fundId: string) => post(`/funds/${fundId}/settlement/resend`, sb, as),
-  settle: (sb: Sandbox, as: string, fundId: string) =>
-    call<Settled>(`/funds/${fundId}/settle`, { method: "POST", sandbox: sb, as, body: "{}" }),
-  report: (sb: Sandbox, as: string, fundId: string) => call<Report>(`/funds/${fundId}/report`, { sandbox: sb, as }),
-  wrapped: (sb: Sandbox, as: string, fundId: string) => call<Wrapped>(`/funds/${fundId}/wrapped`, { sandbox: sb, as }),
+export type Wrapped = {
+  title: string;
+  destination: string | null;
+  lines: string[];
 };
 
-export type Allowance = { per_person: number; days_left: number; remaining: number };
+export type Settled =
+  | {
+      result: "done";
+      payouts: { user_id: string; name: string; amount: number }[];
+      owner_extra: number;
+    }
+  | {
+      result: "waiting";
+      owing: { user_id: string; name: string; amount: number }[];
+    };
+
+export const settlement = {
+  get: (sb: Sandbox, as: string, fundId: string) =>
+    call<Settlement>(`/funds/${fundId}/settlement`, { sandbox: sb, as }),
+  confirm: (
+    sb: Sandbox,
+    as: string,
+    fundId: string,
+    status: "ok" | "dispute",
+    note?: string,
+  ) => post(`/funds/${fundId}/settlement/confirm`, sb, as, { status, note }),
+  resend: (sb: Sandbox, as: string, fundId: string) =>
+    post(`/funds/${fundId}/settlement/resend`, sb, as),
+  settle: (sb: Sandbox, as: string, fundId: string) =>
+    call<Settled>(`/funds/${fundId}/settle`, {
+      method: "POST",
+      sandbox: sb,
+      as,
+      body: "{}",
+    }),
+  report: (sb: Sandbox, as: string, fundId: string) =>
+    call<Report>(`/funds/${fundId}/report`, { sandbox: sb, as }),
+  wrapped: (sb: Sandbox, as: string, fundId: string) =>
+    call<Wrapped>(`/funds/${fundId}/wrapped`, { sandbox: sb, as }),
+};
+
+export type Allowance = {
+  per_person: number;
+  days_left: number;
+  remaining: number;
+};
 export type SwipeInfo = {
   transparent: boolean;
   phase: string | null;
   allowance: Allowance | null;
-  me: { enabled: boolean; code: string | null; daily_limit: number | null; limit_today: number | null; used_today: number };
-  members?: { user_id: string; name: string; enabled: boolean; daily_limit: number | null }[];
+  me: {
+    enabled: boolean;
+    code: string | null;
+    daily_limit: number | null;
+    limit_today: number | null;
+    used_today: number;
+  };
+  members?: {
+    user_id: string;
+    name: string;
+    enabled: boolean;
+    daily_limit: number | null;
+  }[];
 };
 
 export const swipe = {
-  get: (sb: Sandbox, as: string, fundId: string) => call<SwipeInfo>(`/funds/${fundId}/swipe`, { sandbox: sb, as }),
-  set: (sb: Sandbox, as: string, fundId: string, userId: string, enabled: boolean, dailyLimit: number | null) =>
-    post(`/funds/${fundId}/members/${userId}/swipe`, sb, as, { enabled, daily_limit: dailyLimit }),
-  approve: (sb: Sandbox, as: string, expenseId: string) => post(`/expenses/${expenseId}/swipe-approve`, sb, as),
+  get: (sb: Sandbox, as: string, fundId: string) =>
+    call<SwipeInfo>(`/funds/${fundId}/swipe`, { sandbox: sb, as }),
+  set: (
+    sb: Sandbox,
+    as: string,
+    fundId: string,
+    userId: string,
+    enabled: boolean,
+    dailyLimit: number | null,
+  ) =>
+    post(`/funds/${fundId}/members/${userId}/swipe`, sb, as, {
+      enabled,
+      daily_limit: dailyLimit,
+    }),
+  approve: (sb: Sandbox, as: string, expenseId: string) =>
+    post(`/expenses/${expenseId}/swipe-approve`, sb, as),
 };
 
 export type SwipeResult =
@@ -465,16 +831,32 @@ export type ShopView = {
   limit_today: number;
   used_today: number;
   left_today: number;
-  recent: { expense_id: string; merchant: string; amount: number; status: string }[];
+  recent: {
+    expense_id: string;
+    merchant: string;
+    amount: number;
+    status: string;
+  }[];
   result?: SwipeResult;
 };
 
 export const shop = {
   show: (code: string) => call<ShopView>(`/shop/${encodeURIComponent(code)}`),
-  submit: (code: string, merchantId: string, amount: number, mine: boolean, key: string) =>
+  submit: (
+    code: string,
+    merchantId: string,
+    amount: number,
+    mine: boolean,
+    key: string,
+  ) =>
     call<ShopView>(`/shop/${encodeURIComponent(code)}`, {
       method: "POST",
-      body: JSON.stringify({ merchant_id: merchantId, amount, mine, idempotency_key: key }),
+      body: JSON.stringify({
+        merchant_id: merchantId,
+        amount,
+        mine,
+        idempotency_key: key,
+      }),
     }),
 };
 
@@ -483,11 +865,18 @@ export const pay = {
   submit: (code: string, amount: number, payerName: string, key: string) =>
     call<PayView>(`/pay/${encodeURIComponent(code)}`, {
       method: "POST",
-      body: JSON.stringify({ amount, payer_name: payerName, idempotency_key: key }),
+      body: JSON.stringify({
+        amount,
+        payer_name: payerName,
+        idempotency_key: key,
+      }),
     }),
 };
 
 export const vnd = (n: number) => `${n.toLocaleString("vi-VN")}đ`;
 export const dateVn = (iso: string) =>
-  new Date(iso).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
-
+  new Date(iso).toLocaleDateString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });

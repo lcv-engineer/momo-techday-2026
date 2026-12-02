@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 
+import { Icon } from "@/components/Icon";
 import { NeedTime } from "@/components/NeedTime";
-import { Card, dateVn, funds, Sandbox, swipe, vnd } from "@/lib/api";
+import { Card, dateVn, funds, Sandbox, swipe, vnd, VoteState } from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
 
 const subjectLabel: Record<string, string> = {
@@ -13,6 +14,8 @@ const subjectLabel: Record<string, string> = {
   purchase: "mua dịch vụ",
   shortfall: "phần còn thiếu",
   rebalance: "cách bù tiền",
+  buffer: "mức dự phòng",
+  package: "chọn gói",
 };
 
 export function FeedCard({
@@ -21,22 +24,104 @@ export function FeedCard({
   as,
   onOpenBill,
   onOpenSettle,
+  voteState,
+  proposalStatus,
 }: {
   card: Card;
   sandbox: Sandbox;
   as: string;
   onOpenBill?: (expenseId: string) => void;
   onOpenSettle?: () => void;
+  /** Trạng thái hiện tại của phiếu (luồng tin gửi kèm); không có thì hiện như phiếu còn mở. */
+  voteState?: VoteState | null;
+  /** Trạng thái hiện tại của thẻ yêu cầu; không có thì hiện nút như còn chờ. */
+  proposalStatus?: "pending" | "confirmed" | "cancelled" | null;
 }) {
   const a = useAction();
   const note = <ActionNote message={a.message} />;
 
   switch (card.type) {
-    case "vote":
+    case "vote": {
+      const st = voteState;
+      const optionLabel = (key: string | null) =>
+        key === "yes"
+          ? "Đồng ý"
+          : key === "no"
+            ? "Không"
+            : (card.options?.find((o) => o.key === key)?.label ?? key ?? "");
+      const tally = st
+        ? card.options
+          ? `${st.total} người đã chọn`
+          : `${st.yes} đồng ý · ${st.no} không`
+        : "";
+      // Phiếu đã đóng: chỉ hiện kết quả, không còn nút (01/12: nút cũ khiến tưởng chưa biểu quyết).
+      if (st && st.status !== "open") {
+        const outcome: Record<string, [string, string, string]> = {
+          passed: [
+            card.options
+              ? `Nhóm đã chọn: ${optionLabel(st.result)}`
+              : "Đã thông qua",
+            "circle-check",
+            "bg-emerald-50 text-emerald-800",
+          ],
+          rejected: ["Không thông qua", "circle-x", "bg-rose-50 text-rose-800"],
+          owner_decides: [
+            "Hòa phiếu, chủ quỹ quyết định",
+            "scale",
+            "bg-amber-50 text-amber-800",
+          ],
+          cancelled: [
+            "Đã hủy vì kế hoạch đã được thay",
+            "ban",
+            "bg-neutral-100 text-neutral-600",
+          ],
+        };
+        const [label, icon, tone] = outcome[st.status] ?? [
+          st.status,
+          "info",
+          "bg-neutral-100 text-neutral-600",
+        ];
+        return (
+          <div className={`mt-2 rounded-lg px-3 py-2 text-xs ${tone}`}>
+            <p className="flex items-center gap-1.5 font-semibold">
+              <Icon name={icon} className="h-4 w-4 shrink-0" />
+              {label}
+            </p>
+            <p className="mt-0.5 opacity-80">
+              Biểu quyết {subjectLabel[card.subject] ?? card.subject} đã đóng
+            </p>
+            {st.status !== "cancelled" && (
+              <p className="mt-0.5 opacity-80">Kết quả: {tally}</p>
+            )}
+            {st.my_choice && (
+              <p className="mt-0.5 opacity-80">
+                Bạn đã chọn: {optionLabel(st.my_choice)}
+              </p>
+            )}
+          </div>
+        );
+      }
+      // Còn mở, đã bầu: báo lựa chọn, chờ người khác; không hiện nút nữa.
+      if (st?.my_choice) {
+        return (
+          <div className="mt-2 rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-900">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <Icon name="circle-check" className="h-4 w-4 shrink-0" />
+              Bạn đã chọn: {optionLabel(st.my_choice)}
+            </p>
+            <p className="mt-0.5 opacity-80">
+              Đang chờ người khác · {tally} · hạn {dateVn(card.closes_at_sim)}
+            </p>
+          </div>
+        );
+      }
       return (
         <div className="mt-2">
-          <p className="text-xs text-neutral-500">
-            Biểu quyết {subjectLabel[card.subject] ?? card.subject}, hạn {dateVn(card.closes_at_sim)}
+          <p className="flex items-center gap-1 text-xs text-neutral-500">
+            <Icon name="clock" className="h-3.5 w-3.5 shrink-0" />
+            Biểu quyết {subjectLabel[card.subject] ?? card.subject} · đang mở,
+            hạn {dateVn(card.closes_at_sim)}
+            {st && ` · ${tally}`}
           </p>
           {card.options ? (
             <div className="mt-1 flex flex-col gap-1">
@@ -45,7 +130,12 @@ export function FeedCard({
                   key={o.key}
                   className="btn-ghost text-left"
                   disabled={a.busy}
-                  onClick={() => a.run(() => funds.ballot(sandbox, as, card.vote_id, o.key), `Bạn đã chọn: ${o.label}`)}
+                  onClick={() =>
+                    a.run(
+                      () => funds.ballot(sandbox, as, card.vote_id, o.key),
+                      `Bạn đã chọn: ${o.label}`,
+                    )
+                  }
                 >
                   {o.label}
                 </button>
@@ -53,10 +143,28 @@ export function FeedCard({
             </div>
           ) : (
             <div className="mt-1 flex gap-2">
-              <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => funds.ballot(sandbox, as, card.vote_id, "yes"), "Bạn đã chọn Đồng ý")}>
+              <button
+                className="btn-primary"
+                disabled={a.busy}
+                onClick={() =>
+                  a.run(
+                    () => funds.ballot(sandbox, as, card.vote_id, "yes"),
+                    "Bạn đã chọn Đồng ý",
+                  )
+                }
+              >
                 Đồng ý
               </button>
-              <button className="btn-ghost" disabled={a.busy} onClick={() => a.run(() => funds.ballot(sandbox, as, card.vote_id, "no"), "Bạn đã chọn Không")}>
+              <button
+                className="btn-ghost"
+                disabled={a.busy}
+                onClick={() =>
+                  a.run(
+                    () => funds.ballot(sandbox, as, card.vote_id, "no"),
+                    "Bạn đã chọn Không",
+                  )
+                }
+              >
                 Không
               </button>
             </div>
@@ -64,24 +172,45 @@ export function FeedCard({
           {note}
         </div>
       );
+    }
     case "proposal":
-      return <ProposalButtons proposalId={card.proposal_id} sandbox={sandbox} as={as} />;
+      return (
+        <ProposalButtons
+          proposalId={card.proposal_id}
+          status={proposalStatus}
+          sandbox={sandbox}
+          as={as}
+        />
+      );
     case "pact":
       return (
         <div className="mt-2 rounded-lg bg-white p-2 text-xs text-neutral-700">
           <p className="font-medium">Giao kèo chuyến {card.destination}</p>
           <ul className="mt-1 list-disc pl-4">
             <li>
-              Góp {vnd(card.pact.monthly_amount)}/tháng vào ngày {card.pact.collect_day}, {card.pact.months} tháng
+              Góp {vnd(card.pact.monthly_amount)}/tháng vào ngày{" "}
+              {card.pact.collect_day}, {card.pact.months} tháng
             </li>
-            <li>Chốt tiền {dateVn(card.pact.lock_sim)}, đi {dateVn(card.pact.depart_sim)}</li>
+            <li>
+              Chốt tiền {dateVn(card.pact.lock_sim)}, đi{" "}
+              {dateVn(card.pact.depart_sim)}
+            </li>
             {card.pact.leave.map((l) => (
               <li key={l}>{l}</li>
             ))}
             <li>{card.pact.late}</li>
             <li>{card.pact.amend}</li>
           </ul>
-          <button className="btn-primary mt-2" disabled={a.busy} onClick={() => a.run(() => funds.acceptPact(sandbox, as, card.fund_id), "Bạn đã vào kèo")}>
+          <button
+            className="btn-primary mt-2"
+            disabled={a.busy}
+            onClick={() =>
+              a.run(
+                () => funds.acceptPact(sandbox, as, card.fund_id),
+                "Bạn đã vào kèo",
+              )
+            }
+          >
             Tôi đồng ý giao kèo
           </button>
           {note}
@@ -93,12 +222,22 @@ export function FeedCard({
           <button
             className="btn-primary"
             disabled={a.busy}
-            onClick={() => a.run(() => funds.pay(sandbox, as, card.obligation_id, card.remaining), "Đã góp từ ví")}
+            onClick={() =>
+              a.run(
+                () =>
+                  funds.pay(sandbox, as, card.obligation_id, card.remaining),
+                "Đã góp từ ví",
+              )
+            }
           >
             Góp {vnd(card.remaining)}
           </button>
           {(card.actions ?? ["pay", "need_time"]).includes("need_time") && (
-            <NeedTime sandbox={sandbox} as={as} obligationId={card.obligation_id} />
+            <NeedTime
+              sandbox={sandbox}
+              as={as}
+              obligationId={card.obligation_id}
+            />
           )}
           {note}
         </div>
@@ -108,10 +247,28 @@ export function FeedCard({
     case "cash_confirm":
       return (
         <div className="mt-2 flex flex-wrap gap-2">
-          <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => funds.cashConfirm(sandbox, as, card.payment_id, true), "Đã xác nhận tiền mặt")}>
+          <button
+            className="btn-primary"
+            disabled={a.busy}
+            onClick={() =>
+              a.run(
+                () => funds.cashConfirm(sandbox, as, card.payment_id, true),
+                "Đã xác nhận tiền mặt",
+              )
+            }
+          >
             Tôi đã đưa {vnd(card.amount)}
           </button>
-          <button className="btn-ghost" disabled={a.busy} onClick={() => a.run(() => funds.cashConfirm(sandbox, as, card.payment_id, false), "Đã báo không đúng")}>
+          <button
+            className="btn-ghost"
+            disabled={a.busy}
+            onClick={() =>
+              a.run(
+                () => funds.cashConfirm(sandbox, as, card.payment_id, false),
+                "Đã báo không đúng",
+              )
+            }
+          >
             Không đúng
           </button>
           {note}
@@ -120,7 +277,10 @@ export function FeedCard({
     case "bill":
     case "bill_duplicate":
       return onOpenBill ? (
-        <button className="btn-ghost mt-2" onClick={() => onOpenBill(card.expense_id)}>
+        <button
+          className="btn-ghost mt-2"
+          onClick={() => onOpenBill(card.expense_id)}
+        >
           Xem bill
         </button>
       ) : null;
@@ -133,7 +293,16 @@ export function FeedCard({
     case "swipe_approve":
       return card.by === as ? null : (
         <div className="mt-2">
-          <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => swipe.approve(sandbox, as, card.expense_id), "Đã duyệt, quỹ đã trả")}>
+          <button
+            className="btn-primary"
+            disabled={a.busy}
+            onClick={() =>
+              a.run(
+                () => swipe.approve(sandbox, as, card.expense_id),
+                "Đã duyệt, quỹ đã trả",
+              )
+            }
+          >
             Duyệt khoản quẹt
           </button>
           {note}
@@ -144,16 +313,68 @@ export function FeedCard({
   }
 }
 
-/** Nút Xác nhận / Hủy của một proposal. */
-function ProposalButtons({ proposalId, sandbox, as }: { proposalId: string; sandbox: Sandbox; as: string }) {
+/**
+ * Nút Xác nhận / Hủy của một yêu cầu chờ chủ quỹ. Đã xử lý (theo luồng tin hoặc vừa bấm ở đây) thì chỉ hiện
+ * kết quả, không còn nút (01/12: thẻ cũ vẫn hiện nút, bấm lại bị báo "đã được xử lý").
+ */
+function ProposalButtons({
+  proposalId,
+  status,
+  sandbox,
+  as,
+}: {
+  proposalId: string;
+  status?: "pending" | "confirmed" | "cancelled" | null;
+  sandbox: Sandbox;
+  as: string;
+}) {
   const a = useAction();
+  const [mine, setMine] = useState<"confirmed" | "cancelled" | null>(null);
+  const shown =
+    mine ?? (status === "confirmed" || status === "cancelled" ? status : null);
+  if (shown) {
+    const done = shown === "confirmed";
+    return (
+      <p
+        className={`mt-2 flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${
+          done
+            ? "bg-emerald-50 text-emerald-800"
+            : "bg-neutral-100 text-neutral-600"
+        }`}
+      >
+        <Icon
+          name={done ? "circle-check" : "ban"}
+          className="h-4 w-4 shrink-0"
+        />
+        {done ? "Đã xác nhận" : "Đã hủy"}
+      </p>
+    );
+  }
   return (
     <div className="mt-2">
       <div className="flex gap-2">
-        <button className="btn-primary" disabled={a.busy} onClick={() => a.run(() => funds.confirm(sandbox, as, proposalId), "Đã xác nhận")}>
+        <button
+          className="btn-primary"
+          disabled={a.busy}
+          onClick={() =>
+            a.run(async () => {
+              await funds.confirm(sandbox, as, proposalId);
+              setMine("confirmed");
+            }, "Đã xác nhận")
+          }
+        >
           Xác nhận
         </button>
-        <button className="btn-ghost" disabled={a.busy} onClick={() => a.run(() => funds.cancel(sandbox, as, proposalId), "Đã hủy")}>
+        <button
+          className="btn-ghost"
+          disabled={a.busy}
+          onClick={() =>
+            a.run(async () => {
+              await funds.cancel(sandbox, as, proposalId);
+              setMine("cancelled");
+            }, "Đã hủy")
+          }
+        >
           Hủy
         </button>
       </div>
@@ -179,7 +400,8 @@ function PurchaseReady({
       const r = await funds.purchase(sandbox, as, card.plan_item_id);
       if (typeof r.proposal_id === "string") setProposal(r.proposal_id);
     }, "Đã gửi yêu cầu đặt");
-  if (proposal) return <ProposalButtons proposalId={proposal} sandbox={sandbox} as={as} />;
+  if (proposal)
+    return <ProposalButtons proposalId={proposal} sandbox={sandbox} as={as} />;
   return (
     <div className="mt-2">
       <button className="btn-primary" disabled={a.busy} onClick={book}>

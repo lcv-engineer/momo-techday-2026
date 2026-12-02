@@ -51,8 +51,10 @@ fn sanitize(v: &mut Value) {
             // Mọi trường đều bắt buộc; trường `Option` có kiểu cho phép `null`. Nếu không, model bỏ hẳn các trường
             // tùy chọn khỏi JSON (đã thấy 01/12: Router trả `{"intent","missing","people"}`, mất điểm đến, số ngày,
             // budget) và code tưởng người dùng chưa nói.
-            let keys: Option<Vec<Value>> =
-                obj.get("properties").and_then(Value::as_object).map(|p| p.keys().cloned().map(Value::String).collect());
+            let keys: Option<Vec<Value>> = obj
+                .get("properties")
+                .and_then(Value::as_object)
+                .map(|p| p.keys().cloned().map(Value::String).collect());
             if let Some(keys) = keys {
                 obj.insert("required".into(), Value::Array(keys));
                 obj.insert("additionalProperties".into(), Value::Bool(false));
