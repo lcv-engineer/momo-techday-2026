@@ -48,16 +48,25 @@ fn sanitize(v: &mut Value) {
             if is_number {
                 obj.remove("format");
             }
-            // Mọi trường đều bắt buộc; trường `Option` có kiểu cho phép `null`. Nếu không, model bỏ hẳn các trường
-            // tùy chọn khỏi JSON (đã thấy 01/12: Router trả `{"intent","missing","people"}`, mất điểm đến, số ngày,
-            // budget) và code tưởng người dùng chưa nói.
-            let keys: Option<Vec<Value>> = obj
-                .get("properties")
-                .and_then(Value::as_object)
-                .map(|p| p.keys().cloned().map(Value::String).collect());
-            if let Some(keys) = keys {
-                obj.insert("required".into(), Value::Array(keys));
+            // Mọi trường đều phải có mặt (trường `Option` vẫn được `null`). Không bắt buộc thì model bỏ hẳn các trường
+            // tuỳ chọn và serde coi là `None`: router từng trả mọi tham số rỗng dù câu đã nói đủ (đo 30/11).
+            if let Some(keys) =
+                obj.get("properties").and_then(Value::as_object).map(|p| p.keys().cloned().collect::<Vec<_>>())
+            {
                 obj.insert("additionalProperties".into(), Value::Bool(false));
+                obj.insert("required".into(), Value::Array(keys.into_iter().map(Value::String).collect()));
+            }
+            // Enum có doc comment từng biến thể thành `oneOf` các `const`; API trả 400 (`bill.exception`, đo 30/11).
+            let consts: Option<Vec<Value>> = match obj.get("oneOf") {
+                Some(Value::Array(vs)) => {
+                    vs.iter().map(|x| x.get("const").filter(|c| c.is_string()).cloned()).collect()
+                }
+                _ => None,
+            };
+            if let Some(consts) = consts {
+                obj.remove("oneOf");
+                obj.insert("type".into(), Value::String("string".into()));
+                obj.insert("enum".into(), Value::Array(consts));
             }
             obj.values_mut().for_each(sanitize);
         }
@@ -116,6 +125,23 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_property_is_required_but_option_stays_nullable() {
+        let schema = schema_of::<crate::router::Route>();
+        let required: Vec<&str> = schema["required"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert!(
+            required.contains(&"destination") && required.contains(&"budget_scope") && required.contains(&"intent")
+        );
+        assert_eq!(schema["properties"]["destination"]["type"], serde_json::json!(["string", "null"]));
+    }
+
+    #[test]
+    fn documented_enum_has_no_one_of() {
+        let s = schema_of::<crate::bill::Exception>().to_string();
+        assert!(!s.contains("oneOf"), "còn oneOf: {s}");
+        assert!(s.contains(r#""enum":["exclude_items","exclude_expense","claim_items"]"#), "{s}");
+    }
 
     #[derive(JsonSchema)]
     #[allow(dead_code)]

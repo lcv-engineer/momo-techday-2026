@@ -22,6 +22,7 @@ aws-sdk-lambda.workspace = true
 aws-sdk-s3.workspace = true
 axum = { workspace = true, features = ["multipart"] }
 chrono.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

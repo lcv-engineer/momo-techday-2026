@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::{
     rate_limit::{RateLimiter, LLM_LIMIT},
     receipts::Receipts,
+    turnstile::Turnstile,
 };
 
 #[derive(Clone)]
@@ -17,6 +18,7 @@ pub struct AppState {
     pub receipts: Arc<Receipts>,
     /// Agent Tra cứu điểm đến mới (Sonnet + web search); `None` khi tắt LLM.
     pub researcher: Option<Arc<ai::research::Researcher>>,
+    pub turnstile: Arc<Turnstile>,
 }
 
 impl AppState {

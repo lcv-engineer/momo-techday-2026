@@ -2,6 +2,7 @@
 
 import { use, useEffect, useState } from "react";
 
+import { Turnstile } from "@/components/Turnstile";
 import { pay, PayView, vnd } from "@/lib/api";
 
 /** Trang góp mở từ QR trên điện thoại thật (TS §8). Mô phỏng chuyển khoản ngân hàng, không cần đăng nhập. */
@@ -14,6 +15,7 @@ export default function PayPage({ params }: { params: Promise<{ code: string }> 
   const [busy, setBusy] = useState(false);
   // Một khóa cho mỗi lần mở trang: bấm hai lần không bị trừ hai lần.
   const [key] = useState(() => crypto.randomUUID());
+  const [token, setToken] = useState<string | null>(null);
 
   useEffect(() => {
     pay
@@ -26,7 +28,7 @@ export default function PayPage({ params }: { params: Promise<{ code: string }> 
     if (!view || view.remaining <= 0) return;
     setBusy(true);
     try {
-      setView(await pay.submit(code, view.remaining, name, key));
+      setView(await pay.submit(code, view.remaining, name, key, token));
       setDone(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Không góp được");
@@ -59,6 +61,7 @@ export default function PayPage({ params }: { params: Promise<{ code: string }> 
                   onChange={(e) => setName(e.target.value)}
                   maxLength={100}
                 />
+                <Turnstile onToken={setToken} />
                 <button className="btn-primary mt-3 w-full" disabled={busy} onClick={submit}>
                   Chuyển {vnd(view.remaining)}
                 </button>

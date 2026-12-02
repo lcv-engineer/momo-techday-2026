@@ -205,6 +205,7 @@ export function PlanView({
         destination={plan.destination}
         collected={fund?.collected ?? 0}
         total={plan.total}
+        waiting={fund?.waiting ?? false}
       />
 
       {/* Lịch trình: mỗi ngày một dòng thời gian, điểm tham quan và hoạt động xếp theo giờ (02/12). */}

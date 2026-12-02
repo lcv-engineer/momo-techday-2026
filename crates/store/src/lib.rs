@@ -5,12 +5,14 @@
 
 mod bills;
 mod buffer;
+mod carry;
 mod jobs;
 mod leave;
 mod ledger;
 mod llm;
 mod messages;
 mod periods;
+mod progress;
 mod proposals;
 mod purchases;
 mod schedule;
@@ -31,12 +33,14 @@ pub use buffer::{
     apply_buffer, apply_package, buffer_basis, buffer_option, open_buffer_vote, propose_trip_fund_if_ready,
     BUFFER_CHOICES, BUFFER_MAX_PCT,
 };
+pub use carry::{carry_into, set_carry_choice};
 pub use jobs::schedule_job;
 pub use leave::{apply_leave, apply_rebalance, Leave};
 pub use ledger::{balance, execute_transfer, NewTransfer};
 pub use llm::{log_llm_call, LlmCall};
 pub use messages::{post_message, NewMessage};
 pub use periods::{new_pay_code, open_trip_period, PAID_SQL};
+pub use progress::progress_check;
 pub use proposals::owner_proposal;
 pub use purchases::{purchase_plan_item, queue_purchase_check, same_payee_24h, PURCHASE_ORDER_SQL};
 pub use schedule::{collect_dates, fmt_vnd, one_off_remind_times, period_remind_times, vn_time, COLLECT_DAY};

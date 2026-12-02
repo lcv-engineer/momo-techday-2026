@@ -63,6 +63,9 @@ pub struct KickoffForm {
     /// Thẻ đề xuất (quyết định 02/12): người lên kèo đã tick địa điểm, hạng chỗ ở, ăn uống → lập kế hoạch đúng như vậy.
     #[serde(default)]
     pub selection: Option<Selection>,
+    /// "Chuyến sau đi đâu?": quỹ đã tất toán của cùng nhóm, chuyển phần tiền giữ lại sang quỹ mới.
+    #[serde(default)]
+    pub carry_from: Option<Uuid>,
 }
 
 /// Lựa chọn trên thẻ đề xuất. Hạng 1–3 theo `price_tiers`; 0 = giá ước tính chung của điểm đến (chưa có hạng).
@@ -90,12 +93,12 @@ struct CatalogRow {
     name: String,
     price: i64,
     destination: String,
-    /// Điểm tham quan (migration 0012): thời gian gợi ý, phút; `None` = dịch vụ (xe, chỗ ở).
+    /// Điểm tham quan (migration 0015): thời gian gợi ý, phút; `None` = dịch vụ (xe, chỗ ở).
     duration_min: Option<i32>,
     area: Option<String>,
-    /// Xe, máy bay (migration 0015): thời gian đi một chiều, phút.
+    /// Xe, máy bay (migration 0018): thời gian đi một chiều, phút.
     travel_min: Option<i32>,
-    /// Lịch chuyến (migration 0018): `out` / `back`; `None` = dòng khứ hồi chung hoặc không phải đi lại.
+    /// Lịch chuyến (migration 0021): `out` / `back`; `None` = dòng khứ hồi chung hoặc không phải đi lại.
     direction: Option<String>,
     /// Giờ khởi hành, phút từ 0:00.
     depart_min: Option<i32>,
@@ -816,7 +819,71 @@ fn schedule_days(p: &Pricing, plan_days: &[ai::planner::DayPlan], first_start: O
     (shown, used)
 }
 
-/// Lên kèo: dựng kế hoạch, dự toán, quỹ nháp và mở vote kế hoạch. Không đụng tới tiền.
+/// Tên chuẩn trong danh mục seed của điểm người dùng gõ, so không dấu, không hoa, bỏ khoảng trắng
+/// ("Da Lat", "dalat" → "Đà Lạt"). `None` khi chưa có giá cho điểm đó.
+pub async fn find_destination(conn: &mut PgConnection, said: &str) -> ApiResult<Option<String>> {
+    let names: Vec<(String,)> =
+        store::sqlx::query_as("SELECT DISTINCT destination FROM service_catalog WHERE NOT retired")
+            .fetch_all(&mut *conn)
+            .await?;
+    let key = fold(said);
+    Ok(names.into_iter().map(|(n,)| n).find(|n| fold(n) == key))
+}
+
+/// Bỏ dấu tiếng Việt, chữ thường, chỉ giữ chữ và số.
+fn fold(s: &str) -> String {
+    const FROM: &str = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ";
+    const TO: &str = "aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd";
+    s.to_lowercase()
+        .chars()
+        .map(|c| FROM.chars().position(|f| f == c).and_then(|i| TO.chars().nth(i)).unwrap_or(c))
+        .filter(char::is_ascii_alphanumeric)
+        .collect()
+}
+
+#[cfg(test)]
+mod fold_tests {
+    #[test]
+    fn fold_ignores_accents_case_and_spaces() {
+        assert_eq!(super::fold("Đà Lạt"), "dalat");
+        assert_eq!(super::fold("da lat"), "dalat");
+        assert_eq!(super::fold("Vũng Tàu"), "vungtau");
+        assert_eq!(super::fold("PHAN THIẾT"), "phanthiet");
+    }
+}
+
+/// Gợi ý điểm đến khi câu lên kèo chưa có (BL §7.4): mọi điểm có giá seed, kèm dự toán mỗi người (gồm dự phòng,
+/// cả danh mục, không gọi Planner) cho từng số ngày. Lọc "vừa budget" ở thẻ xác nhận vì budget cho ai chọn ở đó.
+pub async fn destination_estimates(conn: &mut PgConnection, people: u32, days: &[u32]) -> ApiResult<Vec<Value>> {
+    let names: Vec<(String,)> = store::sqlx::query_as(
+        "SELECT DISTINCT destination FROM service_catalog WHERE NOT retired ORDER BY destination",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let people = people.max(1);
+    let mut out = vec![];
+    for (name,) in names {
+        // Gộp 02/12: giá theo nơi xuất phát mặc định; điểm chỉ còn dòng đã nghỉ thì bỏ.
+        let Some(p) = load_pricing(conn, &name, DEFAULT_ORIGIN).await? else { continue };
+        let estimates: Vec<Value> = days
+            .iter()
+            .map(|&d| {
+                // Ước tính tiết kiệm: đi lại gợi ý, ở / ăn giá chung, các điểm rẻ trước xếp vừa số ngày.
+                let mut cheap: Vec<&CatalogRow> = p.catalog.iter().filter(|c| c.duration_min.is_some()).collect();
+                cheap.sort_by_key(|c| c.price);
+                let (_, ids) = schedule(&p, &cheap, d, None);
+                let items: Vec<i64> =
+                    lines_for(&p, &[], 0, 0, None, None, &ids, people, d).iter().map(|l| l.amount).collect();
+                let n = i64::from(people);
+                let per_person = (plan::estimate(&items, BUFFER_PCT) + n - 1) / n;
+                json!({ "days": d, "per_person": per_person })
+            })
+            .collect();
+        out.push(json!({ "destination": p.destination, "estimates": estimates }));
+    }
+    Ok(out)
+}
+
 /// UC10 (đúng phạm vi sơ đồ use case): chỉ thay được kế hoạch còn nháp (đang biểu quyết, bị bác, hoặc chờ chủ quỹ
 /// lập quỹ), người đề xuất là thành viên của nó. Trả ngữ cảnh của chủ quỹ cũ để kế hoạch mới vẫn thuộc chủ quỹ đó.
 async fn replace_ctx(state: &AppState, ctx: &Ctx, old: Uuid) -> ApiResult<Ctx> {
@@ -869,6 +936,7 @@ async fn retire_plan(tx: &mut PgConnection, ctx: &Ctx, old: Uuid, destination: &
     Ok(())
 }
 
+/// Lên kèo: dựng kế hoạch, dự toán, quỹ nháp và mở vote kế hoạch. Không đụng tới tiền.
 pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<Value> {
     let owner_ctx;
     let ctx = match f.replaces_fund_id {
@@ -1141,6 +1209,19 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     if let Some(old) = f.replaces_fund_id {
         retire_plan(&mut tx, ctx, old, &destination).await?;
     }
+    let carried = match f.carry_from {
+        Some(old) => {
+            // Quỹ cũ phải cùng sandbox; `carry_into` kiểm chủ quỹ, đã tất toán, chưa chuyển.
+            let same: Option<(i32,)> = store::sqlx::query_as("SELECT 1 FROM funds WHERE id = $1 AND session_id = $2")
+                .bind(old)
+                .bind(ctx.session.id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            same.ok_or(ApiError::NotFound("không tìm thấy chuyến trước"))?;
+            store::carry_into(&mut tx, old, fund_id, ctx.user.0, now).await?
+        }
+        None => 0,
+    };
     tx.commit().await?;
 
     let items: Vec<Value> = lines
@@ -1150,6 +1231,7 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     Ok(json!({
         "fund_id": fund_id,
         "vote_id": vote_id,
+        "carried": carried,
         "card": {
             "type": "trip_plan", "destination": destination, "origin": origin, "people": people, "days": f.days,
             "plan_days": plan_days, "items": items, "total": total, "monthly_amount": monthly, "months": months,

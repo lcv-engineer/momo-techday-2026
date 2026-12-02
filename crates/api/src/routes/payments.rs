@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     ctx::{Ctx, Session},
     error::{ApiError, ApiResult},
-    routes::access::member_role,
+    routes::{access::member_role, funds::PAID_SQL},
     state::AppState,
 };
 
@@ -86,6 +86,17 @@ pub async fn sim_bank_transfer(
     let obligation_id = reconcile::match_by_code(&req.memo, &codes)
         .and_then(|code| obligations.iter().find(|o| o.1 == code))
         .map(|o| o.0);
+    // Không có mã: agent đoán theo tên người chuyển / nội dung (`reconcile.match`); chỉ khớp khi chắc chắn.
+    let ai_match = match obligation_id {
+        Some(_) => None,
+        None => ai_guess(&state, &mut tx, session.id, req.fund_id, &req.memo, &payer_name, req.amount.vnd()).await?,
+    };
+    let obligation_id = obligation_id.or(ai_match.as_ref().map(|m| m.0));
+    let match_kind = match (&ai_match, obligation_id) {
+        (Some(_), _) => "ai",
+        (None, Some(_)) => "code",
+        _ => "none",
+    };
 
     let (bank,): (Uuid,) =
         store::sqlx::query_as("SELECT id FROM accounts WHERE session_id = $1 AND type = 'system' LIMIT 1")
@@ -121,11 +132,29 @@ pub async fn sim_bank_transfer(
     .bind(&payer_name)
     .bind(tx_id)
     .bind(obligation_id)
-    .bind(if obligation_id.is_some() { "code" } else { "none" })
+    .bind(match_kind)
     .bind(now)
     .execute(&mut *tx)
     .await?;
     store::queue_purchase_check(&mut tx, session.id, req.fund_id, now).await?;
+    if let Some((_, name)) = &ai_match {
+        let text = format!(
+            "Agent khớp khoản {} (người chuyển “{}”, nội dung “{}”) vào phần góp của {name}. Sai thì gán lại ở tab Quỹ.",
+            fmt_vnd(req.amount.vnd()),
+            payer_name,
+            req.memo
+        );
+        let m = NewMessage {
+            session_id: session.id,
+            fund_id: req.fund_id,
+            to_user: Some(fund.owner_id),
+            text: &text,
+            card: None,
+            draft: false,
+            at_sim: now,
+        };
+        store::post_message(&mut tx, m).await?;
+    }
     if obligation_id.is_none() {
         let text = format!(
             "Có khoản {} chưa rõ của ai vào quỹ \u{201c}{}\u{201d}. Bạn gán giúp nhé.",
@@ -149,7 +178,44 @@ pub async fn sim_bank_transfer(
         .await?;
     }
     tx.commit().await?;
-    Ok(Json(json!({ "payment_id": payment_id, "matched": obligation_id.is_some(), "obligation_id": obligation_id })))
+    Ok(Json(json!({
+        "payment_id": payment_id, "matched": obligation_id.is_some(), "obligation_id": obligation_id, "match": match_kind,
+    })))
+}
+
+/// Gọi `reconcile.match` với các khoản góp còn thiếu của quỹ. Trả (nghĩa vụ, tên thành viên) khi agent chắc chắn.
+async fn ai_guess(
+    state: &AppState,
+    conn: &mut PgConnection,
+    session_id: Uuid,
+    fund_id: Uuid,
+    memo: &str,
+    payer_name: &str,
+    amount: i64,
+) -> ApiResult<Option<(Uuid, String)>> {
+    let sql = format!(
+        "SELECT o.id, u.display_name, (o.amount_due - {PAID_SQL}) FROM obligations o
+           JOIN periods pe ON pe.id = o.period_id JOIN users u ON u.id = o.user_id
+          WHERE pe.fund_id = $1 AND o.parent_id IS NULL AND o.amount_due > {PAID_SQL}
+          ORDER BY pe.no, u.display_name"
+    );
+    let rows: Vec<(Uuid, String, i64)> = store::sqlx::query_as(&sql).bind(fund_id).fetch_all(&mut *conn).await?;
+    if rows.is_empty() || (memo.trim().is_empty() && payer_name.is_empty()) {
+        return Ok(None);
+    }
+    let cands: Vec<ai::reconcile::Candidate> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| ai::reconcile::Candidate { id: format!("c{}", i + 1), name: r.1.clone(), remaining: r.2 })
+        .collect();
+    let llm = state.llm_for(session_id).await;
+    let out = ai::reconcile::match_payment(llm.as_ref(), memo, payer_name, amount, &cands).await;
+    state.log_llm(session_id, ai::reconcile::ROUTE, llm.as_ref(), &out).await;
+    Ok(out
+        .value
+        .accepted(&cands)
+        .and_then(|c| cands.iter().position(|x| x.id == c.id))
+        .map(|i| (rows[i].0, rows[i].1.clone())))
 }
 
 #[derive(Deserialize)]
@@ -327,7 +393,10 @@ pub async fn assign(
     if owner_id != ctx.user.0 {
         return Err(ApiError::NotFound("không tìm thấy khoản tiền"));
     }
-    if current.is_some() {
+    // Agent khớp (`match = ai`) thì chủ quỹ gán lại được; khớp theo mã hay đã gán tay thì không.
+    let (kind,): (String,) =
+        store::sqlx::query_as("SELECT match FROM payments WHERE id = $1").bind(id).fetch_one(&mut *tx).await?;
+    if current.is_some() && kind != "ai" {
         return Err(ApiError::Conflict("khoản tiền đã được gán"));
     }
     let ok: Option<(Uuid,)> = store::sqlx::query_as(

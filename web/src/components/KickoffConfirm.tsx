@@ -9,13 +9,22 @@ import { ActionNote, useAction } from "@/lib/useAction";
 type Confirm = Extract<AgentReply, { type: "kickoff_confirm" }>;
 type Options = Extract<TripOptions, { available: true }>;
 
+/** "Vừa budget" (BL §7.4, quyết định 01/12): dự toán không vượt budget quá 20%. */
+const OVER_BUDGET = 1.2;
+const MAX_SUGGESTIONS = 3;
+const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
+const DAYS = Array.from({ length: 14 }, (_, i) => i + 1);
+
 const hhmm = (m: number) => `${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const hours = (min: number) => (min < 60 ? `${min} phút` : `${(min / 60).toFixed(min % 60 ? 1 : 0).replace(".", ",")} giờ`);
 
 /**
- * Thẻ đề xuất khi lên kèo bằng chat (quyết định 02/12): hỏi thêm nếu cần (ai đi, budget cho ai), rồi đưa địa điểm kèm
- * giá vé và thời gian, phương tiện kèm giá, hạng chỗ ở và ăn uống. Phần vừa budget được tick sẵn; người lên kèo chỉnh,
- * thấy tổng ngay, bấm "Lên kế hoạch" → `POST /trips` với đúng lựa chọn, nhóm biểu quyết như cũ.
+ * Thẻ lên kèo bằng chat, hai tầng (gộp 02/12):
+ * 1. Hỏi đúng phần câu chưa rõ (quyết định 01/12): ai đi, budget, budget cho ai, số ngày, điểm đến (gợi ý điểm vừa
+ *    budget), khi nào đi. Agent luôn lấy đủ các thông tin này trước khi lên kế hoạch.
+ * 2. Đủ thông tin thì hiện đề xuất (quyết định 02/12): lịch chuyến xe / máy bay, hạng chỗ ở và ăn uống, địa điểm kèm
+ *    giá vé và thời gian; phần vừa budget tick sẵn, tổng cập nhật ngay. Bấm "Lên kế hoạch" → `POST /trips` với đúng
+ *    lựa chọn, không qua Router; nhóm biểu quyết như cũ.
  */
 export function KickoffConfirm({
   reply,
@@ -35,6 +44,13 @@ export function KickoffConfirm({
     return [as, ...all.filter((id) => id !== as)].slice(0, reply.people_said);
   });
   const [scope, setScope] = useState(reply.budget_scope);
+  const [days, setDays] = useState<number | null>(reply.form.days);
+  const [months, setMonths] = useState<number | null>(reply.form.depart_in_months);
+  const [destination, setDestination] = useState(reply.form.destination);
+  const [budgetText, setBudgetText] = useState("");
+  const a = useAction();
+
+  // Tầng 2: lựa chọn của điểm đến.
   const [opts, setOpts] = useState<TripOptions | null>(null);
   const [transport, setTransport] = useState<"bus" | "flight" | null>(reply.form.transport ?? null);
   const [stay, setStay] = useState(0);
@@ -42,17 +58,35 @@ export function KickoffConfirm({
   const [sights, setSights] = useState<string[]>([]);
   const [outTrip, setOutTrip] = useState<string | null>(null);
   const [backTrip, setBackTrip] = useState<string | null>(null);
-  const a = useAction();
 
-  const people = reply.ask_people ? picked.length : reply.members.length;
-  const budgetTotal = scope === "total" ? reply.budget : reply.budget * people;
+  const askDestination = reply.form.destination === "";
+  const askBudget = reply.budget === null;
+  const typed = Number(budgetText.replace(/\D/g, ""));
+  const budget = reply.budget ?? (typed > 0 ? typed : null);
+  const going = reply.ask_people ? picked.length : reply.members.length;
+  const perPerson =
+    budget === null ? null : scope === "per_person" ? budget : scope === "total" ? budget / Math.max(going, 1) : null;
+  const budgetTotal = budget === null ? 0 : scope === "total" ? budget : budget * going;
+  const suggestions =
+    perPerson === null || days === null
+      ? []
+      : reply.suggestions
+          .flatMap((s) =>
+            s.estimates.filter((e) => e.days === days).map((e) => ({ destination: s.destination, est: e.per_person })),
+          )
+          .filter((o) => o.est <= perPerson * OVER_BUDGET)
+          .sort((x, y) => Math.abs(perPerson - x.est) - Math.abs(perPerson - y.est))
+          .slice(0, MAX_SUGGESTIONS);
 
-  // Tải lựa chọn và phần tick sẵn mỗi khi số người hoặc budget đổi.
+  const ready =
+    budget !== null && scope !== null && picked.length > 0 && days !== null && months !== null && destination !== "";
+
+  // Tầng 1 đủ → tải lựa chọn và phần tick sẵn; đổi số người, ngày, budget, điểm đến thì tính lại.
   useEffect(() => {
-    if (scope === null || people === 0) return;
+    if (!ready || days === null) return;
     let live = true;
     funds
-      .tripOptions(sandbox, as, { destination: reply.form.destination, origin: reply.form.origin, days: reply.form.days, people, budget_total: budgetTotal })
+      .tripOptions(sandbox, as, { destination, origin: reply.form.origin, days, people: going, budget_total: budgetTotal })
       .then((o) => {
         if (!live) return;
         setOpts(o);
@@ -69,28 +103,30 @@ export function KickoffConfirm({
     return () => {
       live = false;
     };
-  }, [sandbox, as, reply.form.destination, reply.form.origin, reply.form.days, people, budgetTotal, scope]);
+  }, [ready, sandbox, as, destination, reply.form.origin, days, going, budgetTotal]);
 
-  const o = opts?.available ? (opts as Options) : null;
+  const o = ready && opts?.available ? (opts as Options) : null;
   const calc = useMemo(() => {
     if (!o) return null;
     const tr = o.transport.find((t) => t.kind === transport) ?? o.transport[0];
     const legs = [o.trips.out.find((t) => t.id === outTrip), o.trips.back.find((t) => t.id === backTrip)];
-    const legCost = legs[0] && legs[1] ? (legs[0].price + legs[1].price) * people : null;
+    const legCost = legs[0] && legs[1] ? (legs[0].price + legs[1].price) * going : null;
     const st = o.stay.find((s) => s.tier === stay) ?? o.stay[0];
     const fd = o.food.find((f) => f.tier === food) ?? o.food[0];
     const chosen = o.sights.filter((s) => sights.includes(s.id));
     const sub =
-      (legCost ?? (tr?.price ?? 0) * people) +
-      (st?.price ?? 0) * people * o.nights +
-      (fd?.price ?? 0) * people * o.days +
-      chosen.reduce((s, x) => s + x.price * people, 0);
+      (legCost ?? (tr?.price ?? 0) * going) +
+      (st?.price ?? 0) * going * o.nights +
+      (fd?.price ?? 0) * going * o.days +
+      chosen.reduce((s, x) => s + x.price * going, 0);
     const total = sub + Math.ceil((sub * o.buffer_pct) / 100);
     const used = chosen.reduce((s, x) => s + x.duration_min, 0) + o.travel_between_min * Math.max(0, chosen.length - o.days);
     const cap = (legs[0] && legs[1] ? windowCaps(legs[0], legs[1], o.days) : o.capacity_min).reduce((s, x) => s + x, 0);
     return { total, used, cap, over: total - budgetTotal };
-  }, [o, transport, stay, food, sights, people, budgetTotal, outTrip, backTrip]);
+  }, [o, transport, stay, food, sights, going, budgetTotal, outTrip, backTrip]);
 
+  const toggle = (id: string) => setPicked((p) => (id === as ? p : p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const toggleSight = (id: string) => setSights((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   // Đổi xe / máy bay: chọn sẵn chuyến rẻ nhất mỗi chiều của loại đó.
   const pickKind = (kind: "bus" | "flight") => {
     setTransport(kind);
@@ -98,6 +134,27 @@ export function KickoffConfirm({
     setOutTrip(o.trips.out.find((t) => t.kind === kind)?.id ?? null);
     setBackTrip(o.trips.back.find((t) => t.kind === kind)?.id ?? null);
   };
+
+  const submit = () =>
+    a.run(async () => {
+      const r = (await funds.kickoff(sandbox, as, {
+        ...reply.form,
+        destination,
+        days: days ?? 0,
+        depart_in_months: months ?? 0,
+        split_mode: reply.form.split_mode ?? undefined,
+        budget_per_person: scope === "per_person" ? (budget ?? 0) : undefined,
+        budget_total: scope === "total" ? (budget ?? 0) : undefined,
+        member_ids: reply.ask_people ? picked : [],
+        transport: transport ?? undefined,
+        selection: o ? { sight_ids: sights, stay_tier: stay, food_tier: food, out_trip_id: outTrip, back_trip_id: backTrip } : undefined,
+      })) as { fund_id?: string; text?: string };
+      // Điểm đến chưa có dữ liệu: API trả "đang tra" thay vì kế hoạch.
+      if (!r.fund_id) throw new Error(r.text ?? "Chưa lên được kế hoạch, thử lại sau ít phút.");
+      onCreated(r.fund_id);
+      return r;
+    }, "Đã lên kế hoạch. Cả nhóm vote ở tab Kế hoạch nhé.");
+
   const tripRow = (t: Trip, on: boolean, pick: () => void) => (
     <button
       key={t.id}
@@ -117,33 +174,9 @@ export function KickoffConfirm({
     </button>
   );
 
-  const toggle = (id: string) =>
-    setPicked((p) => (id === as ? p : p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const toggleSight = (id: string) => setSights((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-
-  const submit = () =>
-    a.run(async () => {
-      const r = (await funds.kickoff(sandbox, as, {
-        ...reply.form,
-        split_mode: reply.form.split_mode ?? undefined,
-        budget_per_person: scope === "per_person" ? reply.budget : undefined,
-        budget_total: scope === "total" ? reply.budget : undefined,
-        member_ids: reply.ask_people ? picked : [],
-        transport: transport ?? undefined,
-        selection: o ? { sight_ids: sights, stay_tier: stay, food_tier: food, out_trip_id: outTrip, back_trip_id: backTrip } : undefined,
-      })) as { fund_id?: string; text?: string };
-      // Điểm đến chưa có dữ liệu: API trả "đang tra" thay vì kế hoạch.
-      if (!r.fund_id) throw new Error(r.text ?? "Chưa lên được kế hoạch, thử lại sau ít phút.");
-      onCreated(r.fund_id);
-      return r;
-    }, "Đã lên kế hoạch. Cả nhóm vote ở tab Kế hoạch nhé.");
-
   return (
     <div className="space-y-3 rounded-xl border border-neutral-200 bg-white p-3 text-sm">
-      <p className="flex items-center gap-1.5 font-semibold">
-        <Icon name="pin" className="h-4 w-4 text-brand-600" />
-        {reply.form.destination} · {reply.form.days} ngày · {people} người
-      </p>
+      {/* Tầng 1: phần câu chưa rõ. */}
       {reply.ask_people && (
         <div>
           <p className="text-xs font-medium">Ai đi chuyến này?</p>
@@ -156,9 +189,24 @@ export function KickoffConfirm({
           ))}
         </div>
       )}
+      {askBudget && (
+        <label className="block">
+          <span className="text-xs font-medium">Budget (đồng)</span>
+          <input
+            className="mt-1 w-full rounded border border-neutral-200 p-1"
+            inputMode="numeric"
+            placeholder="VD: 3000000"
+            value={budgetText}
+            onChange={(e) => setBudgetText(e.target.value)}
+          />
+          {reply.budget_hint !== null && (
+            <span className="text-xs text-neutral-500">Mình đọc là {vnd(reply.budget_hint)}, bạn gõ lại cho chắc nhé.</span>
+          )}
+        </label>
+      )}
       {reply.budget_scope === null && (
         <div>
-          <p className="text-xs font-medium">Budget {vnd(reply.budget)} là:</p>
+          <p className="text-xs font-medium">{budget === null ? "Budget là:" : `Budget ${vnd(budget)} là:`}</p>
           <div className="mt-1 flex gap-2">
             <button className={scope === "total" ? "btn-primary" : "btn-ghost"} onClick={() => setScope("total")}>
               Cho cả nhóm
@@ -169,9 +217,83 @@ export function KickoffConfirm({
           </div>
         </div>
       )}
+      {reply.day_choices.length > 1 && (
+        <div>
+          <p className="text-xs font-medium">Đi mấy ngày?</p>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {reply.day_choices.map((d) => (
+              <button key={d} className={days === d ? "btn-primary" : "btn-ghost"} onClick={() => setDays(d)}>
+                {d} ngày
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {reply.day_choices.length === 0 && (
+        <label className="block">
+          <span className="text-xs font-medium">Đi mấy ngày?</span>
+          <select
+            className="mt-1 w-full rounded border border-neutral-200 p-1"
+            value={days ?? ""}
+            onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">Chọn…</option>
+            {DAYS.map((d) => (
+              <option key={d} value={d}>
+                {d} ngày
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {askDestination && (
+        <div>
+          <p className="text-xs font-medium">Điểm đến</p>
+          {perPerson === null || days === null ? (
+            <p className="text-xs text-neutral-500">Chọn budget, budget cho ai và số ngày để xem điểm vừa budget.</p>
+          ) : suggestions.length === 0 ? (
+            <p className="text-xs text-neutral-500">Chưa có điểm nào vừa {vnd(Math.round(perPerson))}/người.</p>
+          ) : (
+            <div className="mt-1 space-y-1">
+              {suggestions.map((s) => (
+                <button
+                  key={s.destination}
+                  className={`${destination === s.destination ? "btn-primary" : "btn-ghost"} w-full justify-between`}
+                  onClick={() => setDestination(s.destination)}
+                >
+                  {s.destination} · ~{vnd(s.est)}/người (ước tính)
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {reply.form.depart_in_months === null && (
+        <label className="block">
+          <span className="text-xs font-medium">Khi nào đi?</span>
+          <select
+            className="mt-1 w-full rounded border border-neutral-200 p-1"
+            value={months ?? ""}
+            onChange={(e) => setMonths(e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">Chọn…</option>
+            {MONTHS.map((m) => (
+              <option key={m} value={m}>
+                {m} tháng nữa
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
+      {/* Tầng 2: đề xuất khi đã đủ thông tin. */}
+      {!ready && <p className="text-[11px] text-neutral-500">Điền đủ phần trên để xem phương tiện, chỗ ở và địa điểm đề xuất.</p>}
       {o && (
         <>
+          <p className="flex items-center gap-1.5 border-t border-neutral-100 pt-2 font-semibold">
+            <Icon name="pin" className="h-4 w-4 text-brand-600" />
+            {o.destination} · {o.days} ngày · {going} người
+          </p>
           <div>
             <p className="text-xs font-medium">Phương tiện (từ {o.origin}, giá một chiều mỗi người · giá giả lập)</p>
             <div className="mt-1 grid grid-cols-2 gap-1">
@@ -183,7 +305,9 @@ export function KickoffConfirm({
                 >
                   {t.kind === "bus" ? "Xe" : "Máy bay"}
                   {t.travel_min && <span className="font-normal text-neutral-500"> · {hours(t.travel_min)}</span>}
-                  {o.recommended.transport === t.kind && <span className="ml-1 rounded-full bg-emerald-100 px-1.5 text-[10px] font-normal text-emerald-800">gợi ý</span>}
+                  {o.recommended.transport === t.kind && (
+                    <span className="ml-1 rounded-full bg-emerald-100 px-1.5 text-[10px] font-normal text-emerald-800">gợi ý</span>
+                  )}
                 </button>
               ))}
             </div>
@@ -260,14 +384,14 @@ export function KickoffConfirm({
           )}
         </>
       )}
-      {opts && !opts.available && <p className="text-xs text-neutral-500">Chưa có dữ liệu {reply.form.destination}. Bấm để agent tra rồi lên kế hoạch.</p>}
+      {ready && opts && !opts.available && <p className="text-xs text-neutral-500">Chưa có dữ liệu {destination}. Bấm để agent tra rồi lên kế hoạch.</p>}
 
       <button
         className="btn-primary w-full"
-        disabled={a.busy || scope === null || picked.length === 0 || (calc !== null && calc.used > calc.cap)}
+        disabled={a.busy || !ready || (calc !== null && calc.used > calc.cap)}
         onClick={submit}
       >
-        Lên kế hoạch cho {people} người
+        Lên kế hoạch cho {going} người
       </button>
       <ActionNote message={a.message} />
     </div>

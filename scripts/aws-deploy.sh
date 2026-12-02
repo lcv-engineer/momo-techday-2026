@@ -4,6 +4,9 @@
 set -euo pipefail
 export AWS_REGION="${AWS_REGION:-ap-southeast-2}"
 REPO=lcv-engineer/momo-techday-2026
+# Repo bật "immutable subject" cho OIDC: sub có dạng repo:<owner>@<owner_id>/<repo>@<repo_id>:ref:...
+# (xem: gh api repos/$REPO/actions/oidc/customization/sub). Chấp nhận cả dạng cũ lẫn dạng này, chỉ nhánh main.
+REPO_IMMUTABLE=lcv-engineer@317939469/momo-techday-2026@1465511421
 ROLE=thuquy-github-deploy
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 OIDC="arn:aws:iam::$ACCOUNT:oidc-provider/token.actions.githubusercontent.com"
@@ -22,7 +25,8 @@ INSTANCE=$(aws ec2 describe-instances --filters Name=tag:Name,Values=thuquy-prod
 TRUST="{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"$OIDC\"},
   \"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringEquals\":{
   \"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\",
-  \"token.actions.githubusercontent.com:sub\":\"repo:$REPO:ref:refs/heads/main\"}}}]}"
+  \"token.actions.githubusercontent.com:sub\":[\"repo:$REPO:ref:refs/heads/main\",
+    \"repo:$REPO_IMMUTABLE:ref:refs/heads/main\"]}}}]}"
 if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
   aws iam update-assume-role-policy --role-name "$ROLE" --policy-document "$TRUST"
 else

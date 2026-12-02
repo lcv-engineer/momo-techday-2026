@@ -2,7 +2,7 @@
 //! Mô phỏng một chuyển khoản ngân hàng vào quỹ, khớp nghĩa vụ theo mã.
 //!
 //! Giới hạn 30 request/phút mỗi mã khi có `RATE_LIMIT_TABLE` (TS §6, §13).
-//! shortcut: chưa có Turnstile (TS §13); mã 80 bit ngẫu nhiên, hết hạn cùng sandbox. Thêm trước khi mở ra internet.
+//! Turnstile (TS §13) bật khi có `TURNSTILE_SECRET`; mã 80 bit ngẫu nhiên, hết hạn cùng sandbox.
 
 use axum::{
     extract::{Path, State},
@@ -101,6 +101,8 @@ pub struct SubmitReq {
     #[serde(default)]
     payer_name: String,
     idempotency_key: String,
+    #[serde(default)]
+    turnstile_token: Option<String>,
 }
 
 /// `POST /pay/:code`: tiền đi từ "ngân hàng" (tài khoản hệ thống của sandbox) vào quỹ.
@@ -114,6 +116,7 @@ pub async fn submit(
     }
     let payer_name: String = req.payer_name.trim().chars().take(100).collect();
     admit(&state, &code).await?;
+    state.turnstile.check(req.turnstile_token.as_deref()).await?;
     let mut tx = state.pool.begin().await?;
     let t = find(&mut tx, &code, true).await?;
     if !matches!(t.fund_status.as_str(), "collecting" | "spending" | "confirming") {

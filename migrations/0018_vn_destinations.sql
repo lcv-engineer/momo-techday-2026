@@ -15,6 +15,13 @@ ALTER TABLE service_catalog ADD COLUMN travel_min INT CHECK (travel_min > 0);
 UPDATE service_catalog SET travel_min = 420, from_place = 'TP.HCM'
  WHERE id = '00000000-0000-4000-8000-00000000da01';
 
+-- Nha Trang, Vũng Tàu: 0013_seed_destinations (nhánh main) có dòng chung giá giả lập chưa đối chiếu nguồn; bản có nguồn
+-- bên dưới thay thế (cho nghỉ, không xóa vì kế hoạch cũ còn tham chiếu). Phan Thiết, Cần Thơ giữ nguyên.
+UPDATE service_catalog SET retired = true
+ WHERE id IN ('00000000-0000-4000-8000-0000000b0101', '00000000-0000-4000-8000-0000000b0102',
+              '00000000-0000-4000-8000-0000000b0103', '00000000-0000-4000-8000-0000000b0401',
+              '00000000-0000-4000-8000-0000000b0402', '00000000-0000-4000-8000-0000000b0403');
+
 -- Đà Nẵng: dữ liệu agent tra ngày 01/12 được thay bằng bản có nguồn bên dưới (giữ dòng, kế hoạch cũ còn tham chiếu).
 UPDATE service_catalog SET retired = true WHERE destination = 'Đà Nẵng' AND origin_kind = 'research';
 
@@ -219,4 +226,7 @@ INSERT INTO price_estimates (destination, category, per_person_per_day, source_u
     ('Sa Pa', 'food', 300000, 'https://sunparadiseland.com/SunParadiseLandSaPa/tin-tuc/di-sa-pa-2-ngay-1-dem-gia-bao-nhieu-goi-y-muc-ngan-sach-cu-the-29204'),
     -- Homestay/căn hộ 500.000–1.200.000/đêm → 850.000 ÷ 2 (17/04/2026); ăn tầm trung 300.000–500.000/ngày (18/09/2026)
     ('Vũng Tàu', 'stay', 420000, 'https://mia.vn/cam-nang-du-lich/du-lich-vung-tau-12052'),
-    ('Vũng Tàu', 'food', 300000, 'https://www.vietnamtourism.com/vi/vung-tau-bai-bien-ma-dan-sai-gon-thuc-su-i');
+    ('Vũng Tàu', 'food', 300000, 'https://www.vietnamtourism.com/vi/vung-tau-bai-bien-ma-dan-sai-gon-thuc-su-i')
+-- Nha Trang / Vũng Tàu đã có giá ăn uống giả lập từ 0013_seed_destinations: ghi đè bằng giá có nguồn.
+ON CONFLICT (destination, category) DO UPDATE
+    SET per_person_per_day = EXCLUDED.per_person_per_day, source_url = EXCLUDED.source_url;

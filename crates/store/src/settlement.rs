@@ -342,13 +342,36 @@ pub async fn settle_fund(conn: &mut PgConnection, fund_id: Uuid, now: DateTime<U
         return Err(StoreError::State("còn tiền trong quỹ chưa gán người góp"));
     }
 
+    // Tiền sang chuyến sau: người giữ không được hoàn; người trừ vào chuyến sau không phải góp ngay,
+    // nếu tiền giữ đủ bù (không đủ thì coi như không chọn trừ).
+    let choices: Vec<(Uuid, String)> = sqlx::query_as("SELECT user_id, kind FROM carry_choices WHERE fund_id = $1")
+        .bind(fund_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    let chose = |u: Uuid, k: &str| choices.iter().any(|c| c.0 == u && c.1 == k);
+    let keepers: Vec<&Row> = t.rows.iter().filter(|r| r.balance > 0 && chose(r.user_id, "keep")).collect();
+    let mut deferrers: Vec<&Row> = t.rows.iter().filter(|r| r.balance < 0 && chose(r.user_id, "defer")).collect();
+    let kept: i64 = keepers.iter().filter(|r| r.user_id != owner).map(|r| r.balance).sum();
+    let owner_keeps = keepers.iter().any(|r| r.user_id == owner);
+    let deferred: i64 = deferrers.iter().map(|r| -r.balance).sum();
+    if deferred
+        > kept + if owner_keeps { t.rows.iter().find(|r| r.user_id == owner).map_or(0, |r| r.balance) } else { 0 }
+    {
+        deferrers.clear();
+    }
+    let deferred: i64 = deferrers.iter().map(|r| -r.balance).sum();
+    let deferred_ids: Vec<Uuid> = deferrers.iter().map(|r| r.user_id).collect();
+    let keeper_ids: Vec<Uuid> = keepers.iter().map(|r| r.user_id).collect();
+
     let mut owing: Vec<Payout> = t
         .rows
         .iter()
-        .filter(|r| r.user_id != owner && r.balance < 0)
+        .filter(|r| r.user_id != owner && r.balance < 0 && !deferred_ids.contains(&r.user_id))
         .map(|r| Payout { user_id: r.user_id, name: r.name.clone(), amount: -r.balance })
         .collect();
-    let (others, owner_part) = plan_payouts(&t.rows, owner, t.fund_balance);
+    let paid_rows: Vec<Row> =
+        t.rows.iter().filter(|r| !keeper_ids.contains(&r.user_id) || r.user_id == owner).cloned().collect();
+    let (others, owner_part) = plan_payouts(&paid_rows, owner, t.fund_balance - (kept - deferred));
     if owing.is_empty() && owner_part < 0 {
         let name = t.rows.iter().find(|r| r.user_id == owner).map(|r| r.name.clone()).unwrap_or_default();
         owing.push(Payout { user_id: owner, name, amount: -owner_part });
@@ -360,6 +383,27 @@ pub async fn settle_fund(conn: &mut PgConnection, fund_id: Uuid, now: DateTime<U
 
     let mut payouts = others;
     let owner_rounded = t.rows.iter().find(|r| r.user_id == owner).map_or(0, |r| r.balance.max(0) / 1_000 * 1_000);
+    // Ghi số giữ / số trừ để quỹ chuyến sau dùng.
+    for r in &keepers {
+        let amount = if r.user_id == owner { owner_part } else { r.balance };
+        if amount > 0 {
+            sqlx::query("UPDATE carry_choices SET amount = $3 WHERE fund_id = $1 AND user_id = $2")
+                .bind(fund_id)
+                .bind(r.user_id)
+                .bind(amount)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    for r in &deferrers {
+        sqlx::query("UPDATE carry_choices SET amount = $3 WHERE fund_id = $1 AND user_id = $2")
+            .bind(fund_id)
+            .bind(r.user_id)
+            .bind(-r.balance)
+            .execute(&mut *conn)
+            .await?;
+    }
+    let owner_part = if owner_keeps { 0 } else { owner_part };
     if owner_part > 0 {
         let name = t.rows.iter().find(|r| r.user_id == owner).map(|r| r.name.clone()).unwrap_or_default();
         payouts.push(Payout { user_id: owner, name, amount: owner_part });
@@ -409,6 +453,10 @@ pub async fn settle_fund(conn: &mut PgConnection, fund_id: Uuid, now: DateTime<U
             " Phần lẻ {} do làm tròn xuống 1.000đ cộng vào phần của chủ quỹ.",
             fmt_vnd(owner_extra)
         ));
+    }
+    let reserved = crate::balance(conn, AccountId(account)).await?;
+    if reserved > 0 {
+        text.push_str(&format!(" Giữ {} cho chuyến sau theo lựa chọn của từng người.", fmt_vnd(reserved)));
     }
     text.push_str(" Xem báo cáo và Trip Wrapped ở tab Tất toán.");
     let card = json!({ "type": "settlement", "fund_id": fund_id });

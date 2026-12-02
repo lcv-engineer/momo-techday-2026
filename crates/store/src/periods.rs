@@ -41,20 +41,33 @@ pub async fn open_trip_period(
     if inserted == 0 {
         return Ok(0);
     }
+    // Hết hạn kỳ: kiểm tiến độ quỹ và người trễ 2 kỳ (TS §7 `progress_check`, `pact_late`).
+    schedule_job(
+        conn,
+        session_id,
+        Some(fund_id),
+        "progress_check",
+        due,
+        serde_json::json!({ "fund_id": fund_id, "no": no }),
+    )
+    .await?;
     // Tín dụng = đã góp (được tính) − đã phải góp ở các kỳ trước.
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
+    // Kỳ 1 của quỹ chuyến sau: `carry` = tiền mang từ chuyến trước (+) hoặc phần trừ vào chuyến này (−).
+    let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(&format!(
         "SELECT m.user_id,
                 COALESCE((SELECT SUM({PAID_SQL}) - SUM(o.amount_due) FROM obligations o JOIN periods pe ON pe.id = o.period_id
-                           WHERE pe.fund_id = m.fund_id AND o.user_id = m.user_id AND o.parent_id IS NULL), 0)::BIGINT
+                           WHERE pe.fund_id = m.fund_id AND o.user_id = m.user_id AND o.parent_id IS NULL), 0)::BIGINT,
+                CASE WHEN $2 = 1 THEN m.carry ELSE 0 END
            FROM fund_members m JOIN funds f ON f.id = m.fund_id
           WHERE m.fund_id = $1 AND m.left_at IS NULL AND m.user_id IS DISTINCT FROM f.honoree_id"
     ))
     .bind(fund_id)
+    .bind(no)
     .fetch_all(&mut *conn)
     .await?;
     let mut created = 0;
-    for (user_id, credit) in rows {
-        let amount = monthly - credit.max(0);
+    for (user_id, credit, carry) in rows {
+        let amount = monthly - credit.max(0) + (-carry).max(0);
         if amount <= 0 {
             continue;
         }
@@ -70,6 +83,21 @@ pub async fn open_trip_period(
         .bind(new_pay_code())
         .execute(&mut *conn)
         .await?;
+        if carry > 0 {
+            // Tiền đã nằm trong quỹ từ lúc tạo (chuyển từ chuyến trước), nên không có giao dịch mới.
+            sqlx::query(
+                "INSERT INTO payments (id, fund_id, source, amount, memo, payer_user_id, obligation_id, match, created_at_sim)
+                 VALUES ($1,$2,'carry',$3,'giữ từ chuyến trước',$4,$5,'code',$6)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(fund_id)
+            .bind(carry)
+            .bind(user_id)
+            .bind(ob_id)
+            .bind(now)
+            .execute(&mut *conn)
+            .await?;
+        }
         for (i, at) in period_remind_times(due, now).into_iter().enumerate() {
             let payload = serde_json::json!({ "obligation_id": ob_id, "n": i + 1 });
             schedule_job(conn, session_id, Some(fund_id), "remind", at, payload).await?;

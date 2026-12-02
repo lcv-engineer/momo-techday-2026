@@ -4,6 +4,7 @@ mod rate_limit;
 mod receipts;
 mod routes;
 mod state;
+mod turnstile;
 
 use std::{net::SocketAddr, sync::Arc};
 
@@ -30,6 +31,7 @@ async fn main() -> anyhow::Result<()> {
         limiter: Arc::new(rate_limit::RateLimiter::from_env().await),
         receipts: Arc::new(receipts::Receipts::from_env().await),
         researcher: ai::research::Researcher::from_env().map(Arc::new),
+        turnstile: Arc::new(turnstile::Turnstile::from_env()),
     };
     tracing::info!(model = state.llm.model(), "LLM client ready");
 

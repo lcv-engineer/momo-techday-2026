@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 
+import { Turnstile } from "@/components/Turnstile";
 import { shop, ShopView, SwipeResult, vnd } from "@/lib/api";
 
 const statusLabel: Record<string, string> = {
@@ -37,6 +38,7 @@ export default function ShopPage({ params }: { params: Promise<{ code: string }>
   const [busy, setBusy] = useState(false);
   // Một khóa cho mỗi lần bấm trả; đổi sau khi xong để lần quẹt sau là khoản mới.
   const [key, setKey] = useState(() => crypto.randomUUID());
+  const [token, setToken] = useState<string | null>(null);
 
   const load = useCallback(
     () =>
@@ -63,11 +65,12 @@ export default function ShopPage({ params }: { params: Promise<{ code: string }>
     setBusy(true);
     setError(null);
     try {
-      const v = await shop.submit(code, merchant, n, mine, key);
+      const v = await shop.submit(code, merchant, n, mine, key, token);
       setView(v);
       setResult(v.result ?? null);
       setAmount("");
       setKey(crypto.randomUUID());
+      setToken(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Không trả được");
     } finally {
@@ -116,6 +119,8 @@ export default function ShopPage({ params }: { params: Promise<{ code: string }>
                     <input type="radio" checked={mine} onChange={() => setMine(true)} /> Của riêng tôi
                   </label>
                 </div>
+                {/* key đổi sau mỗi lần trả: token Turnstile chỉ dùng một lần */}
+                <Turnstile key={key} onToken={setToken} />
                 <button className="btn-primary mt-3 w-full" disabled={busy} onClick={submit}>
                   Trả bằng tiền quỹ
                 </button>

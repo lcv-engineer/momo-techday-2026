@@ -9,9 +9,25 @@ pub fn daily(remaining: i64, days_left: i64, people: i64) -> i64 {
     remaining / days_left / people / 10_000 * 10_000
 }
 
+/// Phần của người quẹt trong một khoản quẹt (tính vào hạn mức ngày, quyết định 30/11):
+/// khoản chung chia đều cho `present` người có mặt, làm tròn lên; khoản riêng (`present` = 1) tính đủ.
+pub fn swiper_share(amount: i64, present: i64) -> i64 {
+    if present <= 1 {
+        return amount;
+    }
+    (amount + present - 1) / present
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_swipe_counts_own_share() {
+        assert_eq!(swiper_share(1_200_000, 5), 240_000);
+        assert_eq!(swiper_share(100_000, 3), 33_334);
+        assert_eq!(swiper_share(50_000, 1), 50_000);
+    }
 
     #[test]
     fn dalat_first_day() {

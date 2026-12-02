@@ -9,6 +9,7 @@ import { FundView } from "@/components/FundView";
 import { Icon } from "@/components/Icon";
 import { KickoffConfirm } from "@/components/KickoffConfirm";
 import { OwnerView } from "@/components/OwnerView";
+import { NeedTime } from "@/components/NeedTime";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
 import { SettleView } from "@/components/SettleView";
@@ -84,6 +85,8 @@ export function MemberPhone({
   const [prefill, setPrefill] =
     useState<Extract<AgentReply, { type: "form" }>["prefill"]>(undefined);
   const [proposal, setProposal] = useState<string | null>(null);
+  // "Chuyến sau đi đâu?": quỹ cũ mang tiền giữ lại sang chuyến mới lên kèo bằng form.
+  const [carryFrom, setCarryFrom] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [openBill, setOpenBill] = useState<string | null>(null);
   const [askBills, setAskBills] = useState<
@@ -94,6 +97,10 @@ export function MemberPhone({
     AgentReply,
     { type: "kickoff_confirm" }
   > | null>(null);
+  // Mỗi thẻ mới một key: thẻ giữ lựa chọn trong state, không được dùng lại state của thẻ trước.
+  const [confirmKey, setConfirmKey] = useState(0);
+  // "Đang kẹt": agent trả về khoản của chính người nhắn, hiện chia đợt / lùi hạn ngay trong chat.
+  const [needTime, setNeedTime] = useState<string | null>(null);
   const showBill = (id: string) => {
     setOpenBill(id);
     setTab("bill");
@@ -151,7 +158,14 @@ export function MemberPhone({
         setShowForm(true);
       }
       setAskBills(res.reply.type === "bill_ask" ? res.reply.bills : []);
-      setConfirm(res.reply.type === "kickoff_confirm" ? res.reply : null);
+      setNeedTime(
+        res.reply.type === "need_time" ? res.reply.obligation_id : null,
+      );
+      // Câu ngoài luồng (trả lời dạng text) không xoá thẻ lên kèo đang mở.
+      if (res.reply.type === "kickoff_confirm") {
+        setConfirm(res.reply);
+        setConfirmKey((k) => k + 1);
+      } else if (res.reply.type !== "text") setConfirm(null);
       setBooking(res.reply.type === "booking_list");
       if ("vote_id" in res.reply) {
         onFundCreated(res.reply.fund_id);
@@ -179,6 +193,7 @@ export function MemberPhone({
         return;
       }
       setResearch(null);
+      setCarryFrom(null);
       say(false, "Đã lên kế hoạch. Cả nhóm vote ở tab Kế hoạch nhé.");
       onFundCreated(r.fund_id);
       setTab("plan");
@@ -198,6 +213,7 @@ export function MemberPhone({
       budget_per_person: Number(d.get("budget")),
       depart_in_months: Number(d.get("months")),
       split_mode: d.get("split") === "items" ? "items" : "equal",
+      ...(carryFrom ? { carry_from: carryFrom } : {}),
     });
   };
 
@@ -308,6 +324,24 @@ export function MemberPhone({
                   {m.status === "draft" && " · nháp, chờ chủ quỹ duyệt"}
                 </p>
                 <p className="whitespace-pre-line">{m.text}</p>
+                {m.status === "draft" && (
+                  <button
+                    className="btn-primary mt-1"
+                    disabled={busy}
+                    onClick={() =>
+                      funds
+                        .approveMessage(sandbox, user.id, m.id)
+                        .then(refresh, (err) =>
+                          say(
+                            false,
+                            err instanceof Error ? err.message : "Lỗi",
+                          ),
+                        )
+                    }
+                  >
+                    Duyệt và gửi
+                  </button>
+                )}
                 {m.card && (
                   <FeedCard
                     card={m.card}
@@ -342,8 +376,16 @@ export function MemberPhone({
                 ))}
               </div>
             )}
+            {needTime && (
+              <NeedTime
+                sandbox={sandbox}
+                as={user.id}
+                obligationId={needTime}
+              />
+            )}
             {confirm && (
               <KickoffConfirm
+                key={confirmKey}
                 reply={confirm}
                 sandbox={sandbox}
                 as={user.id}
@@ -400,7 +442,11 @@ export function MemberPhone({
                 onSubmit={submitKickoff}
                 className="space-y-2 rounded-xl border border-neutral-200 p-2"
               >
-                <p className="text-xs font-medium">Lên kèo chuyến đi</p>
+                <p className="text-xs font-medium">
+                  {carryFrom
+                    ? "Chuyến sau (mang theo tiền giữ lại)"
+                    : "Lên kèo chuyến đi"}
+                </p>
                 <input
                   name="destination"
                   className="input"
@@ -529,6 +575,11 @@ export function MemberPhone({
           as={user.id}
           fundId={fundId}
           closed={fund.status === "closed"}
+          onNextTrip={(from) => {
+            setCarryFrom(from);
+            setShowForm(true);
+            setTab("chat");
+          }}
         />
       )}
       {tab === "bill" && fundId && (

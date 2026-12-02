@@ -185,6 +185,7 @@ export type Fund = {
   balance: number;
   target: number;
   collected: number;
+  waiting: boolean;
   paid: string[];
   in_progress: string[];
   cash_pending: { payment_id: string; name: string; amount: number }[];
@@ -211,6 +212,7 @@ export type Fund = {
     amount: number;
     memo: string;
     payer_name: string;
+    ai_matched_to: string | null;
   }[];
 };
 
@@ -334,18 +336,27 @@ export type AgentReply =
   | { type: "bill_updated"; text: string; expense_id: string }
   /** "mua vé" của chủ quỹ: hiện danh sách tick chọn của quỹ `fund_id`. */
   | { type: "booking_list"; text: string; fund_id: string }
+  | { type: "need_time"; text: string; obligation_id: string }
   | {
       type: "kickoff_confirm";
       text: string;
+      /** `destination` rỗng: chọn trong `suggestions`. `days` null: chọn trong `day_choices`. `depart_in_months` null: chọn. */
       form: {
         destination: string;
         origin: string | null;
-        days: number;
-        depart_in_months: number;
+        days: number | null;
+        depart_in_months: number | null;
         split_mode: "equal" | "items" | null;
         transport: "bus" | "flight" | null;
       };
-      budget: number;
+      day_choices: number[];
+      suggestions: {
+        destination: string;
+        estimates: { days: number; per_person: number }[];
+      }[];
+      /** null: nhập trong thẻ. `budget_hint`: số AI đọc mà Guard không thấy trong câu, chỉ để hiện chữ phụ. */
+      budget: number | null;
+      budget_hint: number | null;
       budget_scope: "per_person" | "total" | null;
       people_said: number | null;
       ask_people: boolean;
@@ -386,9 +397,18 @@ export type KickoffForm = {
     out_trip_id?: string | null;
     back_trip_id?: string | null;
   };
+  /** "Chuyến sau đi đâu?": quỹ đã tất toán, chuyển phần tiền giữ lại sang quỹ mới. */
+  carry_from?: string;
 };
 
-export type Trip = { id: string; kind: "bus" | "flight"; name: string; price: number; depart_min: number; duration_min: number };
+export type Trip = {
+  id: string;
+  kind: "bus" | "flight";
+  name: string;
+  price: number;
+  depart_min: number;
+  duration_min: number;
+};
 
 /** `GET /trips/options`: giá đi lại khứ hồi/người, chỗ ở/người/đêm, ăn/người/ngày, vé/người. */
 export type TripOptions =
@@ -402,10 +422,21 @@ export type TripOptions =
       nights: number;
       budget_total: number;
       buffer_pct: number;
-      transport: { kind: "bus" | "flight"; name: string; price: number; travel_min: number | null }[];
+      transport: {
+        kind: "bus" | "flight";
+        name: string;
+        price: number;
+        travel_min: number | null;
+      }[];
       stay: { tier: number; label: string; price: number }[];
       food: { tier: number; label: string; price: number }[];
-      sights: { id: string; name: string; price: number; duration_min: number; area: string | null }[];
+      sights: {
+        id: string;
+        name: string;
+        price: number;
+        duration_min: number;
+        area: string | null;
+      }[];
       capacity_min: number[];
       travel_between_min: number;
       /** Lịch chuyến một chiều (giá giả lập có căn cứ): chiều đi ngày đầu, chiều về ngày cuối. */
@@ -443,6 +474,8 @@ export const funds = {
     call<{ items: FundSummary[] }>("/funds", { sandbox: sb, as }),
   get: (sb: Sandbox, as: string, id: string) =>
     call<Fund>(`/funds/${id}`, { sandbox: sb, as }),
+  approveMessage: (sb: Sandbox, as: string, messageId: string) =>
+    post(`/messages/${messageId}/approve`, sb, as),
   feed: (sb: Sandbox, as: string, id: string) =>
     call<{ items: FeedItem[]; now_sim: string }>(`/funds/${id}/feed`, {
       sandbox: sb,
@@ -477,7 +510,7 @@ export const funds = {
     sb: Sandbox,
     as: string,
     obligationId: string,
-    option: "installment" | "defer",
+    option: "installment" | "defer" | "bnpl",
     parts?: 2 | 3,
   ) =>
     post(`/obligations/${obligationId}/need-time`, sb, as, { option, parts }),
@@ -503,7 +536,17 @@ export const funds = {
   kickoff: (sb: Sandbox, as: string, form: KickoffForm) =>
     post("/trips", sb, as, form),
   /** Thẻ đề xuất: lựa chọn của điểm đến kèm giá và phần tick sẵn vừa budget. */
-  tripOptions: (sb: Sandbox, as: string, q: { destination: string; origin?: string | null; days: number; people: number; budget_total: number }) =>
+  tripOptions: (
+    sb: Sandbox,
+    as: string,
+    q: {
+      destination: string;
+      origin?: string | null;
+      days: number;
+      people: number;
+      budget_total: number;
+    },
+  ) =>
     call<TripOptions>(
       `/trips/options?${new URLSearchParams({
         destination: q.destination,
@@ -709,11 +752,20 @@ export type Settlement = {
   unassigned?: number;
   open_bills?: string[];
   can_settle?: boolean;
+  carry: {
+    my_choice: "keep" | "defer" | null;
+    kept_total: number;
+    can_defer: boolean;
+    carried_to: string | null;
+    reserved: number;
+  };
 };
 
 export type Report = {
   title: string;
   summary: string;
+  highlights: string[];
+  ai_written: boolean;
   income: { source: string; amount: number }[];
   income_total: number;
   expenses: {
@@ -737,6 +789,7 @@ export type Wrapped = {
   title: string;
   destination: string | null;
   lines: string[];
+  ai_written: boolean;
 };
 
 export type Settled =
@@ -762,6 +815,12 @@ export const settlement = {
   ) => post(`/funds/${fundId}/settlement/confirm`, sb, as, { status, note }),
   resend: (sb: Sandbox, as: string, fundId: string) =>
     post(`/funds/${fundId}/settlement/resend`, sb, as),
+  carry: (
+    sb: Sandbox,
+    as: string,
+    fundId: string,
+    choice: "keep" | "defer" | null,
+  ) => post(`/funds/${fundId}/settlement/carry`, sb, as, { choice }),
   settle: (sb: Sandbox, as: string, fundId: string) =>
     call<Settled>(`/funds/${fundId}/settle`, {
       method: "POST",
@@ -848,6 +907,7 @@ export const shop = {
     amount: number,
     mine: boolean,
     key: string,
+    turnstile: string | null,
   ) =>
     call<ShopView>(`/shop/${encodeURIComponent(code)}`, {
       method: "POST",
@@ -856,19 +916,27 @@ export const shop = {
         amount,
         mine,
         idempotency_key: key,
+        turnstile_token: turnstile,
       }),
     }),
 };
 
 export const pay = {
   show: (code: string) => call<PayView>(`/pay/${encodeURIComponent(code)}`),
-  submit: (code: string, amount: number, payerName: string, key: string) =>
+  submit: (
+    code: string,
+    amount: number,
+    payerName: string,
+    key: string,
+    turnstile: string | null,
+  ) =>
     call<PayView>(`/pay/${encodeURIComponent(code)}`, {
       method: "POST",
       body: JSON.stringify({
         amount,
         payer_name: payerName,
         idempotency_key: key,
+        turnstile_token: turnstile,
       }),
     }),
 };

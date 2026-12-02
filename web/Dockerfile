@@ -10,6 +10,9 @@ COPY . .
 # NEXT_PUBLIC_* được nhúng lúc build.
 ARG NEXT_PUBLIC_API_URL=http://localhost:8080
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# Trống = không có Turnstile (api cũng bỏ qua khi chưa có TURNSTILE_SECRET).
+ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY=
+ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY
 RUN npm run build
 
 FROM node:22-bookworm-slim AS run

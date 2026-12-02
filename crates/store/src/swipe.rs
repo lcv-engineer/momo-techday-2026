@@ -86,7 +86,8 @@ pub async fn allowance(
     }))
 }
 
-/// Tiền quỹ thành viên đã quẹt hôm nay (giờ Việt Nam), chỉ khoản đã trả.
+/// Phần của thành viên trong các khoản đã quẹt hôm nay (giờ Việt Nam), chỉ khoản đã trả.
+/// Khoản chung chỉ tính phần chia đều của người quẹt (`domain::allowance::swiper_share`).
 pub async fn swiped_today(
     conn: &mut PgConnection,
     fund_id: Uuid,
@@ -94,8 +95,10 @@ pub async fn swiped_today(
     now: DateTime<Utc>,
 ) -> Result<i64, StoreError> {
     let (sum,): (i64,) = sqlx::query_as(
-        "SELECT COALESCE(SUM(amount), 0)::BIGINT FROM expenses
-          WHERE fund_id = $1 AND created_by = $2 AND swipe AND status = 'paid' AND created_at_sim >= $3",
+        "SELECT COALESCE(SUM(CEIL(e.amount::NUMERIC / GREATEST(
+                  (SELECT COUNT(*) FROM expense_present p WHERE p.expense_id = e.id), 1))), 0)::BIGINT
+           FROM expenses e
+          WHERE e.fund_id = $1 AND e.created_by = $2 AND e.swipe AND e.status = 'paid' AND e.created_at_sim >= $3",
     )
     .bind(fund_id)
     .bind(user)
@@ -289,7 +292,7 @@ pub async fn swipe(
     .execute(&mut *conn)
     .await?;
     // Của riêng: chỉ người quẹt chịu. Chung: cả nhóm có mặt, sửa được như bill.
-    sqlx::query(
+    let present = sqlx::query(
         "INSERT INTO expense_present (expense_id, user_id)
          SELECT $1, m.user_id FROM fund_members m JOIN funds f ON f.id = m.fund_id
           WHERE m.fund_id = $2 AND m.left_at IS NULL AND m.user_id IS DISTINCT FROM f.honoree_id
@@ -300,7 +303,9 @@ pub async fn swipe(
     .bind(req.mine)
     .bind(s.user_id)
     .execute(&mut *conn)
-    .await?;
+    .await?
+    .rows_affected();
+    let share = domain::allowance::swiper_share(req.amount, present as i64);
 
     let amount_text = fmt_vnd(req.amount);
     let same = same_payee_24h(conn, s.fund_id, &merchant, now).await?;
@@ -319,7 +324,7 @@ pub async fn swipe(
 
     let limit = daily_limit(conn, s.fund_id, s.limit, now).await?;
     let used = swiped_today(conn, s.fund_id, s.user_id, now).await?;
-    if used + req.amount > limit {
+    if used + share > limit {
         let until = now + Duration::minutes(APPROVE_MINUTES);
         sqlx::query("UPDATE expenses SET approve_until_sim = $2 WHERE id = $1")
             .bind(expense_id)
@@ -329,9 +334,10 @@ pub async fn swipe(
         schedule_job(conn, s.session_id, Some(s.fund_id), "swipe_expire", until, json!({ "expense_id": expense_id }))
             .await?;
         let text = format!(
-            "{} muốn quẹt {amount_text} từ quỹ tại {merchant}, vượt hạn mức hôm nay {} (đã quẹt {}). \
+            "{} muốn quẹt {amount_text} từ quỹ tại {merchant} (phần của mình {}), vượt hạn mức hôm nay {} (đã dùng {}). \
              Một thành viên khác bấm Duyệt trong {APPROVE_MINUTES} phút, không thì khoản này tự hủy.",
             s.name,
+            fmt_vnd(share),
             fmt_vnd(limit),
             fmt_vnd(used)
         );
