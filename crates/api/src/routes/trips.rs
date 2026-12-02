@@ -105,6 +105,8 @@ pub(crate) struct CatalogRow {
     pub(crate) direction: Option<String>,
     /// Giờ khởi hành, phút từ 0:00.
     pub(crate) depart_min: Option<i32>,
+    /// Điểm tham quan (migration 0025): ảnh Wikimedia Commons (tác giả, giấy phép) và đoạn giới thiệu có nguồn.
+    pub(crate) media: Option<Value>,
 }
 
 /// Đi xe tối đa bao lâu một chiều thì agent còn gợi ý xe (quyết định 02/12); xa hơn thì gợi ý máy bay.
@@ -148,13 +150,24 @@ pub(crate) async fn load_pricing(
     destination: &str,
     origin: &str,
 ) -> ApiResult<Option<Pricing>> {
-    type Row =
-        (Uuid, String, String, i64, String, Option<i32>, Option<String>, Option<i32>, Option<String>, Option<i32>);
+    type Row = (
+        Uuid,
+        String,
+        String,
+        i64,
+        String,
+        Option<i32>,
+        Option<String>,
+        Option<i32>,
+        Option<String>,
+        Option<i32>,
+        Option<Value>,
+    );
     let rows: Vec<Row> = store::sqlx::query_as(
-        "SELECT id, kind, name, price, destination, duration_min, area, travel_min, direction, depart_min
+        "SELECT id, kind, name, price, destination, duration_min, area, travel_min, direction, depart_min, media
            FROM service_catalog
           WHERE lower(destination) = lower($1) AND NOT retired
-            AND (kind NOT IN ('bus', 'flight') OR from_place IS NULL OR lower(from_place) = lower($2))
+            AND (kind NOT IN ('bus', 'flight', 'train') OR from_place IS NULL OR lower(from_place) = lower($2))
           ORDER BY name",
     )
     .bind(destination)
@@ -169,12 +182,24 @@ pub(crate) async fn load_pricing(
     .bind(research::STALE_DAYS as i32)
     .fetch_one(&mut *conn)
     .await?;
-    let catalog: Vec<CatalogRow> =
-        rows.into_iter()
-            .map(|(id, kind, name, price, destination, duration_min, area, travel_min, direction, depart_min)| {
-                CatalogRow { id, kind, name, price, destination, duration_min, area, travel_min, direction, depart_min }
-            })
-            .collect();
+    let catalog: Vec<CatalogRow> = rows
+        .into_iter()
+        .map(|(id, kind, name, price, destination, duration_min, area, travel_min, direction, depart_min, media)| {
+            CatalogRow {
+                id,
+                kind,
+                name,
+                price,
+                destination,
+                duration_min,
+                area,
+                travel_min,
+                direction,
+                depart_min,
+                media,
+            }
+        })
+        .collect();
     let per_day: Vec<(String, i64)> = store::sqlx::query_as(
         "SELECT category, per_person_per_day FROM price_estimates WHERE lower(destination) = lower($1) ORDER BY category",
     )
@@ -640,9 +665,10 @@ pub async fn options(
         .catalog
         .iter()
         .filter(|c| c.duration_min.is_some())
-        .map(
-            |c| json!({ "id": c.id, "name": c.name, "price": c.price, "duration_min": c.duration_min, "area": c.area }),
-        )
+        .map(|c| {
+            json!({ "id": c.id, "name": c.name, "price": c.price, "duration_min": c.duration_min, "area": c.area,
+                        "media": c.media })
+        })
         .collect();
     let capacity: Vec<u32> = (1..=q.days).map(|d| ai::planner::day_capacity(d, q.days)).collect();
     Ok(Json(json!({
@@ -893,7 +919,8 @@ fn schedule_days(p: &Pricing, plan_days: &[ai::planner::DayPlan], first_start: O
                 .zip(plan::schedule_day(start, &durations))
                 .map(|(c, (from, to))| {
                     json!({ "catalog_id": c.id, "name": c.name, "area": c.area, "price": c.price,
-                            "duration_min": c.duration_min, "start": plan::hhmm(from), "end": plan::hhmm(to) })
+                            "duration_min": c.duration_min, "start": plan::hhmm(from), "end": plan::hhmm(to),
+                            "media": c.media })
                 })
                 .collect();
             // Giờ hoạt động do Planner gợi ý: chỉ giữ dạng HH:MM hợp lệ, sai thì để trống (không đoán).
@@ -1405,6 +1432,8 @@ pub async fn execute_create_trip_fund(conn: &mut PgConnection, ctx: &Ctx, payloa
         .execute(&mut *conn)
         .await?;
     store::open_trip_period(conn, ctx.session.id, fund_id, 1, dates[0], monthly, now).await?;
+    // Nhắc giờ đi theo vé đã chọn (quyết định 03/12): tối hôm trước và trước giờ có mặt.
+    store::schedule_trip_reminders(conn, ctx.session.id, fund_id, now).await?;
     // Hạn chốt tiền: kiểm phần còn thiếu (BL §7.5).
     store::schedule_job(conn, ctx.session.id, Some(fund_id), "lock_check", lock, json!({ "fund_id": fund_id })).await?;
     if let Some(next) = dates.get(1) {
@@ -1710,6 +1739,7 @@ mod tests {
             travel_min,
             direction: None,
             depart_min: None,
+            media: None,
         }
     }
 

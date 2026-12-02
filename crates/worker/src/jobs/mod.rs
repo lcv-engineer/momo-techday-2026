@@ -8,6 +8,7 @@ mod purchase;
 mod remind;
 mod settle;
 mod swipe;
+mod trip_remind;
 
 use anyhow::Context;
 use chrono::{DateTime, NaiveTime, Timelike, Utc};
@@ -52,6 +53,7 @@ pub async fn run(conn: &mut PgConnection, job: &Job, deps: &Deps) -> anyhow::Res
         "settle_confirm_timeout" => settle::run(conn, job).await,
         "allowance" => swipe::allowance(conn, job).await,
         "swipe_expire" => swipe::expire(conn, job).await,
+        "trip_remind" => trip_remind::run(conn, job).await,
         "vote_close" => {
             let vote_id = uuid_field(&job.payload, "vote_id")?;
             store::settle_vote(conn, vote_id, job.now).await?;

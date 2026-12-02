@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Icon } from "@/components/Icon";
+import { mapsUrl, SightThumb } from "@/components/SightMedia";
 import { AgentReply, CardCtx, funds, Sandbox, Trip, TripOptions, vnd } from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
 
@@ -559,12 +560,22 @@ export function KickoffSteps({
                 <li key={s.id}>
                   <label className="flex cursor-pointer items-center gap-2 py-2 text-xs">
                     <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={sights.includes(s.id)} onChange={() => toggleSight(s.id)} />
-                    <span className="flex-1">
+                    <SightThumb media={s.media} name={s.name} />
+                    <span className="min-w-0 flex-1">
                       {s.name}
                       <span className="block text-[11px] text-neutral-500">
                         {hours(s.duration_min)}
                         {s.area && ` · ${s.area}`}
                       </span>
+                      <a
+                        href={mapsUrl(s.name, o.destination)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-medium text-brand-700"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        Xem review ›
+                      </a>
                     </span>
                     <span className="tabular-nums">{s.price > 0 ? vnd(s.price) : "Miễn phí"}</span>
                   </label>

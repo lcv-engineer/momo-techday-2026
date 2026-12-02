@@ -327,7 +327,18 @@ export type PlanDay = {
     duration_min: number;
     start: string;
     end: string;
+    media?: SightMedia | null;
   }[];
+};
+
+/** Ảnh Wikimedia Commons (tác giả, giấy phép, trang ảnh) và 1–2 câu giới thiệu từ Wikipedia (migration 0025). */
+export type SightMedia = {
+  image?: string;
+  image_page?: string;
+  credit?: string;
+  license?: string;
+  blurb?: string;
+  info_url?: string;
 };
 
 export type AgentReply =
@@ -515,6 +526,7 @@ export type TripOptions =
         price: number;
         duration_min: number;
         area: string | null;
+        media?: SightMedia | null;
       }[];
       capacity_min: number[];
       travel_between_min: number;

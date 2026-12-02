@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { BookingList } from "@/components/BookingList";
 import { Icon } from "@/components/Icon";
+import { SightCard } from "@/components/SightMedia";
 import { TripMap } from "@/components/TripMap";
 import {
   dateVn,
@@ -442,7 +443,7 @@ function Itinerary({ plan }: { plan: TripPlan }) {
                     className={`absolute -left-[5px] top-1.5 h-2 w-2 rounded-full ${row.kind === "stop" ? "bg-brand-600" : "bg-neutral-300"}`}
                   />
                   {row.kind === "stop" ? (
-                    <div className="rounded-lg bg-brand-50/60 px-2 py-1.5">
+                    <div className="space-y-1 rounded-lg bg-brand-50/60 px-2 py-1.5">
                       <p className="text-sm font-medium leading-snug">
                         {row.stop.name}
                       </p>
@@ -473,6 +474,11 @@ function Itinerary({ plan }: { plan: TripPlan }) {
                           </span>
                         )}
                       </p>
+                      <SightCard
+                        media={row.stop.media}
+                        name={row.stop.name}
+                        destination={plan.destination}
+                      />
                     </div>
                   ) : (
                     <p className="pt-0.5 text-xs text-neutral-700">

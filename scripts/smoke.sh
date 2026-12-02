@@ -591,4 +591,29 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer 
 t=$(as "$A" -X POST "$API/trips" -d '{"destination":"Đà Lạt","days":3,"budget_per_person":3000000,"depart_in_months":3}')
 [ "$(jq .card.people <<<"$t")" = "2" ] || { echo "FAIL: kế hoạch tính theo nhóm hiện tại (An + Bình): $t"; exit 1; }
 
+echo "30) Nhắc giờ đi (03/12): quỹ lập xong thì hẹn 2 tin mỗi chuyến; tua tới trước giờ có mặt → nhóm nhận tin tối hôm trước và tin 30 phút trước"
+o=$(as "$A" "$API/trips/options?destination=%C4%90%C3%A0%20L%E1%BA%A1t&days=3&people=2&budget_total=10000000")
+SEL=$(jq -c '{sight_ids: [], stay_tier: 1, food_tier: 1, out_trip_id: .recommended.out_trip_id, back_trip_id: .recommended.back_trip_id}' <<<"$o")
+t=$(as "$A" -X POST "$API/trips" -d "{\"destination\":\"Đà Lạt\",\"days\":3,\"budget_total\":10000000,\"depart_in_months\":3,\"selection\":$SEL}")
+RT=$(jq -r .fund_id <<<"$t"); V=$(jq -r .vote_id <<<"$t")
+for u in "$A" "$B"; do as "$u" -X POST "$API/votes/$V/ballot" -d '{"choice":"yes"}' >/dev/null; done
+BV=$(as "$A" "$API/trips/$RT/plan" | jq -r .buffer_vote.vote_id)
+for u in "$A" "$B"; do as "$u" -X POST "$API/votes/$BV/ballot" -d '{"choice":"b"}' >/dev/null; done
+as "$A" -X POST "$API/proposals/$(as "$A" "$API/funds/$RT/feed" | jq -r '[.items[] | select(.card.type == "proposal")][0].card.proposal_id')/confirm" >/dev/null
+[ "$(as "$A" "$API/funds/$RT" | jq -r .status)" = "collecting" ] || { echo "FAIL: quỹ chuyến phải lập xong"; exit 1; }
+# Giờ phải có mặt của chuyến đi = 0:00 (giờ VN) ngày đi + giờ chạy − (máy bay 2 giờ, xe / tàu 1 giờ); tin thứ hai 30 phút trước đó.
+GO=$(as "$A" "$API/trips/$RT/plan" | jq '.tickets[] | select(.direction == "out")
+  | ((.date_sim | sub("\\.[0-9]+"; "") | fromdateiso8601) + 25200) as $e | ($e - $e % 86400 - 25200 + .depart_min * 60)
+  - ((if .kind == "flight" then 120 else 60 end) + 30) * 60')
+NOW=$(as "$A" "$API/me" | jq '.now_sim | sub("\\.[0-9]+"; "") | fromdateiso8601')
+H=$(( (GO - NOW) / 3600 + 1 ))
+while [ "$H" -gt 0 ]; do STEP=$(( H > 2160 ? 2160 : H )); as "$A" -X POST "$API/sandbox/clock" -d "{\"hours\":$STEP}" >/dev/null; H=$(( H - STEP )); done
+for _ in $(seq 1 30); do
+  f=$(as "$B" "$API/funds/$RT/feed")
+  [ "$(jq '[.items[] | select(.card.type == "trip_remind")] | length' <<<"$f")" -ge 2 ] && break; sleep 1
+done
+[ "$(jq '[.items[] | select(.card.type == "trip_remind" and (.text | startswith("Mai ")))] | length' <<<"$f")" = "1" ] \
+  && [ "$(jq '[.items[] | select(.card.type == "trip_remind" and (.text | startswith("30 phút nữa")))] | length' <<<"$f")" = "1" ] \
+  || { echo "FAIL: phải có tin nhắc tối hôm trước và 30 phút trước: $(jq -c '[.items[] | select(.card.type == "trip_remind") | .text]' <<<"$f")"; exit 1; }
+
 echo "OK"

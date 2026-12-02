@@ -18,6 +18,7 @@ mod purchases;
 mod schedule;
 mod settlement;
 mod swipe;
+mod trip_remind;
 mod votes;
 
 use chrono::{DateTime, Duration, Utc};
@@ -53,6 +54,7 @@ pub use swipe::{
     allowance, announce_allowance, approve_swipe, daily_limit, expire_swipe, find_swiper, next_morning, set_swipe,
     swipe, swiped_today, Allowance, SwipeReq, Swiped, Swiper, APPROVE_MINUTES,
 };
+pub use trip_remind::schedule_trip_reminders;
 pub use votes::{
     apply_option, eligible_voters, open_vote, open_vote_with, settle_vote, spend_vote_hours, vote_option, NewVote,
 };
