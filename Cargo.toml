@@ -37,7 +37,6 @@ aws-sdk-lambda = "1"
 aws-sdk-s3 = "1"
 aws-sdk-secretsmanager = "1"
 
+# Không bật LTO / codegen-units=1: EC2 t4g.small (2 vCPU) tự build image, hai cờ đó làm deploy chậm hàng chục phút.
 [profile.release]
-lto = "thin"
-codegen-units = 1
 strip = true
