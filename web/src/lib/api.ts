@@ -480,6 +480,10 @@ export type AgentReply =
       };
       /** Số ngày tới thứ Bảy gần nhất (giờ sandbox) cho lựa chọn "Cuối tuần này". */
       weekend_in_days?: number;
+      /** Nơi xuất phát có lịch chuyến (03/12); `form.origin` null thì thẻ hỏi chọn. */
+      origins?: string[];
+      /** Câu có nói nơi xuất phát nhưng chưa có lịch chuyến từ đó. */
+      origin_unknown?: string | null;
       day_choices: number[];
       suggestions: {
         destination: string;

@@ -74,7 +74,7 @@ pub struct Route {
     pub deadline_days: Option<i64>,
     /// kickoff_trip: điểm đến.
     pub destination: Option<String>,
-    /// kickoff_trip: nơi xuất phát.
+    /// kickoff_trip: nơi xuất phát ("mình ở Hà Nội", "từ Đà Nẵng", "xuất phát Sài Gòn"); câu không nói thì null.
     pub origin: Option<String>,
     /// kickoff_trip: số người.
     pub people: Option<u32>,
@@ -141,6 +141,8 @@ Quy tắc:\n\
 - budget_scope: per_person khi câu nói rõ cho mỗi người (\"3tr/người\", \"mỗi người 3tr\"); total khi câu nói rõ cho \
 cả nhóm (\"cả nhóm 6tr\", \"tổng 6tr\"); null khi câu chỉ ghi số tiền (\"budget 6tr\").\n\
 - people: chỉ điền khi câu nói số người.\n\
+- origin: nơi xuất phát khi câu nói (\"mình ở Hà Nội\", \"từ Đà Nẵng\", \"xuất phát Sài Gòn\", \"HN đi Đà Nẵng\"): ghi \
+tên thành phố như câu viết; câu không nói thì null, không đoán.\n\
 - transport: bus khi câu nói đi xe (xe khách, giường nằm, limousine); flight khi câu nói đi máy bay, bay; train khi câu nói đi tàu, tàu hỏa, tàu lửa; null khi câu không nói.\n\
 - days: số ngày của chuyến đi. Câu ghi khoảng (\"1-2 ngày\", \"2 đến 3 ngày\") thì days là số nhỏ, days_max là số lớn; \
 câu ghi một số thì days_max là null. Khoảng ngày đi kèm điểm đến vẫn là độ dài chuyến đi. \

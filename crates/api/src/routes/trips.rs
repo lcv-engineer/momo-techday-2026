@@ -631,7 +631,10 @@ pub async fn options(
     };
     let tiers = load_tiers(&mut conn, destination).await?;
     let (tier, sight_ids) = recommend(&p, &tiers, q.people, q.days, q.budget_total.max(0));
-    let suggested = pick_transport(&p, None).map(|c| c.kind.clone());
+    // Chỉ có tàu (vd Đà Nẵng → Nha Trang): gợi ý tàu.
+    let suggested = pick_transport(&p, None)
+        .map(|c| c.kind.clone())
+        .or_else(|| trips_of(&p, "out", Some("train")).first().map(|_| "train".to_string()));
     let transport: Vec<Value> = p
         .catalog
         .iter()
@@ -994,6 +997,30 @@ pub async fn find_destination(conn: &mut PgConnection, said: &str) -> ApiResult<
     Ok(names.into_iter().map(|(n,)| n).find(|n| fold(n) == key))
 }
 
+/// Nơi xuất phát có lịch chuyến (quyết định 03/12): TP.HCM, Hà Nội, Đà Nẵng… theo dữ liệu.
+pub(crate) async fn known_origins(conn: &mut PgConnection) -> ApiResult<Vec<String>> {
+    let rows: Vec<(String,)> = store::sqlx::query_as(
+        "SELECT from_place FROM service_catalog
+          WHERE direction IS NOT NULL AND from_place IS NOT NULL AND NOT retired
+          GROUP BY from_place ORDER BY COUNT(*) DESC",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| r.0).collect())
+}
+
+/// Tên chuẩn của nơi xuất phát người dùng gõ ("HN", "Sài Gòn", "hcm", "da nang"); `None` khi chưa có chuyến từ đó.
+pub(crate) fn match_origin(said: &str, known: &[String]) -> Option<String> {
+    let key = fold(said);
+    let alias = match key.as_str() {
+        "hn" | "hanoi" | "thudo" => "hanoi",
+        "hcm" | "tphcm" | "saigon" | "sg" | "hochiminh" | "tphochiminh" | "thanhphohochiminh" => "tphcm",
+        "dn" | "danang" => "danang",
+        other => other,
+    };
+    known.iter().find(|k| fold(k) == alias).cloned()
+}
+
 /// Bỏ dấu tiếng Việt, chữ thường, chỉ giữ chữ và số.
 pub(crate) fn fold(s: &str) -> String {
     const FROM: &str = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ";
@@ -1013,6 +1040,11 @@ mod fold_tests {
         assert_eq!(super::fold("da lat"), "dalat");
         assert_eq!(super::fold("Vũng Tàu"), "vungtau");
         assert_eq!(super::fold("PHAN THIẾT"), "phanthiet");
+        let known = vec!["TP.HCM".to_string(), "Hà Nội".to_string(), "Đà Nẵng".to_string()];
+        assert_eq!(super::match_origin("Sài Gòn", &known).as_deref(), Some("TP.HCM"));
+        assert_eq!(super::match_origin("HN", &known).as_deref(), Some("Hà Nội"));
+        assert_eq!(super::match_origin("da nang", &known).as_deref(), Some("Đà Nẵng"));
+        assert_eq!(super::match_origin("Cần Thơ", &known), None);
     }
 }
 
@@ -1128,6 +1160,9 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     let echo = f.clone();
     let origin: String = f.origin.unwrap_or_default().trim().chars().take(100).collect();
     let origin = if origin.is_empty() { DEFAULT_ORIGIN.to_string() } else { origin };
+    if fold(&origin) == fold(f.destination.trim()) {
+        return Err(ApiError::Unprocessable("điểm đến trùng nơi xuất phát, chọn điểm đến khác nhé".into()));
+    }
 
     let mut conn = state.pool.acquire().await?;
     let group = session_people(&mut conn, ctx.session.id).await?;

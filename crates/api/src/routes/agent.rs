@@ -500,6 +500,11 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             let mut conn = state.pool.acquire().await?;
             let destination =
                 if said_dest.is_empty() { None } else { trips::find_destination(&mut conn, said_dest).await? };
+            // Đi từ đâu (03/12): bắt buộc; câu có nói thì chuẩn hóa theo nơi có lịch chuyến, chưa có / chưa hỗ trợ thì
+            // thẻ hỏi lại (không tự lấy TP.HCM nữa).
+            let origins = trips::known_origins(&mut conn).await?;
+            let origin = r.origin.as_deref().and_then(|o| trips::match_origin(o, &origins));
+            let origin_unknown = r.origin.as_deref().map(str::trim).filter(|o| !o.is_empty() && origin.is_none());
             let people_mismatch = r.people.is_some_and(|p| p as usize != group.len());
             let split_mode = r.split_mode.map(|m| match m {
                 SplitMode::Equal => "equal".to_string(),
@@ -509,6 +514,9 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             let mut understood = vec![];
             if let Some(d) = &destination {
                 understood.push(d.clone());
+            }
+            if let Some(o) = &origin {
+                understood.push(format!("đi từ {o}"));
             }
             match day_choices.as_slice() {
                 [d] => understood.push(format!("{d} ngày")),
@@ -542,6 +550,17 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                     format!("Mình chưa có giá cho {said_dest} (bản demo), bạn chọn một điểm gợi ý nhé.")
                 });
             }
+            match (&origin, origin_unknown) {
+                (None, Some(o)) => lines.push(format!(
+                    "Mình chưa có lịch chuyến từ {o}, bạn chọn nơi xuất phát gần nhất ({}) nhé.",
+                    origins.join(", ")
+                )),
+                (None, None) => lines.push("Bạn đi từ đâu?".into()),
+                _ => {}
+            }
+            if origin.is_some() && origin.as_deref().map(trips::fold) == destination.as_deref().map(trips::fold) {
+                lines.push("Điểm đến trùng nơi xuất phát, bạn chọn điểm khác nhé.".into());
+            }
             if day_choices.len() != 1 {
                 lines.push("Đi mấy ngày?".into());
             }
@@ -553,8 +572,8 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                     store::fmt_vnd(budget.unwrap_or_default())
                 ));
             }
-            if depart.is_none() {
-                lines.push("Khi nào đi? (sớm nhất 1 tháng nữa)".into());
+            if depart.is_none() && depart_days.is_none() {
+                lines.push("Khi nào đi?".into());
             }
             if let Some(p) = r.people.filter(|_| people_mismatch) {
                 lines.push(format!("Nhóm có {} người, bạn nói {p} người. Ai đi chuyến này?", group.len()));
@@ -573,7 +592,8 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             let members: Vec<Value> = group.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
             json!({
                 "type": "kickoff_confirm", "text": lines.join(" "),
-                "form": { "destination": destination.unwrap_or_default(), "origin": r.origin,
+                "origins": origins, "origin_unknown": origin_unknown,
+                "form": { "destination": destination.unwrap_or_default(), "origin": origin,
                           "days": (day_choices.len() == 1).then(|| day_choices[0]),
                           "depart_in_months": if depart_days.is_some() { None } else { depart },
                           "depart_in_days": depart_days, "split_mode": split_mode,

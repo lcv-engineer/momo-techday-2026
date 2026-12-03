@@ -693,4 +693,16 @@ tk=$(as "$B" "$API/funds/$NR/tickets"); BAL1=$(as "$A" "$API/funds/$NR" | jq .ba
 [ "$(jq -r --arg i "$ITEM" '[.tickets[] | select(.plan_item_id == $i)][0].complaint.status' <<<"$tk")" = "refunded" ] && [ "$BAL1" -gt "$BAL0" ] \
   || { echo "FAIL: khiếu nại được duyệt thì vé hoàn và tiền về quỹ ($BAL0 → $BAL1): $(jq -c '.tickets[0]' <<<"$tk")"; exit 1; }
 
+echo "34) Đi từ đâu (03/12): Hà Nội → Đà Nẵng có máy bay + tàu; Đà Nẵng → Nha Trang chỉ tàu (gợi ý tàu); trùng nơi xuất phát bị chặn"
+o=$(as "$A" -G "$API/trips/options" --data-urlencode "destination=Đà Nẵng" --data-urlencode "origin=Hà Nội" --data-urlencode days=3 --data-urlencode people=2 --data-urlencode budget_total=12000000)
+[ "$(jq -r .origin <<<"$o")" = "Hà Nội" ] && [ "$(jq '[.trips.out[] | select(.kind == "train")] | length > 0' <<<"$o")" = "true" ] && [ "$(jq '[.trips.out[] | select(.kind == "flight")] | length > 0' <<<"$o")" = "true" ] \
+  || { echo "FAIL: Hà Nội → Đà Nẵng phải có tàu và máy bay: $(jq -c '{origin,transport,trips:(.trips.out|map(.kind))}' <<<"$o")"; exit 1; }
+SEL=$(jq -c '{sight_ids: [], stay_tier: 1, food_tier: 1, out_trip_id: .recommended.out_trip_id, back_trip_id: .recommended.back_trip_id}' <<<"$o")
+t=$(as "$A" -X POST "$API/trips" -d "{\"destination\":\"Đà Nẵng\",\"origin\":\"Hà Nội\",\"days\":3,\"budget_total\":12000000,\"depart_in_months\":2,\"selection\":$SEL}")
+[ "$(as "$A" "$API/trips/$(jq -r .fund_id <<<"$t")/plan" | jq -r .origin)" = "Hà Nội" ] || { echo "FAIL: kế hoạch phải đi từ Hà Nội: $t"; exit 1; }
+o=$(as "$A" -G "$API/trips/options" --data-urlencode "destination=Nha Trang" --data-urlencode "origin=Đà Nẵng" --data-urlencode days=3 --data-urlencode people=2 --data-urlencode budget_total=12000000)
+[ "$(jq -r .recommended.transport <<<"$o")" = "train" ] && [ "$(jq -r .recommended.out_trip_id <<<"$o")" != "null" ] || { echo "FAIL: Đà Nẵng → Nha Trang chỉ có tàu, phải gợi ý tàu: $(jq -c .recommended <<<"$o")"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $A" -H 'Content-Type: application/json' "$API/trips" -d '{"destination":"Hà Nội","origin":"Hà Nội","days":3,"budget_total":12000000,"depart_in_months":2}')
+[ "$code" = "422" ] || { echo "FAIL: điểm đến trùng nơi xuất phát phải 422, nhận $code"; exit 1; }
+
 echo "OK"

@@ -34,6 +34,8 @@ const hours = (min: number) =>
 /** Phần tầng 1 đã chốt, chuyển sang các bước chọn ở tab Kế hoạch. */
 export type Picked = {
   destination: string;
+  /** Nơi xuất phát (03/12): bắt buộc, câu nói hoặc chọn trên thẻ. */
+  origin: string;
   days: number;
   months: number;
   /** Đi gần (03/12): đi sau mấy ngày; có thì bỏ qua `months`. */
@@ -100,6 +102,8 @@ export function KickoffConfirm({
   const a = useAction();
   const [opts, setOpts] = useState<TripOptions | null>(null);
 
+  // Đi từ đâu (03/12): câu không nói, hoặc nói nơi chưa có lịch chuyến → chọn trên thẻ.
+  const [origin, setOrigin] = useState(reply.form.origin ?? "");
   const askDestination = reply.form.destination === "";
   const askBudget = reply.budget === null;
   const typed = Number(budgetText.replace(/\D/g, ""));
@@ -138,7 +142,9 @@ export function KickoffConfirm({
     picked.length > 0 &&
     days !== null &&
     months !== null &&
-    destination !== "";
+    origin !== "" &&
+    destination !== "" &&
+    origin !== destination;
 
   // Đủ thông tin → xem điểm đến đã có dữ liệu chưa (có thì mở các bước chọn, chưa thì agent tra).
   useEffect(() => {
@@ -147,7 +153,7 @@ export function KickoffConfirm({
     funds
       .tripOptions(sandbox, as, {
         destination,
-        origin: reply.form.origin,
+        origin,
         days,
         people: going,
         budget_total: budgetTotal,
@@ -157,16 +163,7 @@ export function KickoffConfirm({
     return () => {
       live = false;
     };
-  }, [
-    ready,
-    sandbox,
-    as,
-    destination,
-    reply.form.origin,
-    days,
-    going,
-    budgetTotal,
-  ]);
+  }, [ready, sandbox, as, destination, origin, days, going, budgetTotal]);
 
   const toggle = (id: string) =>
     setPicked((p) =>
@@ -184,6 +181,7 @@ export function KickoffConfirm({
       return;
     onOpen({
       destination,
+      origin,
       days,
       months,
       departDays,
@@ -199,6 +197,7 @@ export function KickoffConfirm({
     a.run(async () => {
       const r = (await funds.kickoff(sandbox, as, {
         ...reply.form,
+        origin,
         destination,
         days: days ?? 0,
         depart_in_months: months ?? 0,
@@ -309,6 +308,33 @@ export function KickoffConfirm({
             ))}
           </select>
         </label>
+      )}
+      {!reply.form.origin && (reply.origins?.length ?? 0) > 0 && (
+        <div>
+          <p className="text-xs font-medium">Bạn đi từ đâu?</p>
+          {reply.origin_unknown && (
+            <p className="text-[11px] text-amber-700">
+              Chưa có lịch chuyến từ {reply.origin_unknown}, chọn nơi gần nhất
+              nhé.
+            </p>
+          )}
+          <div className="mt-1 flex flex-wrap gap-2">
+            {reply.origins!.map((o) => (
+              <button
+                key={o}
+                className={origin === o ? "btn-primary" : "btn-ghost"}
+                onClick={() => setOrigin(o)}
+              >
+                {o}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {origin !== "" && origin === destination && (
+        <p className="text-xs text-amber-700">
+          Điểm đến trùng nơi xuất phát, chọn điểm khác nhé.
+        </p>
       )}
       {askDestination && (
         <div>
@@ -466,7 +492,7 @@ export function KickoffSteps({
     funds
       .tripOptions(sandbox, as, {
         destination: base.destination,
-        origin: reply.form.origin,
+        origin: base.origin,
         days: base.days,
         people: going,
         budget_total: budgetTotal,
@@ -491,7 +517,7 @@ export function KickoffSteps({
     sandbox,
     as,
     base.destination,
-    reply.form.origin,
+    base.origin,
     base.days,
     going,
     budgetTotal,
@@ -589,6 +615,7 @@ export function KickoffSteps({
     a.run(async () => {
       const r = (await funds.kickoff(sandbox, as, {
         ...reply.form,
+        origin: base.origin,
         destination: base.destination,
         days: base.days,
         depart_in_months: base.months,
@@ -741,6 +768,12 @@ export function KickoffSteps({
         </span>
       </div>
 
+      {step === 0 && o.trips.out.length === 0 && (
+        <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+          Chưa có lịch chuyến từ {o.origin} đi {o.destination} (chưa có chuyến
+          thẳng trong dữ liệu). Quay lại chat chọn nơi xuất phát khác nhé.
+        </p>
+      )}
       {step === 0 && (
         <div>
           <p className="text-[11px] text-neutral-500">
