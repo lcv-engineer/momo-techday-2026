@@ -32,12 +32,15 @@ export function BillView({
   sandbox,
   as,
   fundId,
+  canFundPay,
   openId,
   onOpen,
 }: {
   sandbox: Sandbox;
   as: string;
   fundId: string;
+  /** Quỹ chưa lập (draft) chưa có tiền: chỉ ghi được khoản ứng tiền túi. */
+  canFundPay: boolean;
   openId: string | null;
   onOpen: (id: string | null) => void;
 }) {
@@ -155,7 +158,7 @@ export function BillView({
         )}
         <select name="payer" className="input" defaultValue="member" aria-label="Ai trả">
           <option value="member">Tôi ứng tiền túi</option>
-          <option value="fund">Quỹ trả</option>
+          {canFundPay && <option value="fund">Quỹ trả</option>}
         </select>
         <input name="reason" className="input" placeholder="Không có bill thì ghi lý do" aria-label="Lý do không có bill" />
         <button className="btn-primary w-full" disabled={a.busy}>

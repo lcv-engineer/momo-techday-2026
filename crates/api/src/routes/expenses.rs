@@ -98,8 +98,12 @@ pub async fn create(
     .bind(fund_id)
     .fetch_one(&mut *tx)
     .await?;
-    if status != "collecting" && status != "spending" {
+    // Quỹ `draft` (kế hoạch chưa duyệt) vẫn ghi được khoản chi phát sinh trước đó, ví dụ buổi họp lên kế hoạch.
+    if !matches!(status.as_str(), "draft" | "collecting" | "spending") {
         return Err(ApiError::Conflict("quỹ không nhận khoản chi"));
+    }
+    if status == "draft" && up.payer == "fund" {
+        return Err(ApiError::Conflict("quỹ chưa lập xong, chỉ ghi được khoản tiền túi ứng trước"));
     }
     let now = ctx.session.now();
     let balance = store::balance(&mut tx, AccountId(account)).await?;

@@ -105,6 +105,12 @@ MONTHS=$(jq .card.months <<<"$t")
 EXPECT=$(( (12732500 + 5*MONTHS - 1) / (5*MONTHS) )); EXPECT=$(( (EXPECT + 9999) / 10000 * 10000 ))
 [ "$(jq .card.monthly_amount <<<"$t")" = "$EXPECT" ] || { echo "FAIL: mức góp $MONTHS tháng phải là $EXPECT: $t"; exit 1; }
 TRIP=$(jq -r .fund_id <<<"$t"); VOTE=$(jq -r .vote_id <<<"$t")
+echo "   Quỹ còn draft vẫn ghi được bill phát sinh trước (họp cà phê lên kế hoạch): ứng tiền túi nhận, quỹ trả bị từ chối; hủy bill thử để không lệch tất toán"
+PRE=$(mktemp); printf '\x89PNG\r\n\x1a\nsmoke' >"$PRE"
+pre() { curl -s -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -F "image=@$PRE;type=image/png" -F amount=48000 -F "payer=$1" "$API/funds/$TRIP/expenses"; }
+out=$(pre member); [ "${out##*$'\n'}" = "200" ] || { echo "FAIL: quỹ draft phải nhận khoản ứng tiền túi: $out"; exit 1; }
+as "$B" -X POST "$API/expenses/$(head -n1 <<<"$out" | jq -r .expense_id)/cancel" >/dev/null
+out=$(pre fund); [ "${out##*$'\n'}" = "409" ] || { echo "FAIL: quỹ draft chưa có tiền, quỹ trả phải bị từ chối 409: $out"; exit 1; }
 r=$(as "$A" -X POST "$API/agent/message" -d '{"text":"Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, đi sau 3 tháng"}')
 [ "$(jq .fallback <<<"$r")" = "true" ] && [ "$(jq -r .reply.type <<<"$r")" = "form" ] || { echo "FAIL: LLM tắt thì agent phải trả form: $r"; exit 1; }
 
