@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { BillView } from "@/components/BillView";
 import { BookingList } from "@/components/BookingList";
 import { FeedCard } from "@/components/FeedCard";
+import { MessageCard } from "@/components/MessageCard";
 import { FundView } from "@/components/FundView";
 import { Icon } from "@/components/Icon";
 import {
@@ -61,7 +62,11 @@ const POLL_MS = 1500;
 function replyText(r: AgentReply): string {
   if (r.type) return r.text;
   if ("vote_id" in r) {
-    return `Đã lên kế hoạch: dự toán ${vnd(r.card.total)}, mỗi người ${vnd(r.card.monthly_amount)}/tháng trong ${r.card.months} tháng. Cả nhóm vote ở tab Kế hoạch nhé.`;
+    const pay =
+      r.card.months <= 1
+        ? `góp 1 lần ${vnd(r.card.monthly_amount)}`
+        : `${vnd(r.card.monthly_amount)}/tháng trong ${r.card.months} tháng`;
+    return `Đã lên kế hoạch: dự toán ${vnd(r.card.total)}, mỗi người ${pay}. Cả nhóm vote ở tab Kế hoạch nhé.`;
   }
   return `Quỹ “${r.card.title}”: mỗi người ${vnd(r.card.amount_per_member)}, tổng ${vnd(r.card.total)}. Bấm Xác nhận để lập quỹ.`;
 }
@@ -496,15 +501,7 @@ export function MemberPhone({
               </div>
             )}
             {feed.map((m) => (
-              <div
-                key={m.id}
-                className={`rounded-xl p-2 ${m.private ? "bg-amber-50" : "bg-neutral-100"}`}
-              >
-                <p className="text-[10px] uppercase tracking-wide text-neutral-500">
-                  {m.private ? "Tin riêng" : "Nhóm"}
-                  {m.status === "draft" && " · nháp, chờ chủ quỹ duyệt"}
-                </p>
-                <p className="whitespace-pre-line">{m.text}</p>
+              <MessageCard key={m.id} item={m}>
                 {m.status === "draft" && (
                   <button
                     className="btn-primary mt-1"
@@ -534,7 +531,7 @@ export function MemberPhone({
                     onOpenSettle={() => setTab("settle")}
                   />
                 )}
-              </div>
+              </MessageCard>
             ))}
             {bubbles.map((b) => (
               <p

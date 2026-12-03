@@ -67,7 +67,9 @@ const shapes: Record<string, ReactNode> = {
       <circle cx="16.5" cy="14" r="1.2" />
     </>
   ),
-  chat: <path d="M20.5 12a8.5 8.5 0 0 1-12.4 7.5L3.5 20.5l1.1-4.3A8.5 8.5 0 1 1 20.5 12z" />,
+  chat: (
+    <path d="M20.5 12a8.5 8.5 0 0 1-12.4 7.5L3.5 20.5l1.1-4.3A8.5 8.5 0 1 1 20.5 12z" />
+  ),
   map: (
     <>
       <polygon points="3 6.5 9 4 15 6.5 21 4 21 17.5 15 20 9 17.5 3 20 3 6.5" />
@@ -84,6 +86,33 @@ const shapes: Record<string, ReactNode> = {
   plane: (
     <>
       <path d="M21 15.5v-2l-8-5V4a1.5 1.5 0 0 0-3 0v4.5l-8 5v2l8-2.5V18l-2.5 1.8V21l4-1.2 4 1.2v-1.2L13 18v-5z" />
+    </>
+  ),
+  bus: (
+    <>
+      <rect x="4" y="3" width="16" height="15" rx="2.5" />
+      <line x1="4" y1="11" x2="20" y2="11" />
+      <line x1="4" y1="6.5" x2="20" y2="6.5" />
+      <line x1="7" y1="18" x2="7" y2="21" />
+      <line x1="17" y1="18" x2="17" y2="21" />
+      <circle cx="8" cy="14.5" r="0.6" />
+      <circle cx="16" cy="14.5" r="0.6" />
+    </>
+  ),
+  train: (
+    <>
+      <rect x="5" y="3" width="14" height="14" rx="3" />
+      <line x1="5" y1="10" x2="19" y2="10" />
+      <circle cx="9" cy="13.5" r="0.6" />
+      <circle cx="15" cy="13.5" r="0.6" />
+      <line x1="8" y1="21" x2="10" y2="17" />
+      <line x1="16" y1="21" x2="14" y2="17" />
+    </>
+  ),
+  vote: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+      <polyline points="8.5 12 11 14.5 15.5 9.5" />
     </>
   ),
   receipt: (
@@ -201,7 +230,13 @@ const shapes: Record<string, ReactNode> = {
   ),
 };
 
-export function Icon({ name, className = "h-5 w-5" }: { name: string; className?: string }) {
+export function Icon({
+  name,
+  className = "h-5 w-5",
+}: {
+  name: string;
+  className?: string;
+}) {
   return (
     <svg
       viewBox="0 0 24 24"

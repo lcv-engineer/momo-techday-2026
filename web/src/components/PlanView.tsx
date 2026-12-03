@@ -3,8 +3,11 @@
 import { useState } from "react";
 
 import { BookingList } from "@/components/BookingList";
+import { optionParts } from "@/components/FeedCard";
+import { MyTickets } from "@/components/MyTickets";
 import { Icon } from "@/components/Icon";
 import { SightChange } from "@/components/SightChange";
+import { SwipeRow } from "@/components/SwipeRow";
 import { SightCard } from "@/components/SightMedia";
 import { TripMap } from "@/components/TripMap";
 import {
@@ -51,9 +54,11 @@ export const nextPhase: Record<string, [string, string]> = {
 };
 
 /** Màn con của tab Kế hoạch (quyết định 02/12): tổng quan ngắn, bấm từng mục để mở màn riêng như app thật. */
-type Screen = "home" | "itinerary" | "tickets" | "budget" | "booking" | "pact";
+type Screen =
+  "home" | "mine" | "itinerary" | "tickets" | "budget" | "booking" | "pact";
 
 const screenTitle: Record<Exclude<Screen, "home">, string> = {
+  mine: "Vé của tôi",
   itinerary: "Lịch trình",
   tickets: "Vé đi lại",
   budget: "Dự toán",
@@ -97,6 +102,9 @@ export function PlanView({
         {screen === "itinerary" && (
           <Itinerary plan={plan} sandbox={sandbox} as={as} />
         )}
+        {screen === "mine" && (
+          <MyTickets sandbox={sandbox} as={as} fundId={plan.fund_id} />
+        )}
         {screen === "tickets" && <Tickets plan={plan} />}
         {screen === "budget" && <Budget plan={plan} />}
         {screen === "booking" && fund && (
@@ -118,7 +126,10 @@ export function PlanView({
   ).length;
   const out = plan.tickets?.find((t) => t.direction === "out");
   const back = plan.tickets?.find((t) => t.direction === "back");
+  const bought = plan.items.filter((i) => i.status === "purchased").length;
   const rows: [Exclude<Screen, "home">, string, string, boolean][] = [
+    // Vé điện tử của tôi (03/12): có khi quỹ đã mua ít nhất một món.
+    ["mine", "ticket", `${bought} món đã mua · vé riêng của bạn`, bought > 0],
     [
       "itinerary",
       "calendar",
@@ -199,7 +210,11 @@ export function PlanView({
               Mỗi người góp
             </p>
             <p className="text-base font-semibold">
-              {plan.monthly_amount ? `${vnd(plan.monthly_amount)}/tháng` : "–"}
+              {!plan.monthly_amount
+                ? "–"
+                : plan.pay_months === 1
+                  ? `${vnd(plan.monthly_amount)} · 1 lần`
+                  : `${vnd(plan.monthly_amount)}/tháng`}
             </p>
           </div>
         </div>
@@ -406,7 +421,7 @@ function Itinerary({
   sandbox: Sandbox;
   as: string;
 }) {
-  // Nút "Đổi điểm này" (03/12): mở thẻ chọn điểm thay ngay dưới điểm đó; chọn xong mở phiếu cho cả nhóm.
+  // Vuốt một điểm sang trái → nút "Đổi địa điểm" (03/12): mở thẻ chọn điểm thay ngay dưới điểm đó; chọn xong mở phiếu cho cả nhóm.
   const [card, setCard] = useState<Extract<
     AgentReply,
     { type: "sight_change" }
@@ -425,6 +440,13 @@ function Itinerary({
   if (!plan.plan_days) return null;
   return (
     <section className="space-y-3">
+      {plan.can_edit && (
+        <p className="flex items-center gap-1.5 text-[11px] text-neutral-500">
+          <Icon name="arrow" className="h-3.5 w-3.5 rotate-180" />
+          Vuốt một địa điểm sang trái để đổi sang điểm khác ở {plan.destination}
+          .
+        </p>
+      )}
       {note && (
         <p className="rounded-xl bg-sky-50 p-2 text-xs text-sky-900">{note}</p>
       )}
@@ -473,51 +495,50 @@ function Itinerary({
                     className={`absolute -left-[5px] top-1.5 h-2 w-2 rounded-full ${row.kind === "stop" ? "bg-brand-600" : "bg-neutral-300"}`}
                   />
                   {row.kind === "stop" ? (
-                    <div className="space-y-1 rounded-lg bg-brand-50/60 px-2 py-1.5">
-                      <p className="text-sm font-medium leading-snug">
-                        {row.stop.name}
-                      </p>
-                      <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-neutral-600">
-                        <span className="flex items-center gap-1">
-                          <Icon
-                            name="ticket"
-                            className="h-3.5 w-3.5 text-neutral-400"
+                    <div className="space-y-1.5">
+                      <SwipeRow
+                        label="Đổi địa điểm"
+                        disabled={!plan.can_edit}
+                        onAction={() => open(row.stop.catalog_id)}
+                      >
+                        <div className="space-y-1 rounded-lg bg-brand-50/60 px-2 py-1.5">
+                          <p className="text-sm font-medium leading-snug">
+                            {row.stop.name}
+                          </p>
+                          <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-neutral-600">
+                            <span className="flex items-center gap-1">
+                              <Icon
+                                name="ticket"
+                                className="h-3.5 w-3.5 text-neutral-400"
+                              />
+                              {row.stop.price > 0
+                                ? `${vnd(row.stop.price)}/người`
+                                : "Miễn phí"}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Icon
+                                name="timer"
+                                className="h-3.5 w-3.5 text-neutral-400"
+                              />
+                              {duration(row.stop.duration_min)}
+                            </span>
+                            {row.stop.area && (
+                              <span className="flex items-center gap-1">
+                                <Icon
+                                  name="pin"
+                                  className="h-3.5 w-3.5 text-neutral-400"
+                                />
+                                {row.stop.area}
+                              </span>
+                            )}
+                          </p>
+                          <SightCard
+                            media={row.stop.media}
+                            name={row.stop.name}
+                            destination={plan.destination}
                           />
-                          {row.stop.price > 0
-                            ? `${vnd(row.stop.price)}/người`
-                            : "Miễn phí"}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Icon
-                            name="timer"
-                            className="h-3.5 w-3.5 text-neutral-400"
-                          />
-                          {duration(row.stop.duration_min)}
-                        </span>
-                        {row.stop.area && (
-                          <span className="flex items-center gap-1">
-                            <Icon
-                              name="pin"
-                              className="h-3.5 w-3.5 text-neutral-400"
-                            />
-                            {row.stop.area}
-                          </span>
-                        )}
-                      </p>
-                      <SightCard
-                        media={row.stop.media}
-                        name={row.stop.name}
-                        destination={plan.destination}
-                      />
-                      {plan.can_edit &&
-                        card?.from_id !== row.stop.catalog_id && (
-                          <button
-                            className="text-[11px] font-medium text-neutral-600 underline"
-                            onClick={() => open(row.stop.catalog_id)}
-                          >
-                            Đổi điểm này
-                          </button>
-                        )}
+                        </div>
+                      </SwipeRow>
                       {card && card.from_id === row.stop.catalog_id && (
                         <SightChange
                           reply={card}
@@ -615,9 +636,18 @@ function Pact({
       </p>
       <ul className="mt-1 list-disc pl-4 text-neutral-700">
         <li>
-          Góp {vnd(plan.pact.monthly_amount)}/tháng vào ngày{" "}
-          {plan.pact.collect_day}, {plan.pact.months} tháng; chốt tiền{" "}
-          {dateVn(plan.pact.lock_sim)}
+          {plan.pact.one_time ? (
+            <>
+              Góp 1 lần {vnd(plan.pact.monthly_amount)}, hạn{" "}
+              {dateVn(plan.pact.lock_sim)}; đủ tiền là mua vé
+            </>
+          ) : (
+            <>
+              Góp {vnd(plan.pact.monthly_amount)}/tháng vào ngày{" "}
+              {plan.pact.collect_day}, {plan.pact.months} tháng; chốt tiền{" "}
+              {dateVn(plan.pact.lock_sim)}
+            </>
+          )}
         </li>
         {plan.pact.leave.map((l) => (
           <li key={l}>{l}</li>
@@ -735,7 +765,12 @@ function BufferVote({
                   ) : (
                     <span className="h-4 w-4 shrink-0 rounded-full border-2 border-neutral-300" />
                   )}
-                  <span className="flex-1">{o.label}</span>
+                  <span className="flex-1">{optionParts(o.label)[0]}</span>
+                  {optionParts(o.label)[1] && (
+                    <span className="font-semibold tabular-nums">
+                      {optionParts(o.label)[1]}
+                    </span>
+                  )}
                   <span className="shrink-0 tabular-nums text-neutral-500">
                     {o.count} phiếu
                   </span>

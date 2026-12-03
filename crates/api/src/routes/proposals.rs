@@ -308,6 +308,30 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
         "leave_approve" => crate::routes::leave::execute_leave_approve(&mut tx, &ctx, &payload).await?,
         "rebalance" => execute_rebalance(&mut tx, &ctx, id, &payload).await?,
         "edit_plan" => crate::routes::plan_edit::execute(&mut tx, &ctx, &payload).await?,
+        // Mua tất cả vé (03/12): mọi món đặt được còn lại, một giao dịch; thiếu tiền thì không món nào bị trừ.
+        "buy_all" => {
+            let fund_id: Uuid = payload
+                .get("fund_id")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse().ok())
+                .ok_or(ApiError::Unprocessable("payload proposal hỏng".into()))?;
+            let items: Vec<(Uuid,)> = store::sqlx::query_as(&format!(
+                "SELECT id FROM plan_items WHERE fund_id = $1 AND status = 'planned' AND catalog_id IS NOT NULL
+                  ORDER BY {} FOR UPDATE",
+                store::PURCHASE_ORDER_SQL
+            ))
+            .bind(fund_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            if items.is_empty() {
+                return Err(ApiError::Unprocessable("các món đã được mua hết".into()));
+            }
+            let now = ctx.session.now();
+            for (id,) in &items {
+                store::purchase_plan_item(&mut tx, *id, ctx.user.0, now).await?;
+            }
+            fund_id
+        }
         "plan_change" => {
             let change: Uuid = payload
                 .get("change_id")

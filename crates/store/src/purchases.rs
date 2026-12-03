@@ -120,7 +120,13 @@ pub async fn purchase_plan_item(
         .bind(expense_id)
         .execute(&mut *conn)
         .await?;
-    let text = format!("Đã mua {name} bằng tiền quỹ: {}. Vé nằm trong quỹ để cả nhóm xem.", fmt_vnd(amount));
+    // Vé điện tử riêng cho từng người (quyết định 03/12): xem ở "Vé của tôi".
+    let issued = crate::issue_tickets(conn, fund_id, item_id, now).await?;
+    let text = if issued > 0 {
+        format!("Đã mua {name} bằng tiền quỹ: {}. Vé của từng người ở mục Vé của tôi.", fmt_vnd(amount))
+    } else {
+        format!("Đã mua {name} bằng tiền quỹ: {}.", fmt_vnd(amount))
+    };
     let card = json!({ "type": "purchased", "plan_item_id": item_id, "name": name, "amount": amount });
     post_message(
         conn,

@@ -221,21 +221,20 @@ fn preview(
     let subtotal: Vec<i64> = kept.into_iter().chain(adds.iter().map(|l| l.3)).collect();
     let total = plan::estimate(&subtotal, BUFFER_PCT);
     let old_total = plan::estimate(&have.iter().map(|i| i.amount).collect::<Vec<_>>(), BUFFER_PCT);
-    let months = store::collect_dates(now, lock).len() as u32;
+    let months = store::pay_dates(now, lock).len() as u32;
     let monthly = plan::monthly_amount(total, people, months)
         .ok_or(ApiError::Unprocessable("đã qua hạn chốt, không còn kỳ góp nào".into()))?;
     let removed = have.iter().filter(|i| remove.contains(&i.id)).map(|i| i.name.clone()).collect();
     Ok(Preview { removed, total, old_total, monthly, months })
 }
 
-/// "Dự toán A → B (ước tính), mỗi người góp …/tháng trong n tháng."
+/// "Dự toán A → B (ước tính), mỗi người góp …/tháng trong n tháng." (hoặc "góp 1 lần …").
 fn money(pv: &Preview) -> String {
     format!(
-        "Dự toán {} → {} (ước tính), mỗi người góp {}/tháng trong {} tháng.",
+        "Dự toán {} → {} (ước tính), mỗi người {}.",
         fmt_vnd(pv.old_total),
         fmt_vnd(pv.total),
-        fmt_vnd(pv.monthly),
-        pv.months
+        store::pay_phrase(pv.monthly, pv.months)
     )
 }
 
@@ -248,14 +247,7 @@ fn summary(pv: &Preview, adds: &[NewLine]) -> String {
         let names: Vec<String> = adds.iter().map(|l| format!("{} ({})", l.1, fmt_vnd(l.3))).collect();
         parts.push(format!("thêm {}", names.join(", ")));
     }
-    format!(
-        "{}. Dự toán {} → {} (ước tính), mỗi người góp {}/tháng trong {} tháng.",
-        parts.join("; "),
-        fmt_vnd(pv.old_total),
-        fmt_vnd(pv.total),
-        fmt_vnd(pv.monthly),
-        pv.months
-    )
+    format!("{}. {}", parts.join("; "), money(pv))
 }
 
 /// Mở phiếu `plan_change` cho cả nhóm với phần đổi đã tính giá. Trả câu trả lời cho người đề xuất.

@@ -7,16 +7,14 @@ import { NeedTime } from "@/components/NeedTime";
 import { Card, dateVn, funds, Sandbox, swipe, vnd, VoteState } from "@/lib/api";
 import { ActionNote, useAction } from "@/lib/useAction";
 
-const subjectLabel: Record<string, string> = {
-  plan: "kế hoạch",
-  destination: "điểm đến",
-  expense: "khoản chi",
-  purchase: "mua dịch vụ",
-  shortfall: "phần còn thiếu",
-  rebalance: "cách bù tiền",
-  buffer: "mức dự phòng",
-  package: "chọn gói",
-};
+/** "Dự phòng 5%: dự toán X, mỗi người góp 560.000đ/tháng trong 4 tháng" → ["5%", "560.000đ/tháng"]. Nhãn
+ * khác khuôn thì giữ nguyên ở cột trái. */
+export function optionParts(label: string): [string, string] {
+  const m = label.match(
+    /^(?:Dự phòng )?(.+?):.*mỗi người (?:góp )?(?:1 lần )?([\d.]+đ(?:\/tháng)?)/,
+  );
+  return m ? [m[1], m[2]] : [label, ""];
+}
 
 export function FeedCard({
   card,
@@ -48,7 +46,12 @@ export function FeedCard({
           ? "Đồng ý"
           : key === "no"
             ? "Không"
-            : (card.options?.find((o) => o.key === key)?.label ?? key ?? "");
+            : (() => {
+                const l =
+                  card.options?.find((o) => o.key === key)?.label ?? key ?? "";
+                const [k, v] = optionParts(l);
+                return v ? `${k} · ${v}` : k;
+              })();
       const tally = st
         ? card.options
           ? `${st.total} người đã chọn`
@@ -82,44 +85,42 @@ export function FeedCard({
           "bg-neutral-100 text-neutral-600",
         ];
         return (
-          <div className={`mt-2 rounded-lg px-3 py-2 text-xs ${tone}`}>
-            <p className="flex items-center gap-1.5 font-semibold">
-              <Icon name={icon} className="h-4 w-4 shrink-0" />
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${tone}`}
+            >
+              <Icon name={icon} className="h-3.5 w-3.5 shrink-0" />
               {label}
-            </p>
-            <p className="mt-0.5 opacity-80">
-              Biểu quyết {subjectLabel[card.subject] ?? card.subject} đã đóng
-            </p>
-            {st.status !== "cancelled" && (
-              <p className="mt-0.5 opacity-80">Kết quả: {tally}</p>
-            )}
-            {st.my_choice && (
-              <p className="mt-0.5 opacity-80">
-                Bạn đã chọn: {optionLabel(st.my_choice)}
-              </p>
-            )}
+            </span>
+            <span className="text-neutral-500">
+              Đã đóng
+              {st.status !== "cancelled" && ` · ${tally}`}
+              {st.my_choice && ` · bạn chọn ${optionLabel(st.my_choice)}`}
+            </span>
           </div>
         );
       }
       // Còn mở, đã bầu: báo lựa chọn, chờ người khác; không hiện nút nữa.
       if (st?.my_choice) {
         return (
-          <div className="mt-2 rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-900">
-            <p className="flex items-center gap-1.5 font-semibold">
-              <Icon name="circle-check" className="h-4 w-4 shrink-0" />
-              Bạn đã chọn: {optionLabel(st.my_choice)}
-            </p>
-            <p className="mt-0.5 opacity-80">
-              Đang chờ người khác · {tally} · hạn {dateVn(card.closes_at_sim)}
-            </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+              <Icon name="circle-check" className="h-3.5 w-3.5 shrink-0" />
+              Bạn đã chọn {optionLabel(st.my_choice)}
+            </span>
+            <span className="text-neutral-500">
+              {tally} · hạn {dateVn(card.closes_at_sim)}
+            </span>
           </div>
         );
       }
       return (
         <div className="mt-2">
-          <p className="flex items-center gap-1 text-xs text-neutral-500">
-            <Icon name="clock" className="h-3.5 w-3.5 shrink-0" />
-            Biểu quyết {subjectLabel[card.subject] ?? card.subject} · đang mở,
+          <p className="flex items-center gap-1.5 text-[11px] text-neutral-500">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">
+              <Icon name="clock" className="h-3.5 w-3.5 shrink-0" />
+              Đang mở
+            </span>
             hạn {dateVn(card.closes_at_sim)}
             {st && ` · ${tally}`}
           </p>
@@ -128,7 +129,7 @@ export function FeedCard({
               {card.options.map((o) => (
                 <button
                   key={o.key}
-                  className="btn-ghost text-left"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-left text-[13px] hover:border-brand-300 hover:bg-brand-50"
                   disabled={a.busy}
                   onClick={() =>
                     a.run(
@@ -137,7 +138,10 @@ export function FeedCard({
                     )
                   }
                 >
-                  {o.label}
+                  <span>{optionParts(o.label)[0]}</span>
+                  <span className="font-semibold tabular-nums">
+                    {optionParts(o.label)[1]}
+                  </span>
                 </button>
               ))}
             </div>
@@ -188,8 +192,9 @@ export function FeedCard({
           <p className="font-medium">Giao kèo chuyến {card.destination}</p>
           <ul className="mt-1 list-disc pl-4">
             <li>
-              Góp {vnd(card.pact.monthly_amount)}/tháng vào ngày{" "}
-              {card.pact.collect_day}, {card.pact.months} tháng
+              {card.pact.one_time
+                ? `Góp 1 lần ${vnd(card.pact.monthly_amount)}`
+                : `Góp ${vnd(card.pact.monthly_amount)}/tháng vào ngày ${card.pact.collect_day}, ${card.pact.months} tháng`}
             </li>
             <li>
               Chốt tiền {dateVn(card.pact.lock_sim)}, đi{" "}

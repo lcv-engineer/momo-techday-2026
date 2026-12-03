@@ -390,6 +390,7 @@ export default function Home() {
         )}
         <GroupChat items={group} />
         {fundId && <BankPanel sandbox={sandbox} fundId={fundId} ownerId={ownerId} />}
+        {ownerPlan && <IncidentPanel sandbox={sandbox} plan={ownerPlan} ownerId={ownerId} />}
         <button className="btn-ghost w-full" onClick={reset}>
           Phiên mới
         </button>
@@ -410,6 +411,60 @@ function GroupChat({ items }: { items: FeedItem[] }) {
           </p>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Giả lập sự cố với món đã mua (03/12): hủy chuyến, trễ > 3 giờ, đóng cửa. Agent tự khiếu nại, tiền hoàn về quỹ
+ * sau vài giờ (tua đồng hồ để thấy kết quả). */
+function IncidentPanel({ sandbox, plan, ownerId }: { sandbox: Sandbox; plan: TripPlan; ownerId: string }) {
+  const bought = plan.items.filter((i) => i.status === "purchased" && i.bookable);
+  const [item, setItem] = useState("");
+  const [kind, setKind] = useState<"cancelled" | "delayed" | "closed">("cancelled");
+  const [msg, setMsg] = useState<string | null>(null);
+  if (bought.length === 0) return null;
+  const pick = item || bought[0].id;
+  const send = async () => {
+    try {
+      const r = await api.incident(sandbox, ownerId, pick, kind);
+      setMsg(`Agent đã gửi khiếu nại ${r.code}. Tua +${r.resolves_in_hours} giờ để thấy tiền hoàn về quỹ.`);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Lỗi");
+    }
+  };
+  return (
+    <div className="rounded-2xl bg-white p-3 text-sm shadow-sm">
+      <p className="font-medium">Giả lập sự cố</p>
+      <p className="text-xs text-neutral-500">Chọn món đã mua và sự cố; agent tự khiếu nại nhà cung cấp.</p>
+      <select className="input mt-2" value={pick} onChange={(e) => setItem(e.target.value)} aria-label="Món gặp sự cố">
+        {bought.map((i) => (
+          <option key={i.id} value={i.id}>
+            {i.name}
+          </option>
+        ))}
+      </select>
+      <div className="mt-2 grid grid-cols-3 gap-1">
+        {(
+          [
+            ["cancelled", "Hủy chuyến"],
+            ["delayed", "Trễ > 3 giờ"],
+            ["closed", "Đóng cửa"],
+          ] as const
+        ).map(([k, l]) => (
+          <button key={k} className={k === kind ? "btn-primary px-1 text-xs" : "btn-ghost px-1 text-xs"} onClick={() => setKind(k)}>
+            {l}
+          </button>
+        ))}
+      </div>
+      <button className="btn-primary mt-2 w-full" onClick={send}>
+        Gây sự cố
+      </button>
+      <div className="mt-2 grid grid-cols-2 gap-1">
+        <button className="btn-ghost px-2 text-xs" onClick={() => api.advanceClock(sandbox, 2)}>
+          Tua +2 giờ
+        </button>
+      </div>
+      {msg && <p className="mt-2 text-xs text-neutral-700">{msg}</p>}
     </div>
   );
 }

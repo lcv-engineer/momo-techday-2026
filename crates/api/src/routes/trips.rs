@@ -46,7 +46,12 @@ pub struct KickoffForm {
     pub budget_per_person: Option<Amount>,
     #[serde(default)]
     pub budget_total: Option<Amount>,
+    /// Đi sau mấy tháng (1..12); bỏ qua khi có `depart_in_days`.
+    #[serde(default)]
     pub depart_in_months: u32,
+    /// Đi gần (quyết định 03/12): sau mấy ngày (1..60), vd "cuối tuần này". Không kịp kỳ góp tháng nào thì góp 1 lần.
+    #[serde(default)]
+    pub depart_in_days: Option<u32>,
     #[serde(default)]
     pub split_mode: Option<String>,
     /// Người đi chuyến này; rỗng = cả nhóm. Người lên kèo luôn đi.
@@ -1108,8 +1113,12 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     if !(1..=14).contains(&f.days) {
         return Err(ApiError::BadRequest("số ngày phải trong khoảng 1..14".into()));
     }
-    if !(1..=12).contains(&f.depart_in_months) {
-        return Err(ApiError::BadRequest("đi sau 1..12 tháng".into()));
+    match f.depart_in_days {
+        Some(d) if !(1..=60).contains(&d) => return Err(ApiError::BadRequest("đi sau 1..60 ngày".into())),
+        None if !(1..=12).contains(&f.depart_in_months) => {
+            return Err(ApiError::BadRequest("đi sau 1..12 tháng".into()))
+        }
+        _ => {}
     }
     let split_mode = match f.split_mode.as_deref() {
         None | Some("equal") => "equal",
@@ -1237,14 +1246,22 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
     }
 
     let now = ctx.session.now();
-    let depart = now
-        .checked_add_months(Months::new(f.depart_in_months))
-        .ok_or(ApiError::BadRequest("ngày đi không hợp lệ".into()))?;
-    let lock = depart - Duration::days(LOCK_DAYS);
-    let dates = store::collect_dates(now, lock);
-    let Some(first_due) = dates.first().copied() else {
-        return Err(ApiError::Unprocessable("ngày đi quá gần, không còn kỳ góp nào trước hạn chốt".into()));
+    let depart = match f.depart_in_days {
+        Some(d) => now + Duration::days(i64::from(d)),
+        None => now
+            .checked_add_months(Months::new(f.depart_in_months))
+            .ok_or(ApiError::BadRequest("ngày đi không hợp lệ".into()))?,
     };
+    // Góp theo tháng tới hạn chốt (14 ngày trước ngày đi); đi gần, không kịp kỳ tháng nào thì góp 1 lần trong 3 ngày,
+    // trễ nhất 1 ngày trước ngày đi, hạn chốt tiền là hạn góp đó (quyết định 03/12).
+    let mut lock = depart - Duration::days(LOCK_DAYS);
+    let mut dates = store::collect_dates(now, lock);
+    if dates.is_empty() {
+        lock = store::one_time_due(now, depart)
+            .ok_or(ApiError::Unprocessable("ngày đi quá gấp, chưa kịp góp quỹ: chọn đi sau ít nhất 2 ngày".into()))?;
+        dates = vec![lock];
+    }
+    let first_due = dates[0];
     let months = dates.len() as u32;
     let monthly =
         plan::monthly_amount(total, people, months).ok_or(ApiError::Unprocessable("nhóm không có ai".into()))?;
@@ -1303,10 +1320,10 @@ pub async fn kickoff(state: &AppState, ctx: &Ctx, f: KickoffForm) -> ApiResult<V
         .await?;
     }
     let mut question = format!(
-        "Kế hoạch {destination} {} ngày: dự toán {} (ước tính), mỗi người góp {}/tháng trong {months} tháng. Cả nhóm vote nhé!",
+        "Kế hoạch {destination} {} ngày: dự toán {} (ước tính), mỗi người {}. Cả nhóm vote nhé!",
         f.days,
         fmt_vnd(total),
-        fmt_vnd(monthly)
+        store::pay_phrase(monthly, months)
     );
     // Vé đã chọn trong lịch chuyến: ghi ngày, giờ, nhà xe / hãng, giá ngay trong tin để cả nhóm theo dõi (02/12).
     for l in
@@ -1428,7 +1445,8 @@ pub async fn execute_create_trip_fund(conn: &mut PgConnection, ctx: &Ctx, payloa
         return Err(ApiError::Conflict("quỹ đã được lập"));
     }
     let now = ctx.session.now();
-    let dates = store::collect_dates(now, lock);
+    // Đi gần (không còn ngày góp tháng nào): góp 1 lần đúng hạn chốt (quyết định 03/12).
+    let dates = store::pay_dates(now, lock);
     if dates.is_empty() {
         return Err(ApiError::Unprocessable("đã qua hạn chốt, không còn kỳ góp nào".into()));
     }
@@ -1450,6 +1468,7 @@ pub async fn execute_create_trip_fund(conn: &mut PgConnection, ctx: &Ctx, payloa
     // Giao kèo (BL §7.3): code điền từ thông tin quỹ, không do LLM viết.
     let pact = json!({
         "monthly_amount": monthly, "collect_day": store::COLLECT_DAY, "months": months,
+        "one_time": store::collect_dates(now, lock).is_empty(),
         "lock_sim": lock, "depart_sim": depart,
         "leave": [
             "Rút trước khi quỹ mua dịch vụ nào: hoàn 100% số đã góp.",
@@ -1478,11 +1497,13 @@ pub async fn execute_create_trip_fund(conn: &mut PgConnection, ctx: &Ctx, payloa
         let payload = json!({ "fund_id": fund_id, "no": 2, "due_at": next, "monthly": monthly });
         store::schedule_job(conn, ctx.session.id, Some(fund_id), "period_open", dates[0], payload).await?;
     }
-    let text = format!(
-        "Quỹ \u{201c}{title}\u{201d} đã lập: mỗi người góp {}/tháng vào ngày {} trong {months} tháng. Mọi người đọc giao kèo rồi bấm đồng ý nhé.",
-        fmt_vnd(monthly),
-        store::COLLECT_DAY
-    );
+    let when = if months <= 1 {
+        format!("góp 1 lần {}, hạn {}", fmt_vnd(monthly), store::vn_time(dates[0]).format("%d/%m"))
+    } else {
+        format!("góp {}/tháng vào ngày {} trong {months} tháng", fmt_vnd(monthly), store::COLLECT_DAY)
+    };
+    let text =
+        format!("Quỹ \u{201c}{title}\u{201d} đã lập: mỗi người {when}. Mọi người đọc giao kèo rồi bấm đồng ý nhé.");
     store::post_message(
         conn,
         NewMessage {
@@ -1499,15 +1520,28 @@ pub async fn execute_create_trip_fund(conn: &mut PgConnection, ctx: &Ctx, payloa
     Ok(fund_id)
 }
 
-type PlanRow =
-    (String, String, String, i32, i32, i64, Option<DateTime<Utc>>, Option<i64>, Option<Value>, Option<Value>, String);
+type PlanRow = (
+    String,
+    String,
+    String,
+    i32,
+    i32,
+    i64,
+    Option<DateTime<Utc>>,
+    Option<i64>,
+    Option<Value>,
+    Option<Value>,
+    String,
+    DateTime<Utc>,
+    Option<DateTime<Utc>>,
+);
 
 /// `GET /trips/:fund_id/plan`: kế hoạch, dự toán, trạng thái vote, giao kèo.
 pub async fn get_plan(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uuid>) -> ApiResult<Json<Value>> {
     let mut conn = state.pool.acquire().await?;
     let row: Option<PlanRow> = store::sqlx::query_as(
         "SELECT t.phase, t.origin, COALESCE(t.destination, ''), t.people, t.days, t.budget_per_person, t.depart_sim,
-                t.monthly_amount, t.plan, t.pact, f.status
+                t.monthly_amount, t.plan, t.pact, f.status, f.created_at_sim, f.deadline_sim
            FROM trips t JOIN funds f ON f.id = t.fund_id
            JOIN fund_members m ON m.fund_id = f.id AND m.user_id = $3
           WHERE t.fund_id = $1 AND f.session_id = $2",
@@ -1517,7 +1551,7 @@ pub async fn get_plan(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pa
     .bind(ctx.user.0)
     .fetch_optional(&mut *conn)
     .await?;
-    let (phase, origin, destination, people, days, budget, depart, monthly, plan_days, pact, status) =
+    let (phase, origin, destination, people, days, budget, depart, monthly, plan_days, pact, status, created, lock) =
         row.ok_or(ApiError::NotFound("không tìm thấy chuyến đi"))?;
     let items: Vec<(String, String, i64, Option<Uuid>, String, Uuid)> = store::sqlx::query_as(
         "SELECT category, name, est_amount, catalog_id, status, id FROM plan_items WHERE fund_id = $1
@@ -1608,7 +1642,9 @@ pub async fn get_plan(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pa
         "can_edit": can_edit,
         "fund_id": fund_id, "status": status, "phase": phase, "origin": origin, "destination": destination,
         "people": people, "days": days, "budget_per_person": budget, "depart_sim": depart,
-        "monthly_amount": monthly, "plan_days": plan_days, "total": total, "estimated": true,
+        "monthly_amount": monthly, "plan_days": plan_days,
+        // Số kỳ góp: 1 = góp 1 lần (đi gần, quyết định 03/12).
+        "pay_months": lock.map_or(0, |l| store::pay_dates(created, l).len()), "total": total, "estimated": true,
         "items": items.iter().map(|i| json!({ "category": i.0, "name": i.1, "est_amount": i.2,
                                               "bookable": i.3.is_some(), "status": i.4, "id": i.5 })).collect::<Vec<_>>(),
         "vote": vote.map(|v| json!({ "vote_id": v.0, "status": v.1, "closes_at_sim": v.2, "yes": v.3, "no": v.4,

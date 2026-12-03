@@ -54,6 +54,11 @@ pub async fn run(conn: &mut PgConnection, job: &Job, deps: &Deps) -> anyhow::Res
         "allowance" => swipe::allowance(conn, job).await,
         "swipe_expire" => swipe::expire(conn, job).await,
         "trip_remind" => trip_remind::run(conn, job).await,
+        "complaint_resolve" => {
+            let id = uuid_field(&job.payload, "complaint_id")?;
+            store::resolve_complaint(conn, id, job.now).await?;
+            Ok(Next::Done)
+        }
         "vote_close" => {
             let vote_id = uuid_field(&job.payload, "vote_id")?;
             store::settle_vote(conn, vote_id, job.now).await?;

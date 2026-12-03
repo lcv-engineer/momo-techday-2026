@@ -88,6 +88,8 @@ pub struct Route {
     pub budget_scope: Option<BudgetScope>,
     /// kickoff_trip: đi sau mấy tháng kể từ hôm nay.
     pub depart_in_months: Option<u32>,
+    /// kickoff_trip: đi gần, tính theo ngày ("cuối tuần này", "tuần sau", "3 ngày nữa"): số ngày từ hôm nay tới ngày đi.
+    pub depart_in_days: Option<u32>,
     /// kickoff_trip: chia bill đều hay theo món.
     pub split_mode: Option<SplitMode>,
     /// kickoff_trip, edit_plan: đi xe hay máy bay; câu không nói thì null (code gợi ý theo quãng đường).
@@ -112,6 +114,7 @@ impl Route {
             budget: None,
             budget_scope: None,
             depart_in_months: None,
+            depart_in_days: None,
             split_mode: None,
             transport: None,
             missing: vec![],
@@ -124,7 +127,7 @@ const SYSTEM: &str = "Bạn là bộ phân loại ý định cho trợ lý thủ
 \n\
 Ý định:\n\
 - create_fund: lập một quỹ góp một lần (quà cưới, phúng viếng, quà sếp...). Bắt buộc: title, amount_per_member, deadline_days.\n\
-- kickoff_trip: lên kèo một chuyến đi chung. Bắt buộc: destination, days, budget, depart_in_months.\n\
+- kickoff_trip: lên kèo một chuyến đi chung. Bắt buộc: destination, days, budget, depart_in_months (hoặc depart_in_days khi đi gần).\n\
 - edit_plan: sửa kế hoạch chuyến đi đang có. Câu nói giá trị mới thì điền vào destination, days, budget, budget_scope, depart_in_months, transport (ví dụ \"đổi sang Nha Trang\" → destination = Nha Trang; \"đi máy bay đi\" → transport = flight); câu chưa nói đổi sang gì thì để null.\n\
 - book_items: muốn mua / đặt vé, homestay, xe hoặc dịch vụ trong kế hoạch chuyến đi (ví dụ \"mua vé\", \"đặt homestay đi\", \"chọn vé để mua\").\n\
 - bill_exception: ngoại lệ khi chia hóa đơn (ví dụ có người không uống bia).\n\
@@ -141,7 +144,10 @@ cả nhóm (\"cả nhóm 6tr\", \"tổng 6tr\"); null khi câu chỉ ghi số ti
 - transport: bus khi câu nói đi xe (xe khách, giường nằm, limousine); flight khi câu nói đi máy bay, bay; train khi câu nói đi tàu, tàu hỏa, tàu lửa; null khi câu không nói.\n\
 - days: số ngày của chuyến đi. Câu ghi khoảng (\"1-2 ngày\", \"2 đến 3 ngày\") thì days là số nhỏ, days_max là số lớn; \
 câu ghi một số thì days_max là null. Khoảng ngày đi kèm điểm đến vẫn là độ dài chuyến đi. \
-\"cuối tuần\", \"tuần sau\", \"tháng này\" không phải số ngày hay số tháng: days và depart_in_months để null.\n\
+\"cuối tuần\", \"tuần sau\", \"tháng này\" không phải số ngày của chuyến đi: days để null.\n\
+- depart_in_days: đi gần nói theo ngày / tuần: \"cuối tuần này\", \"cuối tuần\" → số ngày từ `today` tới thứ Bảy gần \
+nhất (hôm nay là thứ Bảy hoặc Chủ nhật thì thứ Bảy tuần sau); \"tuần sau\" → 7; \"2 tuần nữa\" → 14; \"3 ngày nữa\" → 3. \
+Khi đó depart_in_months để null. Câu nói theo tháng thì depart_in_days null.\n\
 - destination: chỉ điền khi câu nêu tên một nơi cụ thể; câu nhờ chọn hoặc gợi ý điểm đến thì null.\n\
 - deadline_days và depart_in_months tính từ ngày `today` trong dữ liệu đầu vào.\n\
 - occasion: sensitive cho tang lễ, ốm đau, hoạn nạn; happy cho cưới, sinh nhật, du lịch; neutral cho trường hợp khác.\n\

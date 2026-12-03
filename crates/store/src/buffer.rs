@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{
     messages::{post_message, NewMessage},
     proposals::owner_proposal,
-    schedule::{collect_dates, fmt_vnd},
+    schedule::{fmt_vnd, pay_dates, pay_phrase},
     votes::{open_vote_with, NewVote},
     StoreError,
 };
@@ -28,7 +28,7 @@ pub fn buffer_option(key: &str, pct: u32, subtotal: i64, people: u32, months: u3
     let total = plan::estimate(&[subtotal], pct);
     let monthly = plan::monthly_amount(total, people, months).unwrap_or(0);
     json!({ "key": key, "pct": pct,
-            "label": format!("Dự phòng {pct}%: dự toán {}, mỗi người {}/tháng", fmt_vnd(total), fmt_vnd(monthly)) })
+            "label": format!("Dự phòng {pct}%: dự toán {}, mỗi người {}", fmt_vnd(total), pay_phrase(monthly, months)) })
 }
 
 /// Mở phiếu dự phòng cho kế hoạch vừa lập (`subtotal`: dự toán chưa cộng dự phòng).
@@ -101,7 +101,7 @@ pub async fn buffer_basis(conn: &mut PgConnection, fund_id: Uuid) -> Result<(i64
     .bind(fund_id)
     .fetch_one(&mut *conn)
     .await?;
-    let months = lock.map_or(0, |l| collect_dates(created, l).len()) as u32;
+    let months = lock.map_or(0, |l| pay_dates(created, l).len()) as u32;
     Ok((subtotal, people.max(0) as u32, months.max(1)))
 }
 
@@ -121,11 +121,7 @@ pub async fn apply_buffer(
         return Ok(());
     }
     let (total, monthly, months) = recompute(conn, fund_id, pct).await?;
-    let text = format!(
-        "Mức dự phòng {pct}%: dự toán {}, mỗi người góp {}/tháng trong {months} tháng.",
-        fmt_vnd(total),
-        fmt_vnd(monthly)
-    );
+    let text = format!("Mức dự phòng {pct}%: dự toán {}, mỗi người {}.", fmt_vnd(total), pay_phrase(monthly, months));
     let m = NewMessage { session_id, fund_id, to_user: None, text: &text, card: None, draft: false, at_sim: now };
     post_message(conn, m).await?;
     propose_trip_fund_if_ready(conn, session_id, fund_id, now).await
@@ -202,9 +198,9 @@ pub async fn apply_package(
     let (total, monthly, months) = recompute(conn, fund_id, pct.max(0) as u32).await?;
     let name = option.get("name").and_then(Value::as_str).unwrap_or_default();
     let text = format!(
-        "Nhóm chọn gói {name}: dự toán {} (gồm dự phòng {pct}%), mỗi người góp {}/tháng trong {months} tháng.",
+        "Nhóm chọn gói {name}: dự toán {} (gồm dự phòng {pct}%), mỗi người {}.",
         fmt_vnd(total),
-        fmt_vnd(monthly)
+        pay_phrase(monthly, months)
     );
     let m = NewMessage { session_id, fund_id, to_user: None, text: &text, card: None, draft: false, at_sim: now };
     post_message(conn, m).await?;
@@ -332,9 +328,9 @@ pub async fn apply_plan_change(
     };
     refresh_buffer_vote(conn, fund_id).await?;
     let text = format!(
-        "Đã đổi kế hoạch: {summary} Dự toán mới {}, mỗi người góp {}/tháng trong {months} tháng.{again}",
+        "Đã đổi kế hoạch: {summary} Dự toán mới {}, mỗi người {}.{again}",
         fmt_vnd(total),
-        fmt_vnd(monthly)
+        pay_phrase(monthly, months)
     );
     let m = NewMessage { session_id, fund_id, to_user: None, text: &text, card: None, draft: false, at_sim: now };
     post_message(conn, m).await.map(|_| ())

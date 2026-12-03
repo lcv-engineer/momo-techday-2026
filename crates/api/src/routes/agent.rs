@@ -134,12 +134,24 @@ fn merge(mut r: Route, prev: &Route) -> Route {
     r.budget = r.budget.or(prev.budget);
     r.budget_scope = r.budget_scope.or(prev.budget_scope);
     r.depart_in_months = r.depart_in_months.or(prev.depart_in_months);
+    r.depart_in_days = r.depart_in_days.or(prev.depart_in_days);
     r.split_mode = r.split_mode.or(prev.split_mode);
     r.transport = r.transport.or(prev.transport);
     r
 }
 
 /// Giá trị `KickoffForm::transport`; `None` = gợi ý theo quãng đường.
+/// Số ngày từ hôm nay tới thứ Bảy gần nhất (giờ Việt Nam); hôm nay thứ Bảy / Chủ nhật thì thứ Bảy tuần sau.
+fn weekend_in_days(now: DateTime<Utc>) -> u32 {
+    use chrono::Datelike;
+    let wd = store::vn_time(now).weekday().num_days_from_monday(); // 0 = thứ Hai … 5 = thứ Bảy
+    if wd >= 5 {
+        12 - wd
+    } else {
+        5 - wd
+    }
+}
+
 fn transport_str(t: Option<Transport>) -> Option<String> {
     t.map(|t| match t {
         Transport::Bus => "bus".into(),
@@ -203,6 +215,7 @@ async fn follow_up(
             Intent::KickoffTrip => json!({
                 "type": "form", "text": text, "forms": ["kickoff_trip"],
                 "prefill": { "destination": r.destination, "days": r.days, "depart_in_months": r.depart_in_months,
+                             "depart_in_days": r.depart_in_days,
                              "budget": guarded(r.budget, said), "budget_scope": r.budget_scope },
             }),
             Intent::EditPlan => json!({ "type": "text",
@@ -272,6 +285,7 @@ async fn edit_plan(
         && new_days.is_none()
         && new_budget.is_none()
         && r.depart_in_months.is_none()
+        && r.depart_in_days.is_none()
         && r.transport.is_none()
     {
         let mut reply = follow_up(state, ctx.user.0, scope, r, said, asks, &["destination"], now).await?;
@@ -302,6 +316,7 @@ async fn edit_plan(
         budget_per_person: if total { None } else { Some(budget.unwrap_or(Amount::new(budget_pp)?)) },
         budget_total: if total { budget } else { None },
         depart_in_months: months,
+        depart_in_days: r.depart_in_days.filter(|d| (1..=60).contains(d)),
         split_mode: Some(split_mode),
         member_ids: members.into_iter().map(|m| m.0).collect(),
         transport: transport_str(r.transport),
@@ -401,7 +416,8 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
         let reply = json!({ "type": "text", "text": "Mình đã bỏ yêu cầu đang dở." });
         return Ok(Json(json!({ "intent": "other", "fallback": false, "reply": reply })));
     }
-    let today = store::vn_time(now).format("%Y-%m-%d").to_string();
+    // Kèm thứ trong tuần để Router tính "cuối tuần này" ra số ngày (03/12).
+    let today = store::vn_time(now).format("%Y-%m-%d (%A)").to_string();
     let llm = state.llm_for(ctx.session.id).await;
     let out = ai::router::route(llm.as_ref(), &text, &today, &names, pending.as_ref().map(|p| &p.route)).await;
     state.log_llm(ctx.session.id, ai::router::ROUTE, llm.as_ref(), &out).await;
@@ -478,6 +494,8 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                 (None, _) => vec![],
             };
             let depart = r.depart_in_months.filter(|m| (1..=12).contains(m));
+            // Đi gần theo ngày (03/12): "cuối tuần này" → số ngày; có thì không hỏi số tháng.
+            let depart_days = r.depart_in_days.filter(|d| (1..=60).contains(d));
             let said_dest = r.destination.as_deref().map(str::trim).unwrap_or("");
             let mut conn = state.pool.acquire().await?;
             let destination =
@@ -504,7 +522,9 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                     None => format!("budget {}", store::fmt_vnd(b)),
                 });
             }
-            if let Some(m) = depart {
+            if let Some(d) = depart_days {
+                understood.push(format!("đi sau {d} ngày"));
+            } else if let Some(m) = depart {
                 understood.push(format!("đi sau {m} tháng"));
             }
             if let Some(p) = r.people {
@@ -555,9 +575,12 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
                 "type": "kickoff_confirm", "text": lines.join(" "),
                 "form": { "destination": destination.unwrap_or_default(), "origin": r.origin,
                           "days": (day_choices.len() == 1).then(|| day_choices[0]),
-                          "depart_in_months": depart, "split_mode": split_mode,
+                          "depart_in_months": if depart_days.is_some() { None } else { depart },
+                          "depart_in_days": depart_days, "split_mode": split_mode,
                           "transport": transport_str(r.transport) },
                 "day_choices": day_choices, "suggestions": suggestions,
+                // Số ngày tới thứ Bảy gần nhất (giờ sandbox) cho lựa chọn "Cuối tuần này" (03/12).
+                "weekend_in_days": weekend_in_days(now),
                 "budget": budget, "budget_hint": budget_hint, "budget_scope": r.budget_scope,
                 "people_said": r.people, "ask_people": people_mismatch, "members": members,
             })
@@ -601,7 +624,8 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             let big = r.destination.is_some()
                 || r.days.is_some()
                 || guarded(r.budget, &said).is_some()
-                || r.depart_in_months.is_some();
+                || r.depart_in_months.is_some()
+                || r.depart_in_days.is_some();
             // Chỉ đổi phương tiện, kế hoạch đang vote: ai cũng nhắn được; agent hỏi lại đổi sang gì và đưa lịch
             // chuyến, chọn xong thì mở phiếu cho cả nhóm (quyết định 02/12).
             if let (false, Some(t), Some(fund_id), true) = (big, r.transport, req.fund_id, pending_is_none) {

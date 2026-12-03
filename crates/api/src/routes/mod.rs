@@ -14,6 +14,7 @@ pub mod research;
 pub mod sandbox;
 pub mod settlement;
 pub mod swipe;
+pub mod tickets;
 pub mod transfers;
 pub mod trips;
 pub mod votes;
@@ -33,6 +34,8 @@ pub fn router(state: AppState) -> Router {
         .route("/destinations/research", get(research::status))
         .route("/sandbox", post(sandbox::create))
         .route("/sandbox/clock", post(sandbox::advance_clock))
+        .route("/sandbox/incident", post(tickets::incident))
+        .route("/funds/{id}/tickets", get(tickets::mine))
         .route("/me", get(sandbox::me))
         .route("/group", get(group::get))
         .route("/group/members", post(group::add))

@@ -92,6 +92,19 @@ export const api = {
       as,
       body: JSON.stringify({ ...body, idempotency_key: crypto.randomUUID() }),
     }),
+  /** Bảng điều khiển demo: giả lập sự cố với một món đã mua; agent tự khiếu nại, hoàn tiền về quỹ. */
+  incident: (
+    sb: Sandbox,
+    as: string,
+    planItemId: string,
+    incident: "cancelled" | "delayed" | "closed",
+  ) =>
+    call<{ code: string; resolves_in_hours: number }>("/sandbox/incident", {
+      method: "POST",
+      sandbox: sb,
+      as,
+      body: JSON.stringify({ plan_item_id: planItemId, incident }),
+    }),
   advanceClock: (sb: Sandbox, hours: number) =>
     call<{ now_sim: string }>("/sandbox/clock", {
       method: "POST",
@@ -178,10 +191,25 @@ export type VoteState = {
   my_choice: string | null;
 };
 
+/** Một vé điện tử của tôi (giả lập): mã đặt chỗ chung của món, ghế / phòng riêng. */
+export type MyTicket = {
+  id: string;
+  plan_item_id: string;
+  kind: string;
+  title: string;
+  booking_code: string;
+  seat: string | null;
+  valid_on: string | null;
+  status: "valid" | "refunded";
+  complaint: { code: string; status: "filed" | "refunded" } | null;
+};
+
 export type Pact = {
   monthly_amount: number;
   collect_day: number;
   months: number;
+  /** Đi gần: góp 1 lần đúng hạn chốt (quyết định 03/12). */
+  one_time?: boolean;
   lock_sim: string;
   depart_sim: string;
   leave: string[];
@@ -244,6 +272,8 @@ export type TripPlan = {
   budget_per_person: number;
   depart_sim: string | null;
   monthly_amount: number | null;
+  /** Số kỳ góp; 1 = góp 1 lần (đi gần, 03/12). */
+  pay_months?: number;
   plan_days: PlanDay[] | null;
   total: number;
   items: {
@@ -443,9 +473,13 @@ export type AgentReply =
         origin: string | null;
         days: number | null;
         depart_in_months: number | null;
+        /** Đi gần (03/12): đi sau mấy ngày, vd "cuối tuần này". */
+        depart_in_days?: number | null;
         split_mode: "equal" | "items" | null;
         transport: "bus" | "flight" | "train" | null;
       };
+      /** Số ngày tới thứ Bảy gần nhất (giờ sandbox) cho lựa chọn "Cuối tuần này". */
+      weekend_in_days?: number;
       day_choices: number[];
       suggestions: {
         destination: string;
@@ -480,6 +514,8 @@ export type KickoffForm = {
   budget_per_person?: number;
   budget_total?: number;
   depart_in_months: number;
+  /** Đi gần: đi sau mấy ngày (không kịp kỳ góp tháng nào thì góp 1 lần). */
+  depart_in_days?: number | null;
   split_mode?: "equal" | "items";
   member_ids?: string[];
   /** UC10: kế hoạch nháp được thay (giữ chủ quỹ cũ). */
@@ -597,6 +633,15 @@ export const funds = {
     }),
   plan: (sb: Sandbox, as: string, id: string) =>
     call<TripPlan>(`/trips/${id}/plan`, { sandbox: sb, as }),
+  /** Vé của tôi (03/12): vé điện tử riêng của người đang xem, mỗi món đã mua một vé (giả lập). */
+  tickets: (sb: Sandbox, as: string, fundId: string) =>
+    call<{ tickets: MyTicket[]; simulated: boolean }>(
+      `/funds/${fundId}/tickets`,
+      {
+        sandbox: sb,
+        as,
+      },
+    ),
   /** `yes` / `no`, hoặc key phương án khi vote có `options`. */
   ballot: (sb: Sandbox, as: string, voteId: string, choice: string) =>
     post(`/votes/${voteId}/ballot`, sb, as, { choice }),
