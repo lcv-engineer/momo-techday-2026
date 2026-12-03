@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { BillView } from "@/components/BillView";
 import { BookingList } from "@/components/BookingList";
@@ -17,6 +17,7 @@ import { NeedTime } from "@/components/NeedTime";
 import { Phone } from "@/components/Phone";
 import { PlanView } from "@/components/PlanView";
 import { SettleView } from "@/components/SettleView";
+import { SightChange } from "@/components/SightChange";
 import { TransportChange } from "@/components/TransportChange";
 import { TravelView } from "@/components/TravelView";
 import {
@@ -105,6 +106,10 @@ export function MemberPhone({
     AgentReply,
     { type: "transport_change" }
   > | null>(null);
+  const [sightCard, setSightCard] = useState<Extract<
+    AgentReply,
+    { type: "sight_change" }
+  > | null>(null);
   const [confirm, setConfirm] = useState<Extract<
     AgentReply,
     { type: "kickoff_confirm" }
@@ -159,7 +164,28 @@ export function MemberPhone({
     }
   }, [sandbox, user.id, fundId]);
 
+  // Thông báo nhắc giờ đi kiểu điện thoại (03/12): tin `trip_remind` mới (sau lần tải đầu) hiện banner vài giây.
+  const seenRemind = useRef<Set<string> | null>(null);
+  const [notice, setNotice] = useState<FeedItem | null>(null);
   useEffect(() => {
+    const reminds = feed.filter((m) => m.card?.type === "trip_remind");
+    if (seenRemind.current === null) {
+      if (feed.length) seenRemind.current = new Set(reminds.map((m) => m.id));
+      return;
+    }
+    const seen = seenRemind.current;
+    const fresh = reminds.find((m) => !seen.has(m.id));
+    reminds.forEach((m) => seen.add(m.id));
+    if (fresh) setNotice(fresh);
+  }, [feed]);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  useEffect(() => {
+    seenRemind.current = null;
     setFund(null);
     setFeed([]);
     setPlan(null);
@@ -227,6 +253,7 @@ export function MemberPhone({
         setConfirm(null);
       setBooking(res.reply.type === "booking_list");
       setTransport(res.reply.type === "transport_change" ? res.reply : null);
+      setSightCard(res.reply.type === "sight_change" ? res.reply : null);
       if ("vote_id" in res.reply) {
         onFundCreated(res.reply.fund_id);
         setTab("plan");
@@ -326,6 +353,34 @@ export function MemberPhone({
 
   return (
     <Phone
+      banner={
+        notice && (
+          <button
+            className="w-full rounded-2xl bg-white p-3 text-left shadow-2xl ring-1 ring-black/10"
+            onClick={() => {
+              setNotice(null);
+              setTab(plan ? "plan" : "chat");
+            }}
+          >
+            <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-neutral-500">
+              <span className="grid h-4 w-4 place-items-center rounded bg-brand-600 text-white">
+                <Icon name="wallet" className="h-3 w-3" />
+              </span>
+              Thủ quỹ AI
+              <span className="ml-auto normal-case tracking-normal">
+                bây giờ
+              </span>
+            </span>
+            <span className="mt-1 flex items-center gap-1 text-sm font-semibold text-neutral-900">
+              <Icon name="clock" className="h-4 w-4 text-brand-600" />
+              Nhắc giờ đi
+            </span>
+            <span className="mt-0.5 line-clamp-3 block text-xs text-neutral-700">
+              {notice.text}
+            </span>
+          </button>
+        )
+      }
       title={fund?.title}
       subtitle={user.name}
       role={fund?.my_role ?? (group?.my_role === "owner" ? "owner" : "member")}
@@ -524,6 +579,19 @@ export function MemberPhone({
                   setConfirm(null);
                   onFundCreated(id);
                   setTab("plan");
+                }}
+              />
+            )}
+            {sightCard && (
+              <SightChange
+                key={sightCard.text + (sightCard.from_id ?? "")}
+                reply={sightCard}
+                sandbox={sandbox}
+                as={user.id}
+                onDone={(t) => {
+                  setSightCard(null);
+                  say(false, t);
+                  refresh();
                 }}
               />
             )}

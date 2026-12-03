@@ -46,3 +46,18 @@ body {
     @apply rounded-xl border border-brand-100 bg-white px-4 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-50;
   }
 }
+
+/* Banner thông báo trong máy demo (nhắc giờ đi, 03/12): trượt xuống từ đỉnh màn hình như điện thoại thật. */
+@keyframes notif-in {
+  from {
+    transform: translateY(-120%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.notif-in {
+  animation: notif-in 0.35s ease-out;
+}

@@ -4,9 +4,11 @@ import { useState } from "react";
 
 import { BookingList } from "@/components/BookingList";
 import { Icon } from "@/components/Icon";
+import { SightChange } from "@/components/SightChange";
 import { SightCard } from "@/components/SightMedia";
 import { TripMap } from "@/components/TripMap";
 import {
+  AgentReply,
   dateVn,
   Fund,
   funds,
@@ -92,7 +94,9 @@ export function PlanView({
           </button>
           <p className="font-semibold">{screenTitle[screen]}</p>
         </div>
-        {screen === "itinerary" && <Itinerary plan={plan} />}
+        {screen === "itinerary" && (
+          <Itinerary plan={plan} sandbox={sandbox} as={as} />
+        )}
         {screen === "tickets" && <Tickets plan={plan} />}
         {screen === "budget" && <Budget plan={plan} />}
         {screen === "booking" && fund && (
@@ -393,11 +397,37 @@ function PlanChanges({
 }
 
 /** Lịch trình: mỗi ngày một dòng thời gian, điểm tham quan và hoạt động xếp theo giờ (02/12). */
-function Itinerary({ plan }: { plan: TripPlan }) {
+function Itinerary({
+  plan,
+  sandbox,
+  as,
+}: {
+  plan: TripPlan;
+  sandbox: Sandbox;
+  as: string;
+}) {
+  // Nút "Đổi điểm này" (03/12): mở thẻ chọn điểm thay ngay dưới điểm đó; chọn xong mở phiếu cho cả nhóm.
+  const [card, setCard] = useState<Extract<
+    AgentReply,
+    { type: "sight_change" }
+  > | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const open = async (id: string) => {
+    setNote(null);
+    try {
+      const r = await funds.sightOptions(sandbox, as, plan.fund_id, id);
+      if (r.type === "sight_change") setCard(r);
+      else setNote(r.type ? r.text : null);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "Lỗi");
+    }
+  };
   if (!plan.plan_days) return null;
   return (
     <section className="space-y-3">
-      <p className="font-semibold">Lịch trình</p>
+      {note && (
+        <p className="rounded-xl bg-sky-50 p-2 text-xs text-sky-900">{note}</p>
+      )}
       {plan.plan_days.map((d, i) => (
         <div
           key={d.title}
@@ -479,6 +509,27 @@ function Itinerary({ plan }: { plan: TripPlan }) {
                         name={row.stop.name}
                         destination={plan.destination}
                       />
+                      {plan.can_edit &&
+                        card?.from_id !== row.stop.catalog_id && (
+                          <button
+                            className="text-[11px] font-medium text-neutral-600 underline"
+                            onClick={() => open(row.stop.catalog_id)}
+                          >
+                            Đổi điểm này
+                          </button>
+                        )}
+                      {card && card.from_id === row.stop.catalog_id && (
+                        <SightChange
+                          reply={card}
+                          sandbox={sandbox}
+                          as={as}
+                          onCancel={() => setCard(null)}
+                          onDone={(t) => {
+                            setCard(null);
+                            setNote(t);
+                          }}
+                        />
+                      )}
                     </div>
                   ) : (
                     <p className="pt-0.5 text-xs text-neutral-700">

@@ -110,6 +110,8 @@ export type FundSummary = {
 };
 
 export type Card =
+  /** Nhắc giờ đi (03/12): máy hiện banner thông báo như điện thoại. */
+  | { type: "trip_remind"; plan_item_id: string; depart_at: string }
   | {
       type: "vote";
       vote_id: string;
@@ -331,6 +333,16 @@ export type PlanDay = {
   }[];
 };
 
+/** Một điểm tham quan trong thẻ đổi điểm. */
+export type SightOption = {
+  id: string;
+  name: string;
+  price: number;
+  duration_min: number | null;
+  area: string | null;
+  media?: SightMedia | null;
+};
+
 /** Ảnh Wikimedia Commons (tác giả, giấy phép, trang ảnh) và 1–2 câu giới thiệu từ Wikipedia (migration 0025). */
 export type SightMedia = {
   image?: string;
@@ -387,6 +399,17 @@ export type AgentReply =
   /** "mua vé" của chủ quỹ: hiện danh sách tick chọn của quỹ `fund_id`. */
   | { type: "booking_list"; text: string; fund_id: string }
   | { type: "need_time"; text: string; obligation_id: string }
+  /** Đổi một điểm trong lịch trình (03/12): điểm cũ (`from_id`, null = cho chọn) và các điểm thay. */
+  | {
+      type: "sight_change";
+      text: string;
+      fund_id: string;
+      destination: string;
+      from_id: string | null;
+      to_id: string | null;
+      stops: SightOption[];
+      options: SightOption[];
+    }
   /** Nhắn đổi vé: agent hỏi lại đổi sang loại nào, kèm lịch chuyến đi / về theo từng loại. */
   | {
       type: "transport_change";
@@ -600,6 +623,31 @@ export const funds = {
         sandbox: sb,
         as,
         body: JSON.stringify({ text }),
+      },
+    ),
+  /** Nút "Đổi điểm này" trên lịch trình: lấy thẻ đổi điểm. */
+  sightOptions: (sb: Sandbox, as: string, fundId: string, fromId: string) =>
+    call<AgentReply>(`/trips/${fundId}/plan/sight-options`, {
+      method: "POST",
+      sandbox: sb,
+      as,
+      body: JSON.stringify({ from_id: fromId }),
+    }),
+  /** Đổi điểm: mở phiếu cho cả nhóm. */
+  planSight: (
+    sb: Sandbox,
+    as: string,
+    fundId: string,
+    fromId: string,
+    toId: string,
+  ) =>
+    call<{ intent: string; fallback: boolean; reply: AgentReply }>(
+      `/trips/${fundId}/plan/sight`,
+      {
+        method: "POST",
+        sandbox: sb,
+        as,
+        body: JSON.stringify({ from_id: fromId, to_id: toId }),
       },
     ),
   /** Đổi vé đi lại: mở phiếu cho cả nhóm (thẻ `transport_change` của agent). */
@@ -830,7 +878,11 @@ export const bills = {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
-    return body as { total: number | null; merchant: string | null; summed: boolean };
+    return body as {
+      total: number | null;
+      merchant: string | null;
+      summed: boolean;
+    };
   },
   /** Ảnh bill qua header xác thực, trả object URL để gắn vào <img>. */
   receiptUrl: async (sb: Sandbox, as: string, id: string) => {

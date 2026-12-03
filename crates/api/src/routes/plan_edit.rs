@@ -22,8 +22,8 @@ use crate::{
     ctx::Ctx,
     error::{ApiError, ApiResult},
     routes::trips::{
-        catalog_kind, category_label, load_pricing, retime, trips_by_kind, Pricing, BUFFER_PCT, DEFAULT_ORIGIN,
-        FUND_CAP, VOTE_HOURS,
+        catalog_kind, category_label, fold, load_pricing, plan_stops, retime, sight_json, swap_sight, trips_by_kind,
+        Pricing, BUFFER_PCT, DEFAULT_ORIGIN, FUND_CAP, VOTE_HOURS,
     },
     state::AppState,
 };
@@ -228,6 +228,17 @@ fn preview(
     Ok(Preview { removed, total, old_total, monthly, months })
 }
 
+/// "Dự toán A → B (ước tính), mỗi người góp …/tháng trong n tháng."
+fn money(pv: &Preview) -> String {
+    format!(
+        "Dự toán {} → {} (ước tính), mỗi người góp {}/tháng trong {} tháng.",
+        fmt_vnd(pv.old_total),
+        fmt_vnd(pv.total),
+        fmt_vnd(pv.monthly),
+        pv.months
+    )
+}
+
 fn summary(pv: &Preview, adds: &[NewLine]) -> String {
     let mut parts = vec![];
     if !pv.removed.is_empty() {
@@ -335,14 +346,23 @@ pub async fn from_text(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -
     let people = people(&mut conn, fund_id).await?;
     drop(conn);
 
-    let entries: Vec<ai::plan_edit::Entry> = have
+    // Điểm trong lịch trình kể cả điểm miễn phí (không có dòng dự toán): mã "stop:<id>" để nhận câu đổi điểm.
+    let stops = plan_stops(&pricing, &e.plan_days);
+    let mut entries: Vec<ai::plan_edit::Entry> = have
         .iter()
         .map(|i| ai::plan_edit::Entry { id: i.id.to_string(), category: i.category.clone(), name: i.name.clone() })
         .collect();
+    entries.extend(stops.iter().filter(|c| !have.iter().any(|i| i.catalog_id == Some(c.id))).map(|c| {
+        ai::plan_edit::Entry { id: format!("stop:{}", c.id), category: "activity".into(), name: c.name.clone() }
+    }));
     let catalog: Vec<ai::plan_edit::Entry> = pricing
         .catalog
         .iter()
-        .filter(|c| c.direction.is_none() && !have.iter().any(|i| i.catalog_id == Some(c.id)))
+        .filter(|c| {
+            c.direction.is_none()
+                && !have.iter().any(|i| i.catalog_id == Some(c.id))
+                && !stops.iter().any(|s| s.id == c.id)
+        })
         .map(|c| ai::plan_edit::Entry {
             id: c.id.to_string(),
             category: crate::routes::trips::category_of(&c.kind).into(),
@@ -353,10 +373,39 @@ pub async fn from_text(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -
     let out = ai::plan_edit::edit(llm.as_ref(), text, &entries, &catalog).await;
     state.log_llm(ctx.session.id, ai::plan_edit::ROUTE, llm.as_ref(), &out).await;
     if out.fallback_used {
+        // LLM tắt: câu có tên một điểm đang trong lịch trình thì vẫn đưa thẻ đổi điểm.
+        let said = fold(text);
+        let named = stops.iter().find(|c| {
+            let core = fold(c.name.split(" (").next().unwrap_or(&c.name));
+            !core.is_empty() && said.contains(&core)
+        });
+        if let Some(c) = named {
+            return Ok((true, sight_choices(state, ctx, fund_id, Some(c.id), None).await?));
+        }
         return Ok((
             true,
             say("Mình chưa hiểu câu đổi lúc này. Thử: \u{201c}đổi vé xe\u{201d}, \u{201c}bỏ vé tham quan\u{201d}, \u{201c}thêm BBQ 1,5tr\u{201d}."),
         ));
+    }
+
+    // Bỏ một điểm tham quan (kể cả điểm miễn phí): đưa thẻ chọn điểm thay, kèm điểm câu đã nói nếu có (03/12).
+    let sight_of = |id: &str| -> Option<Uuid> {
+        let id = match id.strip_prefix("stop:") {
+            Some(x) => x.parse().ok()?,
+            None => have.iter().find(|i| i.id.to_string() == id)?.catalog_id?,
+        };
+        stops.iter().any(|c| c.id == id).then_some(id)
+    };
+    if let Some(from) = out.value.remove.iter().find_map(|r| sight_of(r)) {
+        // Guard: điểm LLM chọn phải có ít nhất một từ trong câu người dùng ("lăng bác" ↔ "Lăng Chủ tịch…"); không thì
+        // không đoán, cho chọn điểm muốn đổi trong lịch trình (thử 03/12: LLM chọn nhầm "Múa rối nước").
+        let named = |id: Uuid| pricing.catalog.iter().find(|c| c.id == id).is_some_and(|c| shares_word(&c.name, text));
+        let to = out.value.add.iter().find_map(|a| {
+            let id: Uuid = a.catalog_id.as_deref()?.parse().ok()?;
+            pricing.catalog.iter().any(|c| c.id == id && c.duration_min.is_some()).then_some(id)
+        });
+        let from = Some(from).filter(|id| named(*id));
+        return Ok((false, sight_choices(state, ctx, fund_id, from, to.filter(|id| named(*id))).await?));
     }
 
     // Guard: chỉ giữ mã có trong đầu vào; số tiền phải có trong câu người dùng (TS §5 nguyên tắc 2).
@@ -538,4 +587,150 @@ pub async fn transport(
     let reply = open_change(&mut tx, &ctx, fund_id, &text, &remove, &adds, Some(Value::Array(plan_days))).await?;
     tx.commit().await?;
     Ok(Json(json!({ "intent": "edit_plan", "fallback": false, "reply": reply })))
+}
+
+/// Các từ (không dấu, ≥ 3 chữ) của một chuỗi.
+fn words(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphanumeric()).map(fold).filter(|w| w.len() >= 3).collect()
+}
+
+/// Tên điểm (bỏ phần trong ngoặc) và câu người dùng có chung ít nhất một từ.
+fn shares_word(name: &str, text: &str) -> bool {
+    let said = words(text);
+    words(name.split(" (").next().unwrap_or(name)).iter().any(|w| said.contains(w))
+}
+
+/// Cặp chuyến đi / về đang có trong kế hoạch (để xếp lại lịch theo giờ vé).
+fn trip_pair(p: &Pricing, have: &[Item]) -> Option<(Uuid, Uuid)> {
+    let leg = |dir: &str| {
+        have.iter()
+            .filter_map(|i| i.catalog_id)
+            .find(|id| p.catalog.iter().any(|c| c.id == *id && c.direction.as_deref() == Some(dir)))
+    };
+    leg("out").zip(leg("back"))
+}
+
+/// Thẻ đổi điểm tham quan (quyết định 03/12): điểm muốn đổi (`from`; chưa rõ thì cho chọn trong lịch trình) và các
+/// điểm chưa có trong lịch trình để thay (ảnh, giá vé, thời gian); `to` = điểm câu đã nói nếu có.
+pub async fn sight_choices(
+    state: &AppState,
+    ctx: &Ctx,
+    fund_id: Uuid,
+    from: Option<Uuid>,
+    to: Option<Uuid>,
+) -> ApiResult<Value> {
+    let mut conn = state.pool.acquire().await?;
+    let e = match editable(&mut conn, ctx, fund_id, false).await {
+        Ok(e) => e,
+        Err(ApiError::Conflict(m)) => return Ok(say(format!("Mình chưa đổi được: {m}."))),
+        Err(err) => return Err(err),
+    };
+    let pricing = pricing_of(&mut conn, &e).await?;
+    let stops = plan_stops(&pricing, &e.plan_days);
+    let mut options: Vec<_> =
+        pricing.catalog.iter().filter(|c| c.duration_min.is_some() && !stops.iter().any(|s| s.id == c.id)).collect();
+    if options.is_empty() {
+        return Ok(say(format!("{} không còn điểm nào khác ngoài lịch trình để đổi.", e.destination)));
+    }
+    options.sort_by(|a, b| a.area.cmp(&b.area).then(b.price.cmp(&a.price)));
+    let from = from.and_then(|id| stops.iter().find(|c| c.id == id).copied());
+    let to = to.filter(|id| options.iter().any(|c| c.id == *id));
+    let text = match from {
+        Some(c) => format!("Đổi {} sang điểm nào? Chọn bên dưới, mình mở phiếu cho cả nhóm.", c.name),
+        None => "Bạn muốn đổi điểm nào trong lịch trình? Chọn điểm cũ và điểm mới, mình mở phiếu cho cả nhóm.".into(),
+    };
+    Ok(json!({ "type": "sight_change", "text": text, "fund_id": fund_id, "destination": e.destination,
+               "from_id": from.map(|c| c.id), "to_id": to,
+               "stops": stops.iter().map(|c| sight_json(c)).collect::<Vec<_>>(),
+               "options": options.iter().map(|c| sight_json(c)).collect::<Vec<_>>() }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SightOptionsReq {
+    #[serde(default)]
+    from_id: Option<Uuid>,
+}
+
+/// `POST /trips/:fund_id/plan/sight-options {from_id?}`: nút "Đổi điểm này" trên lịch trình, mở cùng thẻ như chat.
+pub async fn sight_options(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(fund_id): Path<Uuid>,
+    Json(req): Json<SightOptionsReq>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(sight_choices(&state, &ctx, fund_id, req.from_id, None).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SightReq {
+    from_id: Uuid,
+    to_id: Uuid,
+}
+
+/// `POST /trips/:fund_id/plan/sight {from_id, to_id}`: mở phiếu đổi điểm cho cả nhóm. Phần đổi: bỏ dòng vé của điểm cũ
+/// (nếu có), thêm dòng vé điểm mới (nếu có giá), lịch trình xếp lại với điểm mới ở chỗ điểm cũ.
+pub async fn sight(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(fund_id): Path<Uuid>,
+    Json(req): Json<SightReq>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    let e = editable(&mut tx, &ctx, fund_id, true).await?;
+    let pricing = pricing_of(&mut tx, &e).await?;
+    let have = items(&mut tx, fund_id).await?;
+    let people = people(&mut tx, fund_id).await?;
+    let stops = plan_stops(&pricing, &e.plan_days);
+    let from = stops
+        .iter()
+        .find(|c| c.id == req.from_id)
+        .copied()
+        .ok_or(ApiError::Conflict("điểm cần đổi không còn trong lịch trình"))?;
+    if stops.iter().any(|c| c.id == req.to_id) {
+        return Err(ApiError::Conflict("điểm mới đã có trong lịch trình"));
+    }
+    let (bought,): (i64,) = store::sqlx::query_as(
+        "SELECT COUNT(*) FROM plan_items WHERE fund_id = $1 AND catalog_id = $2 AND status = 'purchased'",
+    )
+    .bind(fund_id)
+    .bind(from.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if bought > 0 {
+        return Err(ApiError::Conflict("vé điểm này đã mua, không đổi được"));
+    }
+    let (plan_days, dropped) =
+        swap_sight(&pricing, &e.plan_days, e.days, trip_pair(&pricing, &have), from.id, req.to_id)?;
+    let to = pricing
+        .catalog
+        .iter()
+        .find(|c| c.id == req.to_id)
+        .ok_or(ApiError::BadRequest("điểm mới không có trong danh sách".into()))?;
+    let remove: Vec<Uuid> = have.iter().filter(|i| i.catalog_id == Some(from.id)).map(|i| i.id).collect();
+    let amount = plan::line_cost(&to.kind, to.price, people, e.days);
+    let adds: Vec<NewLine> =
+        if amount > 0 { vec![("activity".into(), to.name.clone(), Some(to.id), amount)] } else { vec![] };
+    let pv = preview(&have, &remove, &adds, people, e.lock, ctx.session.now())?;
+    let mut text = format!("đổi {} sang {}. {}", from.name, to.name, money(&pv));
+    if !dropped.is_empty() {
+        text.push_str(&format!(" Lịch không còn chỗ cho: {}.", dropped.join(", ")));
+    }
+    let reply = open_change(&mut tx, &ctx, fund_id, &text, &remove, &adds, Some(Value::Array(plan_days))).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "intent": "edit_plan", "fallback": false, "reply": reply })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shares_word;
+
+    #[test]
+    fn sight_named_in_text_by_a_shared_word() {
+        assert!(shares_word("Lăng Chủ tịch Hồ Chí Minh", "mọi người không thích lăng bác, đổi chỗ khác"));
+        assert!(!shares_word("Múa rối nước Thăng Long", "mọi người không thích lăng bác, đổi chỗ khác"));
+        assert!(shares_word("Bảo tàng Dân tộc học Việt Nam", "bỏ cái bảo tàng đi"));
+        assert!(!shares_word("Bà Nà Hills (cáp treo khứ hồi)", "đổi cáp treo"));
+    }
 }

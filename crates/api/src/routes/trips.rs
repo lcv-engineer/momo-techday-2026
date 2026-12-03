@@ -728,17 +728,7 @@ pub(crate) fn retime(
     let (Some(out), Some(back)) = (find(out_id, "out"), find(back_id, "back")) else {
         return Err(ApiError::BadRequest("chuyến đi / về không có trong lịch chuyến của điểm đến".into()));
     };
-    let mut order: Vec<&CatalogRow> = vec![];
-    for day in plan_days.as_array().into_iter().flatten() {
-        for stop in day["stops"].as_array().into_iter().flatten() {
-            let id = stop["catalog_id"].as_str().and_then(|s| s.parse::<Uuid>().ok());
-            if let Some(c) = id.and_then(|id| p.catalog.iter().find(|c| c.id == id)) {
-                if !order.iter().any(|o| o.id == c.id) {
-                    order.push(c);
-                }
-            }
-        }
-    }
+    let order = plan_stops(p, plan_days);
     let (shown, used) = schedule(p, &order, days, Some((out, back)));
     let dropped = order.iter().filter(|c| !used.contains(&c.id)).map(|c| c.name.clone()).collect();
     let lines = transport_lines(p, None, Some((out, back)), people, days)
@@ -746,6 +736,54 @@ pub(crate) fn retime(
         .map(|l| (l.category, l.name, l.catalog_id, l.amount))
         .collect();
     Ok((lines, shown, dropped))
+}
+
+/// Các điểm đang có trong lịch trình, theo thứ tự ngày rồi giờ.
+pub(crate) fn plan_stops<'a>(p: &'a Pricing, plan_days: &Value) -> Vec<&'a CatalogRow> {
+    let mut order: Vec<&CatalogRow> = vec![];
+    for day in plan_days.as_array().into_iter().flatten() {
+        for stop in day["stops"].as_array().into_iter().flatten() {
+            let id = stop["catalog_id"].as_str().and_then(|s| s.parse::<Uuid>().ok());
+            if let Some(c) = id.and_then(|id| p.catalog.iter().find(|c| c.id == id && c.duration_min.is_some())) {
+                if !order.iter().any(|o| o.id == c.id) {
+                    order.push(c);
+                }
+            }
+        }
+    }
+    order
+}
+
+/// Một điểm tham quan cho thẻ chọn: giá vé, thời gian, khu vực, ảnh.
+pub(crate) fn sight_json(c: &CatalogRow) -> Value {
+    json!({ "id": c.id, "name": c.name, "price": c.price, "duration_min": c.duration_min, "area": c.area,
+            "media": c.media })
+}
+
+/// Đổi điểm `from` sang `to` (quyết định 03/12): điểm mới vào đúng chỗ điểm cũ trong thứ tự, xếp lại lịch theo vé đang
+/// có (`trips` = chuyến đi, chuyến về). Trả (lịch trình mới, tên điểm không còn xếp vừa).
+pub(crate) fn swap_sight(
+    p: &Pricing,
+    plan_days: &Value,
+    days: u32,
+    trips: Option<(Uuid, Uuid)>,
+    from: Uuid,
+    to: Uuid,
+) -> ApiResult<(Vec<Value>, Vec<String>)> {
+    let to = p
+        .catalog
+        .iter()
+        .find(|c| c.id == to && c.duration_min.is_some())
+        .ok_or(ApiError::BadRequest("điểm mới không có trong danh sách điểm tham quan".into()))?;
+    let order: Vec<&CatalogRow> =
+        plan_stops(p, plan_days).into_iter().map(|c| if c.id == from { to } else { c }).collect();
+    let pair = trips.and_then(|(o, b)| {
+        let find = |id: Uuid| p.catalog.iter().find(|c| c.id == id);
+        find(o).zip(find(b))
+    });
+    let (shown, used) = schedule(p, &order, days, pair);
+    let dropped = order.iter().filter(|c| !used.contains(&c.id)).map(|c| c.name.clone()).collect();
+    Ok((shown, dropped))
 }
 
 /// Giá theo hạng của điểm đến (`price_tiers`): (category, tier, mỗi người mỗi ngày).
@@ -952,7 +990,7 @@ pub async fn find_destination(conn: &mut PgConnection, said: &str) -> ApiResult<
 }
 
 /// Bỏ dấu tiếng Việt, chữ thường, chỉ giữ chữ và số.
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     const FROM: &str = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ";
     const TO: &str = "aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd";
     s.to_lowercase()

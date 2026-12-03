@@ -626,4 +626,26 @@ done
   && [ "$(jq '[.items[] | select(.card.type == "trip_remind" and (.text | startswith("30 phút nữa")))] | length' <<<"$f")" = "1" ] \
   || { echo "FAIL: phải có tin nhắc tối hôm trước và 30 phút trước: $(jq -c '[.items[] | select(.card.type == "trip_remind") | .text]' <<<"$f")"; exit 1; }
 
+echo "31) Đổi điểm (03/12): ai cũng đổi được; Hà Nội bỏ Lăng Bác (miễn phí, không có dòng dự toán) → điểm khác; phiếu qua thì lịch trình đổi"
+o=$(as "$A" "$API/trips/options?destination=H%C3%A0%20N%E1%BB%99i&days=3&people=2&budget_total=20000000")
+LANG=$(jq -r '[.sights[] | select(.name | startswith("Lăng"))][0].id' <<<"$o")
+SEL=$(jq -c --arg l "$LANG" '{sight_ids: ([$l] + [.recommended.sight_ids[] | select(. != $l)])[0:3], stay_tier: 1, food_tier: 1, out_trip_id: .recommended.out_trip_id, back_trip_id: .recommended.back_trip_id}' <<<"$o")
+t=$(as "$A" -X POST "$API/trips" -d "{\"destination\":\"Hà Nội\",\"days\":3,\"budget_total\":20000000,\"depart_in_months\":3,\"selection\":$SEL}")
+HN=$(jq -r .fund_id <<<"$t"); HV=$(jq -r .vote_id <<<"$t")
+[ "$(as "$A" "$API/trips/$HN/plan" | jq --arg l "$LANG" '[.plan_days[].stops[]? | select(.catalog_id == $l)] | length')" = "1" ] || { echo "FAIL: lịch trình Hà Nội phải có Lăng Bác: $t"; exit 1; }
+c=$(as "$B" -X POST "$API/trips/$HN/plan/sight-options" -d "{\"from_id\":\"$LANG\"}")
+[ "$(jq -r .type <<<"$c")" = "sight_change" ] && [ "$(jq -r .from_id <<<"$c")" = "$LANG" ] && [ "$(jq '[.options[] | select(.id == "'"$LANG"'")] | length' <<<"$c")" = "0" ] || { echo "FAIL: thẻ đổi điểm: $c"; exit 1; }
+TO=$(jq -r '.options[0].id' <<<"$c")
+r=$(as "$A" -X POST "$API/trips/$HN/plan/edit" -d '{"text":"mọi người không thích Lăng Chủ tịch Hồ Chí Minh, đổi chỗ khác"}')
+[ "$(jq -r .reply.type <<<"$r")" = "sight_change" ] && [ "$(jq -r .reply.from_id <<<"$r")" = "$LANG" ] || { echo "FAIL: LLM tắt, câu có tên điểm vẫn ra thẻ đổi điểm: $r"; exit 1; }
+[ "$(as "$B" -X POST "$API/trips/$HN/plan/sight" -d "{\"from_id\":\"$LANG\",\"to_id\":\"$TO\"}" | jq -r .reply.type)" = "text" ] || { echo "FAIL: chọn điểm mới phải mở phiếu"; exit 1; }
+CV=$(as "$A" "$API/trips/$HN/plan" | jq -r '.changes[0].vote_id')
+for u in "$A" "$B"; do s=$(as "$u" -X POST "$API/votes/$CV/ballot" -d '{"choice":"yes"}' | jq -r .status); done
+p=$(as "$A" "$API/trips/$HN/plan")
+[ "$s" = "passed" ] && [ "$(jq --arg l "$LANG" '[.plan_days[].stops[]? | select(.catalog_id == $l)] | length' <<<"$p")" = "0" ] \
+  && [ "$(jq --arg t "$TO" '[.plan_days[].stops[]? | select(.catalog_id == $t)] | length' <<<"$p")" = "1" ] \
+  || { echo "FAIL: phiếu qua thì lịch trình có điểm mới, không còn Lăng Bác ($s): $(jq -c '[.plan_days[].stops[]?.name]' <<<"$p")"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -H 'Content-Type: application/json' "$API/trips/$HN/plan/sight" -d "{\"from_id\":\"$LANG\",\"to_id\":\"$TO\"}")
+[ "$code" = "409" ] || { echo "FAIL: điểm đã không còn trong lịch trình thì 409, nhận $code"; exit 1; }
+
 echo "OK"
