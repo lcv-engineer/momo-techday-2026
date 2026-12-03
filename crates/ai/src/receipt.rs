@@ -16,7 +16,10 @@ use crate::{
 };
 
 pub const ROUTE: &str = "receipt.extract";
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// Bill dài (30 món) mất 10–12 giây để đọc (03/12: bill 30 món bị cắt ở 10 giây); chạy nền nên chờ được lâu hơn.
+const TIMEOUT: Duration = Duration::from_secs(40);
+/// Lần đọc lỗi (quá giờ, sai khuôn, số không khớp) thì đọc lại thêm chừng này lần trước khi trả dự phòng.
+const RETRIES: usize = 1;
 const MAX_ITEMS: usize = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -128,15 +131,23 @@ pub async fn read(client: &dyn LlmClient, image: Image) -> (Outcome<Receipt>, bo
         max_tokens: 4096,
         effort: Effort::Medium,
     };
-    let mut out = run(client, req, TIMEOUT, Receipt::empty).await;
-    let summed = !out.fallback_used && out.value.fill_missing_total();
-    if let (false, Err(why)) = (out.fallback_used, out.value.check()) {
-        out.value = Receipt::empty();
-        out.fallback_used = true;
-        out.error = Some(format!("kết quả đọc bill không hợp lệ: {why}"));
+    let mut tries = 0;
+    loop {
+        let mut out = run(client, req.clone(), TIMEOUT, Receipt::empty).await;
+        let summed = !out.fallback_used && out.value.fill_missing_total();
+        if let (false, Err(why)) = (out.fallback_used, out.value.check()) {
+            out.value = Receipt::empty();
+            out.fallback_used = true;
+            out.error = Some(format!("kết quả đọc bill không hợp lệ: {why}"));
+        }
+        // LLM tắt thì đọc lại cũng vậy; còn lại thử thêm một lần.
+        if out.fallback_used && tries < RETRIES && client.model() != "none" {
+            tries += 1;
+            continue;
+        }
+        let summed = summed && !out.fallback_used;
+        return (out, summed);
     }
-    let summed = summed && !out.fallback_used;
-    (out, summed)
 }
 
 #[cfg(test)]

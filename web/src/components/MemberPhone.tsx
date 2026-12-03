@@ -5,7 +5,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { BillView } from "@/components/BillView";
 import { BookingList } from "@/components/BookingList";
 import { FeedCard } from "@/components/FeedCard";
-import { MessageCard } from "@/components/MessageCard";
+import { kindOf, MessageCard } from "@/components/MessageCard";
 import { FundView } from "@/components/FundView";
 import { Icon } from "@/components/Icon";
 import {
@@ -69,6 +69,19 @@ function replyText(r: AgentReply): string {
     return `Đã lên kế hoạch: dự toán ${vnd(r.card.total)}, mỗi người ${pay}. Cả nhóm vote ở tab Kế hoạch nhé.`;
   }
   return `Quỹ “${r.card.title}”: mỗi người ${vnd(r.card.amount_per_member)}, tổng ${vnd(r.card.total)}. Bấm Xác nhận để lập quỹ.`;
+}
+
+/** Tin đáng báo lên máy (03/12): việc đã thông qua / hoàn tất và nhắc giờ đi; tin chờ bầu, chờ xác nhận thì không. */
+function notifies(m: FeedItem): boolean {
+  const t = (m.card as { type?: string; status?: string } | null)?.type;
+  if (t === "vote_result" || t === "purchased" || t === "trip_remind")
+    return true;
+  if (t === "complaint")
+    return (m.card as { status?: string }).status === "refunded";
+  if (t) return false;
+  return /^(Quỹ “.*” đã lập|Đã đổi kế hoạch|Tới hạn chốt|Mức dự phòng|Nhóm chọn gói)/.test(
+    m.text,
+  );
 }
 
 export function MemberPhone({
@@ -169,19 +182,28 @@ export function MemberPhone({
     }
   }, [sandbox, user.id, fundId]);
 
-  // Thông báo nhắc giờ đi kiểu điện thoại (03/12): tin `trip_remind` mới (sau lần tải đầu) hiện banner vài giây.
+  // Thông báo kiểu điện thoại (03/12): mọi việc đã thông qua / hoàn tất (kết quả biểu quyết, đã mua vé, quỹ đã lập,
+  // đã đổi kế hoạch, hoàn tiền, tự mua lúc chốt) và nhắc giờ đi → banner trên máy từng người. Chỉ tin mới sau lần tải
+  // đầu; nhiều tin cùng lúc thì hiện tin mới nhất kèm số tin khác.
   const seenRemind = useRef<Set<string> | null>(null);
-  const [notice, setNotice] = useState<FeedItem | null>(null);
+  const [notice, setNotice] = useState<{ item: FeedItem; more: number } | null>(
+    null,
+  );
   useEffect(() => {
-    const reminds = feed.filter((m) => m.card?.type === "trip_remind");
+    const worth = feed.filter(notifies);
     if (seenRemind.current === null) {
-      if (feed.length) seenRemind.current = new Set(reminds.map((m) => m.id));
+      if (feed.length) seenRemind.current = new Set(worth.map((m) => m.id));
       return;
     }
     const seen = seenRemind.current;
-    const fresh = reminds.find((m) => !seen.has(m.id));
-    reminds.forEach((m) => seen.add(m.id));
-    if (fresh) setNotice(fresh);
+    const fresh = worth.filter((m) => !seen.has(m.id));
+    worth.forEach((m) => seen.add(m.id));
+    if (fresh.length > 0) {
+      const latest = [...fresh]
+        .sort((a, b) => a.created_at_sim.localeCompare(b.created_at_sim))
+        .pop()!;
+      setNotice({ item: latest, more: fresh.length - 1 });
+    }
   }, [feed]);
   useEffect(() => {
     if (!notice) return;
@@ -377,12 +399,20 @@ export function MemberPhone({
               </span>
             </span>
             <span className="mt-1 flex items-center gap-1 text-sm font-semibold text-neutral-900">
-              <Icon name="clock" className="h-4 w-4 text-brand-600" />
-              Nhắc giờ đi
+              <Icon
+                name={kindOf(notice.item)[1]}
+                className="h-4 w-4 text-brand-600"
+              />
+              {kindOf(notice.item)[0]}
             </span>
             <span className="mt-0.5 line-clamp-3 block text-xs text-neutral-700">
-              {notice.text}
+              {notice.item.text}
             </span>
+            {notice.more > 0 && (
+              <span className="mt-1 block text-[11px] text-neutral-500">
+                và {notice.more} thông báo khác
+              </span>
+            )}
           </button>
         )
       }

@@ -24,6 +24,56 @@ pub(super) async fn run(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Ne
         .execute(&mut *conn)
         .await?;
 
+    // Tự mua vé đúng hạn chốt (quyết định 03/12): kế hoạch đã được nhóm thông qua = đồng ý mua. Mua các món đặt được
+    // còn lại theo thứ tự vé đi lại → chỗ ở → vé tham quan, món nào quỹ còn đủ tiền thì mua; món không đủ để lại và
+    // báo trong tin chốt tiền bên dưới.
+    let (owner,): (Uuid,) =
+        store::sqlx::query_as("SELECT owner_id FROM funds WHERE id = $1").bind(fund_id).fetch_one(&mut *conn).await?;
+    let todo: Vec<(Uuid, String, i64)> = store::sqlx::query_as(
+        "SELECT id, name, est_amount FROM plan_items
+          WHERE fund_id = $1 AND status = 'planned' AND catalog_id IS NOT NULL
+          ORDER BY CASE category WHEN 'transport' THEN 1 WHEN 'stay' THEN 2 WHEN 'activity' THEN 3 ELSE 4 END,
+                   est_amount DESC",
+    )
+    .bind(fund_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let (mut bought, mut left) = (vec![], vec![]);
+    for (item, name, amount) in todo {
+        if store::balance(conn, AccountId(account)).await? >= amount {
+            store::purchase_plan_item(conn, item, owner, job.now).await?;
+            bought.push(name);
+        } else {
+            left.push(name);
+        }
+    }
+    if !bought.is_empty() || !left.is_empty() {
+        let text = if left.is_empty() {
+            format!(
+                "Tới hạn chốt, kế hoạch đã được nhóm thông qua nên mình đã tự mua {} món: {}. Vé của từng người ở mục Vé của tôi.",
+                bought.len(),
+                bought.join(", ")
+            )
+        } else {
+            format!(
+                "Tới hạn chốt, mình đã tự mua {} món quỹ đủ tiền{}. Chưa đủ tiền mua: {}.",
+                bought.len(),
+                if bought.is_empty() { String::new() } else { format!(" ({})", bought.join(", ")) },
+                left.join(", ")
+            )
+        };
+        let m = NewMessage {
+            session_id: job.session_id,
+            fund_id,
+            to_user: None,
+            text: &text,
+            card: None,
+            draft: false,
+            at_sim: job.now,
+        };
+        store::post_message(conn, m).await?;
+    }
+
     let (total, purchased): (i64, i64) = store::sqlx::query_as(
         "SELECT COALESCE(SUM(est_amount) FILTER (WHERE status <> 'cancelled'), 0)::BIGINT,
                 COALESCE(SUM(est_amount) FILTER (WHERE status = 'purchased'), 0)::BIGINT

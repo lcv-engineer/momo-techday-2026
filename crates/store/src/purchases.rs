@@ -133,6 +133,17 @@ pub async fn purchase_plan_item(
         NewMessage { session_id, fund_id, to_user: None, text: &text, card: Some(card), draft: false, at_sim: now },
     )
     .await?;
+    // Mua hết các món đặt được (bằng bất kỳ đường nào: chủ quỹ bấm, tự mua lúc chốt) → thẻ "Mua tất cả vé" còn chờ
+    // không còn việc gì: đóng lại để không treo ở "Việc chờ bạn duyệt" (03/12).
+    sqlx::query(
+        "UPDATE proposals SET status = 'confirmed'
+          WHERE fund_id = $1 AND intent = 'buy_all' AND status = 'pending'
+            AND NOT EXISTS (SELECT 1 FROM plan_items
+                             WHERE fund_id = $1 AND status = 'planned' AND catalog_id IS NOT NULL)",
+    )
+    .bind(fund_id)
+    .execute(&mut *conn)
+    .await?;
     // Số dư đổi: kiểm lại hạng mục kế tiếp.
     queue_purchase_check(conn, session_id, fund_id, now).await?;
     Ok(expense_id)

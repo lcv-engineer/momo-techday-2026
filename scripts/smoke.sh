@@ -705,4 +705,25 @@ o=$(as "$A" -G "$API/trips/options" --data-urlencode "destination=Nha Trang" --d
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $A" -H 'Content-Type: application/json' "$API/trips" -d '{"destination":"Hà Nội","origin":"Hà Nội","days":3,"budget_total":12000000,"depart_in_months":2}')
 [ "$code" = "422" ] || { echo "FAIL: điểm đến trùng nơi xuất phát phải 422, nhận $code"; exit 1; }
 
+echo "35) Tự mua đúng hạn chốt (03/12): kế hoạch đã thông qua, quỹ đủ tiền, chủ quỹ không bấm gì → tới hạn chốt agent tự mua hết vé"
+t=$(as "$A" -X POST "$API/trips" -d '{"destination":"Vũng Tàu","days":2,"budget_total":6000000,"depart_in_days":4}')
+AR=$(jq -r .fund_id <<<"$t"); AV=$(jq -r .vote_id <<<"$t")
+for u in "$A" "$B"; do as "$u" -X POST "$API/votes/$AV/ballot" -d '{"choice":"yes"}' >/dev/null; done
+BV=$(as "$A" "$API/trips/$AR/plan" | jq -r .buffer_vote.vote_id)
+for u in "$A" "$B"; do as "$u" -X POST "$API/votes/$BV/ballot" -d '{"choice":"b"}' >/dev/null; done
+as "$A" -X POST "$API/proposals/$(as "$A" "$API/funds/$AR/feed" | jq -r '[.items[] | select(.card.type == "proposal")][0].card.proposal_id')/confirm" >/dev/null
+for u in "$A" "$B"; do
+  OBX=$(as "$u" "$API/funds/$AR" | jq -r .mine.obligation_id)
+  as "$u" -X POST "$API/obligations/$OBX/pay" -d "{\"idempotency_key\":\"auto-$RANDOM-$RANDOM\"}" >/dev/null
+done
+as "$A" -X POST "$API/sandbox/clock" -d '{"hours":80}' >/dev/null
+for _ in $(seq 1 40); do
+  p=$(as "$A" "$API/trips/$AR/plan")
+  [ "$(jq '[.items[] | select(.bookable and .status != "purchased")] | length' <<<"$p")" = "0" ] && break; sleep 1
+done
+[ "$(jq '[.items[] | select(.bookable and .status != "purchased")] | length' <<<"$p")" = "0" ] \
+  && [ "$(as "$B" "$API/funds/$AR/feed" | jq '[.items[] | select(.text | test("tự mua"))] | length > 0')" = "true" ] \
+  || { echo "FAIL: tới hạn chốt agent phải tự mua hết vé: $(jq -c '[.items[] | {name,status,bookable}]' <<<"$p")"; exit 1; }
+[ "$(as "$A" "$API/funds/$AR/feed" | jq '[.items[] | select(.card.type == "proposal" and .card.intent == "buy_all" and .proposal_status == "pending")] | length')" = "0" ]   || { echo "FAIL: mua hết rồi thì thẻ Mua tất cả vé không còn chờ duyệt"; exit 1; }
+
 echo "OK"

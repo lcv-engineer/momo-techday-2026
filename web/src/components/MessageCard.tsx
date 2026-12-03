@@ -108,7 +108,7 @@ const voteLabel: Record<string, [string, string]> = {
 };
 
 /** Nhãn + icon theo loại thẻ; tin không có thẻ thì đoán theo nội dung. */
-function kindOf(m: FeedItem): [string, string] {
+export function kindOf(m: FeedItem): [string, string] {
   const c = m.card as { type?: string; subject?: string } | null;
   switch (c?.type) {
     case "vote":

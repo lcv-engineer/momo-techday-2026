@@ -574,45 +574,117 @@ function Itinerary({
   );
 }
 
+/** Nhóm của màn Dự toán (03/12): theo thứ tự đi lại → chỗ ở → ăn uống → vui chơi → dự phòng. */
+const budgetGroups: [string, string, string][] = [
+  ["transport", "Đi lại", "bus"],
+  ["stay", "Chỗ ở", "map"],
+  ["food", "Ăn uống", "receipt"],
+  ["activity", "Vui chơi", "ticket"],
+];
+
+/** "Về: Phương Nam · xe giường nằm 20:30 → 03:30 (+1 ngày)" → ["Về · Phương Nam · xe giường nằm", "20:30 → 03:30 (+1 ngày)"]. */
+function splitLine(name: string): [string, string] {
+  const m = name.match(/^(?:(Đi|Về): )?(.*?)\s(\d{2}:\d{2} → \d{2}:\d{2}.*)$/);
+  if (!m) return [name, ""];
+  return [m[1] ? `${m[1]} · ${m[2]}` : m[2], m[3]];
+}
+
+/**
+ * Dự toán (03/12): gom theo nhóm, mỗi nhóm một thẻ có icon và tổng riêng; mỗi món một dòng, giờ chuyến tách dòng phụ,
+ * trạng thái là viên màu (đã mua / đặt được trong ví / ước tính). Tổng và dự phòng ở thẻ cuối, nổi bật.
+ */
 function Budget({ plan }: { plan: TripPlan }) {
+  const live = plan.items.filter((i) => i.status !== "cancelled");
+  const buffer = live.filter((i) => i.category === "buffer");
+  const bought = live
+    .filter((i) => i.status === "purchased")
+    .reduce((s, i) => s + i.est_amount, 0);
   return (
-    <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-neutral-100">
-      <p className="mb-1 font-semibold">Dự toán</p>
-      <table className="w-full text-xs">
-        <tbody>
-          {plan.items.map((i) => (
-            <tr
-              key={i.id}
-              className="border-t border-neutral-100 first:border-t-0"
-            >
-              <td className="py-1.5">
-                {i.name}
-                {i.status === "purchased" ? (
-                  <span className="ml-1 rounded bg-emerald-100 px-1 text-[10px] text-emerald-800">
-                    đã mua
-                  </span>
-                ) : (
-                  i.bookable && (
-                    <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800">
-                      đặt được trong ví
+    <div className="space-y-3">
+      <section className="rounded-2xl bg-brand-700 p-4 text-white shadow-sm">
+        <p className="text-[11px] uppercase tracking-wide opacity-80">
+          Tổng dự toán (ước tính)
+        </p>
+        <p className="mt-0.5 text-2xl font-bold tabular-nums">
+          {vnd(plan.total)}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs opacity-90">
+          <span>
+            {vnd(Math.round(plan.total / Math.max(plan.people, 1)))}/người
+          </span>
+          {buffer[0] && <span>gồm {buffer[0].name.toLowerCase()}</span>}
+          {bought > 0 && <span>đã mua {vnd(bought)}</span>}
+        </div>
+      </section>
+      {budgetGroups.map(([cat, label, icon]) => {
+        const rows = live.filter((i) => i.category === cat);
+        if (rows.length === 0) return null;
+        const sum = rows.reduce((s, i) => s + i.est_amount, 0);
+        return (
+          <section
+            key={cat}
+            className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-neutral-100"
+          >
+            <header className="flex items-center gap-2 border-b border-neutral-100 px-3 py-2">
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-brand-50 text-brand-700">
+                <Icon name={icon} className="h-4 w-4" />
+              </span>
+              <span className="text-sm font-semibold">{label}</span>
+              <span className="ml-auto text-sm font-semibold tabular-nums">
+                {vnd(sum)}
+              </span>
+            </header>
+            <ul className="divide-y divide-neutral-100">
+              {rows.map((i) => {
+                const [title, sub] = splitLine(i.name);
+                return (
+                  <li key={i.id} className="flex items-start gap-3 px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] leading-snug">{title}</p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500">
+                        {sub && <span className="tabular-nums">{sub}</span>}
+                        {i.status === "purchased" ? (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700">
+                            <Icon name="check" className="h-3 w-3" />
+                            Đã mua
+                          </span>
+                        ) : i.bookable ? (
+                          <span className="rounded-full bg-sky-50 px-1.5 py-0.5 font-medium text-sky-700">
+                            Đặt được trong ví
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 text-neutral-600">
+                            Ước tính
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-[13px] font-medium tabular-nums">
+                      {vnd(i.est_amount)}
                     </span>
-                  )
-                )}
-              </td>
-              <td className="py-1.5 text-right tabular-nums">
-                {vnd(i.est_amount)}
-              </td>
-            </tr>
-          ))}
-          <tr className="border-t border-neutral-300 font-semibold">
-            <td className="py-1.5">Tổng (ước tính)</td>
-            <td className="py-1.5 text-right tabular-nums">
-              {vnd(plan.total)}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+      {buffer.length > 0 && (
+        <section className="flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 shadow-sm ring-1 ring-neutral-100">
+          <span className="grid h-7 w-7 place-items-center rounded-lg bg-amber-50 text-amber-700">
+            <Icon name="shield" className="h-4 w-4" />
+          </span>
+          <span className="text-sm font-semibold">{buffer[0].name}</span>
+          <span className="ml-auto text-sm font-semibold tabular-nums">
+            {vnd(buffer.reduce((s, i) => s + i.est_amount, 0))}
+          </span>
+        </section>
+      )}
+      <p className="text-[11px] text-neutral-500">
+        Giá vé, chỗ ở, ăn uống là giá tham khảo có nguồn; quỹ mua theo giá thật
+        lúc đặt.
+      </p>
+    </div>
   );
 }
 

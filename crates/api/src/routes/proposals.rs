@@ -323,9 +323,7 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
             .bind(fund_id)
             .fetch_all(&mut *tx)
             .await?;
-            if items.is_empty() {
-                return Err(ApiError::Unprocessable("các món đã được mua hết".into()));
-            }
+            // Đã mua hết trước đó (vd tự mua lúc chốt): xác nhận vẫn thành công, không còn gì để mua.
             let now = ctx.session.now();
             for (id,) in &items {
                 store::purchase_plan_item(&mut tx, *id, ctx.user.0, now).await?;

@@ -256,13 +256,13 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col gap-2 px-4 py-2">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col gap-2 px-4 py-2 lg:flex-row lg:gap-6">
         {error && <p className="rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}
 
-        {/* Một hàng: thanh avatar (mọi thành viên; bấm để đổi điện thoại bên phải) và bước tiếp theo. */}
-        <div className="flex shrink-0 flex-wrap items-stretch gap-2">
-        <section className="flex max-w-full shrink-0 items-center gap-3 overflow-x-auto rounded-2xl bg-white px-3 py-1.5 shadow-sm ring-1 ring-neutral-100">
-          <span className="shrink-0 text-xs font-medium text-neutral-500">Nhóm ({sandbox.users.length})</span>
+        {/* Thanh thành viên (bấm để đổi điện thoại bên phải): màn lớn là cột bên trái (03/12), màn nhỏ là một hàng. */}
+        <div className="flex shrink-0 flex-wrap items-stretch gap-2 lg:w-60 lg:flex-col lg:flex-nowrap lg:self-start">
+        <section className="flex max-w-full shrink-0 items-center gap-3 overflow-x-auto rounded-2xl bg-white px-3 py-1.5 shadow-sm ring-1 ring-neutral-100 lg:flex-col lg:items-stretch lg:gap-1.5 lg:overflow-visible lg:p-3">
+          <span className="shrink-0 text-xs font-medium text-neutral-500 lg:px-1 lg:pb-1">Nhóm ({sandbox.users.length})</span>
           {sandbox.users.map((u) => {
             const st = statuses[u.id];
             const isOwner = u.id === ownerId && hasOwner;
@@ -271,7 +271,7 @@ export default function Home() {
               <button
                 key={u.id}
                 onClick={() => u.id !== ownerId && setSelected(u.id)}
-                className={`flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 text-left transition ${
+                className={`flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 text-left transition lg:rounded-xl lg:py-1.5 lg:pl-1.5 ${
                   u.id === rightId ? "bg-brand-50 ring-2 ring-brand-500" : isOwner ? "bg-amber-50 ring-1 ring-amber-300" : "hover:bg-neutral-50"
                 }`}
                 title={isOwner ? "Chủ quỹ: luôn hiện ở màn trái" : "Bấm để xem góc nhìn của người này ở màn phải"}
@@ -290,7 +290,7 @@ export default function Home() {
                 </span>
                 <span className="leading-tight">
                   <span className="block text-sm font-medium">{u.name}</span>
-                  <span className="flex items-center gap-2 text-[11px] text-neutral-500">
+                  <span className="flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500">
                     <span>{isOwner ? "Chủ quỹ" : !inGroup(u.id) ? "Chưa vào nhóm" : st?.role ? "Thành viên" : fundId ? "Chưa vào chuyến" : "Thành viên nhóm"}</span>
                     {st?.voted === "yes" && (
                       <span className="flex items-center gap-0.5 text-emerald-700" title="Đã đồng ý kế hoạch">
