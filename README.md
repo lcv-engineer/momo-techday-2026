@@ -2,79 +2,190 @@
 
 Bài dự thi MoMo Tech Contest 2026. Agent lo trọn phần việc của người thủ quỹ trên tính năng Quỹ: đòi tiền, giữ giao kèo, chi minh bạch, chốt sổ công bằng. Đây là ví mô phỏng với dữ liệu tổng hợp, không kết nối hệ thống thật của MoMo hay ngân hàng nào.
 
-- Ý tưởng: [idea-thu-quy-ai.md](idea-thu-quy-ai.md)
-- Business: [business-logic-thu-quy-ai.md](business-logic-thu-quy-ai.md)
-- Tech spec (bản nháp): [tech-spec-thu-quy-ai.md](tech-spec-thu-quy-ai.md)
-- Sơ đồ kiến trúc, triển khai AWS và tech stack: [design-thu-quy-ai.md §A9](design-thu-quy-ai.md#a9-sơ-đồ-hệ-thống-tech-stack-và-giao-tiếp)
-- Hệ thống AI agent (6 vai, Orchestrator, Guard): [ai-agents-thu-quy-ai.md](ai-agents-thu-quy-ai.md)
-- Thể lệ cuộc thi: [momo-techday-2026-research.md](momo-techday-2026-research.md)
+> Tên gọi khi trình bày (slide): **Trip Buddy**. Mã nguồn và giao diện app hiện vẫn dùng tên **Thủ quỹ AI**.
 
-## Cấu trúc
+**Tài liệu chi tiết**
+
+| Tài liệu | Nội dung |
+|---|---|
+| [idea-thu-quy-ai.md](idea-thu-quy-ai.md) | Ý tưởng: vấn đề, giải pháp |
+| [business-logic-thu-quy-ai.md](business-logic-thu-quy-ai.md) | Luật nghiệp vụ (BL) và **mọi quyết định có ngày** (vd. "quyết định 03/12") |
+| [tech-spec-thu-quy-ai.md](tech-spec-thu-quy-ai.md) | Tech spec (TS): dữ liệu, API, việc theo lịch |
+| [design-thu-quy-ai.md §A9](design-thu-quy-ai.md#a9-sơ-đồ-hệ-thống-tech-stack-và-giao-tiếp) | Sơ đồ kiến trúc, triển khai AWS, tech stack |
+| [ai-agents-thu-quy-ai.md](ai-agents-thu-quy-ai.md) | Hệ thống 6 agent, Orchestrator, Guard |
+| [momo-techday-2026-research.md](momo-techday-2026-research.md) | Thể lệ cuộc thi |
+
+Comment trong code ghi nguồn của luật theo dạng `BL §7.5`, `TS §5`, `quyết định 03/12`: mở tài liệu tương ứng để biết vì sao code làm vậy.
+
+## Sản phẩm làm gì
+
+Một chuyến đi nhóm đi qua 5 giai đoạn (thanh tiến trình trên màn demo, cột `trips.phase`):
+
+| Giai đoạn | Người dùng làm | Hệ thống làm |
+|---|---|---|
+| 1. Lên kế hoạch (`planning`) | Nhắn một câu: "Đi Đà Lạt 3 ngày, 3tr/người, 2 tháng nữa"; chọn vé, chỗ ở, điểm; cả nhóm biểu quyết kế hoạch và mức dự phòng | Router hiểu câu, thiếu thì hỏi lại; code tra giá từ danh mục, tính dự toán và mức góp |
+| 2. Tích lũy (`collecting`) | Chủ quỹ xác nhận lập quỹ; thành viên góp một chạm / QR, xin chia đợt hoặc lùi hạn | Mở kỳ góp theo lịch, nhắc riêng người chậm góp, đối soát chuyển khoản |
+| 3. Chốt quỹ (`pre_trip`) | Không cần làm gì | Tới hạn chốt: tự mua vé theo kế hoạch đã duyệt, xuất vé cho từng người, nhắc giờ đi |
+| 4. Đang đi (`traveling`) | Ai trả thì gửi bill; mọi người xác nhận Đúng / Tôi không dùng / Bill sai | Đọc bill, chia tiền, biểu quyết khi có tranh chấp, ngân sách sống mỗi sáng |
+| 5. Tất toán (`settling` → `closed`) | Mỗi người xem số được hoàn / phải góp thêm, bấm OK | Tính số dư từng người, mở QR góp thêm, tự hoàn tiền dư về ví, viết báo cáo |
+
+Ngoài chuyến đi, app còn có quỹ góp theo dịp (mừng cưới, sinh nhật) dùng chung phần góp, nhắc, đối soát.
+
+## Kiến trúc
+
+```
+ Trình duyệt (Next.js)                      AWS ap-southeast-2 (prod) / Docker Compose (local)
+ ┌─────────────────┐   HTTP + polling 1,5s  ┌──────────────┐        ┌──────────────┐
+ │ web/            │ ─────────────────────▶ │ api (Axum)   │ ─────▶ │ Postgres 16  │ ◀── worker (Tokio)
+ │ 2 điện thoại:   │                        │ routes/*     │  SQLx  │ sổ cái, quỹ, │     jobs/*: nhắc góp,
+ │ chủ quỹ, thành  │                        └──────┬───────┘        │ phiếu, bill, │     mở kỳ, chốt quỹ,
+ │ viên            │                               │ ai crate        │ jobs, tin    │     tất toán…
+ └─────────────────┘                               ▼                 └──────────────┘
+                                          ┌──────────────────┐
+                                          │ Claude (Haiku /  │  chỉ trả JSON đúng khuôn,
+                                          │ Sonnet)          │  không có quyền ghi dữ liệu
+                                          └──────────────────┘
+```
+
+Các crate Rust xếp theo tầng, tầng trên chỉ gọi tầng dưới:
+
+```
+api, worker      HTTP và việc theo lịch: nhận yêu cầu, kiểm quyền, gọi store
+   │      └──▶ ai        gọi LLM, kiểm khuôn JSON, lỗi thì trả câu mẫu (không biết DB)
+   ▼
+store            mọi truy cập Postgres: sổ cái, kỳ góp, phiếu, bill, tất toán…
+   ▼
+domain           luật thuần (không DB, không mạng, không đồng hồ): tiền, chia bill, đếm phiếu, số dư
+```
+
+**Một tin nhắn đi qua hệ thống** (`POST /agent/message`, [crates/api/src/routes/agent.rs](crates/api/src/routes/agent.rs)):
+
+1. Lưu câu người dùng vào `messages` **trước** khi gọi AI.
+2. Agent Router ([crates/ai/src/router.rs](crates/ai/src/router.rs)) xếp câu vào một ý định cố định (lên kèo, đổi kế hoạch, chia bill, hỏi tình hình…), trả JSON đúng schema.
+3. Guard ([crates/domain/src/guard.rs](crates/domain/src/guard.rs)): số tiền AI trả về phải có trong câu gốc; sai khuôn coi như AI lỗi.
+4. Code dựng kết quả: thẻ kế hoạch, câu hỏi lại, hoặc **proposal**. Việc làm đổi tiền không bao giờ chạy thẳng: người dùng bấm xác nhận ([routes/proposals.rs](crates/api/src/routes/proposals.rs)) hoặc cả nhóm biểu quyết ([store/src/votes.rs](crates/store/src/votes.rs)) rồi `store` mới ghi sổ.
+5. AI lỗi, quá giờ hoặc sai khuôn → câu mẫu; `LLM_PROVIDER=none` chạy toàn bộ app không cần AI.
+
+**Việc theo lịch**: mọi thứ "tới giờ thì làm" (nhắc góp, mở kỳ, hạn chốt, nhắc giờ đi, 12 giờ xác nhận bill, 48 giờ xác nhận tất toán…) là một dòng trong bảng `jobs` với `kind` và `run_at_sim`. Worker lấy việc đến hạn (`SKIP LOCKED`) và chạy hàm tương ứng trong [crates/worker/src/jobs/mod.rs](crates/worker/src/jobs/mod.rs).
+
+## Nguyên tắc cần giữ khi sửa code
+
+- **AI không chạm vào tiền.** Crate `ai` không có quyền ghi; mọi số tiền, số dư, phần chia do `domain` / `store` tính. Câu AI viết (báo cáo, Wrapped) chỉ được dùng số có trong dữ liệu đầu vào ([crates/ai/src/narrate.rs](crates/ai/src/narrate.rs)).
+- **Sổ cái hai bút toán.** Số dư một tài khoản = tổng `ledger_entries.delta`; mỗi giao dịch ghi đúng 2 dòng tổng bằng 0 và có khóa chống trùng (`idempotency_key`). Chuyển tiền chỉ qua `store::execute_transfer`.
+- **Σ số dư từng người = tiền quỹ còn lại** (BL §7.7). Smoke test kiểm bất biến này ở nhiều bước; thêm loại khoản chi mới thì phải giữ nó.
+- **Đồng hồ sandbox.** Mỗi phiên demo có đồng hồ riêng tua được. Logic nghiệp vụ dùng `ctx.session.now()` (api) hoặc `job.now` (worker), không dùng `Utc::now()`.
+- **Lỗi trạng thái trả 409.** `StoreError::State("…")` (đã mua, đã đóng, quá giờ…) → HTTP 409 với câu tiếng Việt hiện thẳng lên màn hình, nên viết câu cho người dùng đọc.
+- **Quyết định mới ghi vào BL** kèm ngày, và comment trong code trỏ về đó.
+
+## Cấu trúc thư mục
 
 ```
 momo-techday-2026/
-├── README.md
-├── Cargo.toml                   Rust workspace: 6 crate, dependency dùng chung
-├── rustfmt.toml                 định dạng code (max_width 120)
-├── docker-compose.yml           chạy local: db (Postgres 16), api, worker, web
-├── Dockerfile                   image distroless cho api và worker
-├── .env.example                 biến môi trường mẫu (LLM, AWS, Cloudflare); .env không commit
-├── .github/workflows/ci.yml     CI: fmt, test, clippy, smoke test với Postgres
-├── CLAUDE.md, .claude/          quy tắc và cấu hình cho Claude Code
+├── Cargo.toml                    Rust workspace, dependency dùng chung
+├── rustfmt.toml                  định dạng Rust (max_width 120)
+├── docker-compose.yml            local: db (Postgres 16), api, worker, web
+├── docker-compose.prod.yml       chồng lên khi chạy prod trên EC2 (RDS, Secrets Manager)
+├── Dockerfile                    image distroless cho api và worker
+├── .env.example                  biến môi trường mẫu; .env không commit
+├── .github/workflows/            ci.yml (fmt, clippy, test, smoke, web), deploy.yml (CI xanh → EC2)
+├── migrations/                   0001…0031, schema Postgres (SQLx), api tự chạy khi khởi động
+├── scripts/                      smoke.sh (E2E), staging.sh, prod.sh, lambda.sh, aws-*.sh
 │
-├── crates/                                                              ┐
-│   ├── domain/                  lõi nghiệp vụ, hàm thuần, không IO:     │
-│   │                            tiền, sổ cái, nghĩa vụ góp, dự toán,    │
-│   │                            khớp mã, biểu quyết, xác nhận, tất toán,│
-│   │                            chia bill (bill.rs)                     │
-│   ├── ai/                      AI gateway, AI không có quyền ghi       │ Backend
-│   │   ├── src/client.rs        LlmClient: Claude API / Bedrock /       │ (Rust)
-│   │   │                        Disabled (LLM_PROVIDER=none: câu mẫu)   │
-│   │   ├── src/structured.rs    structured output: schema từ struct,    │
-│   │   │                        timeout, lỗi/sai khuôn → câu mẫu        │
-│   │   ├── src/router.rs        agent Router (intent.route)             │
-│   │   ├── src/planner.rs       agent Planner (trip.plan), chỉ chọn mục │
-│   │   ├── src/receipt.rs       agent Bill: đọc ảnh bill (receipt.extract)│
-│   │   ├── src/bill.rs          agent Bill: ngoại lệ chia bill          │
-│   │   │                        (bill.exception), chỉ đề xuất mã        │
-│   │   ├── 3 agent (chưa code)  Treasurer, Messenger, Reporter          │
-│   │   ├── Guard                domain::guard (số tiền phải có trong    │
-│   │   │                        câu); điều phối nằm ở api/routes/agent  │
-│   │   └── tests/fixtures/      bộ thử từng agent, chạy tay (chưa có)   │
-│   ├── store/                   truy cập Postgres dùng chung            │
-│   │   └── src/                 ledger, periods, votes, messages, jobs, │
-│   │                            schedule (lịch giờ VN), llm, bills      │
-│   ├── api/                     HTTP API (Axum)                         │
-│   │   ├── src/routes/          mỗi nhóm route một file: trips, funds,  │
-│   │   │                        payments, votes, agent, pay, proposals, │
-│   │   │                        expenses (bill)                         │
-│   │   ├── src/receipts.rs      ảnh bill: S3 + gọi Lambda, hoặc Postgres│
-│   │   └── src/rate_limit.rs    đếm tần suất bằng DynamoDB (/pay, AI)   │
-│   ├── worker/                  việc theo lịch (SKIP LOCKED)            │
-│   │   └── src/jobs/            mỗi loại việc một file: remind, cash,   │
-│   │                            period, bill; mod.rs chọn theo kind     │
-│   └── receipt-lambda/          Lambda đọc bill: S3 → Claude → DynamoDB ┘
-├── migrations/                  schema Postgres (sqlx), chạy khi api khởi động
+├── crates/
+│   ├── domain/src/               LUẬT THUẦN, có unit test
+│   │   ├── money.rs, ledger.rs     kiểu tiền, bút toán
+│   │   ├── plan.rs                 dự toán, mức góp, phần còn thiếu
+│   │   ├── obligation.rs           trạng thái phần góp; installment.rs chia đợt
+│   │   ├── reconcile.rs            khớp chuyển khoản theo mã góp
+│   │   ├── vote.rs, threshold.rs   đếm phiếu; ngưỡng phải biểu quyết trước khi chi
+│   │   ├── bill.rs                 chia bill (món riêng, món chung, VAT, phí, giảm giá)
+│   │   ├── allowance.rs            ngân sách sống mỗi ngày khi đang đi
+│   │   ├── confirm.rs, settlement.rs  xác nhận và số dư khi tất toán
+│   │   └── guard.rs                kiểm đầu ra AI
+│   │
+│   ├── ai/src/                   AI GATEWAY (6 agent), không biết DB
+│   │   ├── client.rs, structured.rs  gọi Claude API / Bedrock / tắt; schema từ struct, timeout, câu mẫu
+│   │   ├── router.rs               Router: hiểu câu, chọn ý định
+│   │   ├── planner.rs, plan_edit.rs  Planner: lên và sửa kế hoạch
+│   │   ├── receipt.rs, bill.rs     Bill: đọc ảnh bill; ngoại lệ chia bill
+│   │   ├── reconcile.rs            Đối soát: đoán khoản góp của chuyển khoản không mã
+│   │   ├── research.rs             Tra cứu: điểm đến mới (Sonnet + web search)
+│   │   └── narrate.rs              Reporter: viết câu quanh số liệu code đã tính
+│   │
+│   ├── store/src/                TRUY CẬP POSTGRES, dùng chung cho api và worker
+│   │   ├── ledger.rs, periods.rs   sổ cái; kỳ góp và phần góp
+│   │   ├── votes.rs, proposals.rs  biểu quyết (và hệ quả khi đóng); thẻ chờ chủ quỹ xác nhận
+│   │   ├── buffer.rs               phiếu mức dự phòng, lập quỹ chuyến đi, đổi kế hoạch đã duyệt
+│   │   ├── purchases.rs, tickets.rs  mua dịch vụ bằng tiền quỹ; vé từng người, khiếu nại
+│   │   ├── bills.rs, bill_confirm.rs  bill và chia bill; cả nhóm xác nhận bill
+│   │   ├── swipe.rs                quẹt chung từ quỹ, ngân sách sống
+│   │   ├── settlement.rs, carry.rs  tất toán, tự hoàn tiền; tiền sang chuyến sau
+│   │   ├── leave.rs, progress.rs   rút khỏi chuyến; kiểm tiến độ sau mỗi kỳ
+│   │   ├── schedule.rs, trip_remind.rs  lịch giờ Việt Nam; nhắc giờ đi
+│   │   └── jobs.rs, messages.rs, llm.rs  hàng đợi việc; tin nhắn; nhật ký gọi LLM
+│   │
+│   ├── api/src/                  HTTP API (Axum)
+│   │   ├── routes/mod.rs           bảng route (đọc file này trước để thấy toàn bộ API)
+│   │   ├── routes/*.rs             mỗi nhóm tính năng một file (xem bảng dưới)
+│   │   ├── ctx.rs                  phiên sandbox + người đang thao tác (header X-Acting-User)
+│   │   ├── error.rs                ApiError → mã HTTP
+│   │   └── receipts.rs, rate_limit.rs, turnstile.rs  ảnh bill (S3/Postgres), giới hạn tần suất, chống bot
+│   │
+│   ├── worker/src/jobs/          VIỆC THEO LỊCH, mỗi loại một file; mod.rs chọn theo jobs.kind
+│   └── receipt-lambda/           Lambda đọc bill: S3 → Claude → DynamoDB (tùy chọn)
 │
-├── web/                                                                 ┐
-│   ├── src/app/                 Next.js App Router: màn demo            │ Frontend
-│   ├── src/components/          khung điện thoại thành viên             │
-│   ├── src/lib/api.ts           client gọi API, kiểu dữ liệu            │
-│   └── src/lib/useAction.tsx    nút gọi API dùng chung                  ┘
-│
-├── scripts/smoke.sh             kịch bản E2E gọi API, dùng cho CI
-├── scripts/staging.sh           staging: Compose + Cloudflare Quick Tunnel
-├── scripts/prod.sh              deploy prod trên EC2
-├── scripts/lambda.sh            build Lambda đọc bill → target/lambda/receipt.zip
-├── scripts/aws-bill.sh          dựng S3 + Lambda + quyền IAM (chạy trong CloudShell)
-│
-├── idea-thu-quy-ai.md           ý tưởng: vấn đề, giải pháp              ┐
-├── business-logic-thu-quy-ai.md luật nghiệp vụ (BL)                     │
-├── tech-spec-thu-quy-ai.md      tech spec (TS): dữ liệu, API, lịch làm  │ Tài liệu
-├── design-thu-quy-ai.md         kiến trúc, triển khai AWS + Cloudflare  │
-├── ai-agents-thu-quy-ai.md      hệ thống 6 agent, Orchestrator, Guard   │
-└── momo-techday-2026-research.md thể lệ cuộc thi                        ┘
+└── web/src/
+    ├── app/page.tsx              màn demo: cột nhóm, 2 điện thoại, bảng điều khiển demo
+    ├── app/pay/, app/shop/       trang góp qua QR; trang quán giả lập cho quẹt chung
+    ├── lib/api.ts                client gọi API + TOÀN BỘ kiểu dữ liệu (đổi API thì sửa ở đây)
+    ├── lib/useAction.tsx         nút gọi API: chống bấm 2 lần, hiện câu báo
+    └── components/               mỗi màn / thẻ một file (xem bảng dưới)
 ```
+
+## Tìm code theo tính năng
+
+| Tính năng | API (`crates/api/src/routes/`) | Logic (`crates/store/src/`) | Việc theo lịch (`worker/src/jobs/`) | Giao diện (`web/src/components/`) |
+|---|---|---|---|---|
+| Chat với agent, lên kèo | `agent.rs`, `trips.rs` | `buffer.rs` | | `MemberPhone.tsx`, `KickoffConfirm.tsx` |
+| Kế hoạch, lịch trình, đổi điểm / vé | `trips.rs`, `plan_edit.rs` | `buffer.rs` | `trip_remind.rs` | `PlanView.tsx`, `SightChange.tsx`, `TransportChange.tsx`, `SwipeRow.tsx` |
+| Biểu quyết | `votes.rs` | `votes.rs` | `vote_close` (trong `mod.rs`) | `FeedCard.tsx` |
+| Việc chờ chủ quỹ duyệt | `proposals.rs`, `funds.rs` (feed) | `proposals.rs` | | `OwnerView.tsx` |
+| Góp quỹ, nhắc góp, chia đợt | `funds.rs`, `obligations.rs`, `pay.rs`, `payments.rs` | `periods.rs`, `progress.rs` | `period.rs`, `remind.rs`, `cash.rs` | `FundView.tsx`, `NeedTime.tsx`, `QrCode.tsx` |
+| Chốt quỹ, mua vé, vé của tôi, khiếu nại | `purchases.rs`, `tickets.rs` | `purchases.rs`, `tickets.rs` | `lock.rs`, `purchase.rs` | `BookingList.tsx`, `MyTickets.tsx` |
+| Bill và xác nhận bill | `expenses.rs` | `bills.rs`, `bill_confirm.rs` | `bill.rs`, `bill_confirm_*` (trong `mod.rs`) | `BillView.tsx`, `BillConfirm.tsx` |
+| Đang đi: quẹt chung, ngân sách sống | `swipe.rs` | `swipe.rs` | `swipe.rs` | `TravelView.tsx` |
+| Tất toán, báo cáo | `settlement.rs` | `settlement.rs`, `carry.rs` | `settle.rs` | `SettleView.tsx` |
+| Rút khỏi chuyến | `leave.rs` | `leave.rs` | | `PlanView.tsx` (giao kèo) |
+| Sandbox, tua đồng hồ, sự cố giả lập | `sandbox.rs`, `tickets.rs` | | | `app/page.tsx` |
+
+## Dữ liệu chính
+
+| Nhóm | Bảng |
+|---|---|
+| Phiên demo, người, ví | `sandbox_sessions`, `users`, `accounts`, `group_members` |
+| Tiền | `transactions`, `ledger_entries` (sổ cái), `payments` (tiền vào quỹ) |
+| Quỹ và góp | `funds`, `fund_members`, `periods`, `obligations` (phần góp từng người từng kỳ) |
+| Chuyến đi | `trips` (giai đoạn, ngày đi), `plan_items`, `plan_changes`, `service_catalog` (giá vé, chỗ ở, điểm), `price_tiers`, `destination_research` |
+| Quyết định của nhóm | `votes`, `ballots`, `proposals`, `pending_intents` |
+| Mua và vé | `tickets`, `complaints` |
+| Bill | `expenses`, `expense_items`, `expense_present`, `item_claims`, `item_exclusions`, `bill_confirms`, `expense_objections`, `receipts` |
+| Tất toán | `settlement_confirms`, `carry_choices`, `trip_leaves` |
+| Hệ thống | `messages` (tin nhóm + tin riêng + thẻ), `jobs` (việc theo lịch), `llm_calls` (nhật ký gọi AI) |
+
+Migration chỉ **thêm mới**, không sửa file đã chạy (SQLx kiểm checksum; sửa file cũ làm api không khởi động được).
+
+## Quy ước code
+
+**Rust**
+- `cargo fmt` theo [rustfmt.toml](rustfmt.toml) (dòng tối đa 120); `cargo clippy --workspace --all-targets -- -D warnings` phải sạch (CI chặn).
+- Mỗi file mở đầu bằng comment `//!` nói file làm gì và trỏ về luật (`BL §…`, `TS §…`, `quyết định dd/mm`). Comment và câu hiện cho người dùng viết tiếng Việt.
+- SQL viết bằng `sqlx::query` / `query_as` (kiểm lúc chạy), không cần DB khi build.
+- Luật không cần DB đặt ở `domain` kèm unit test; `store` chỉ đọc / ghi và gọi `domain`.
+
+**Web (TypeScript)**
+- `npx prettier --write`, `npm run lint` (ESLint), `npx tsc --noEmit` phải sạch.
+- Kiểu dữ liệu API khai báo một chỗ ở [web/src/lib/api.ts](web/src/lib/api.ts), khớp JSON của route Rust.
+- Mỗi màn / thẻ là một component; nút gọi API dùng `useAction` để có trạng thái bận và câu báo.
 
 ## Chạy local
 
@@ -226,10 +337,16 @@ Quick Tunnel đổi địa chỉ mỗi khi container `cloudflared` khởi độn
 ## Kiểm thử
 
 ```bash
-cargo test --workspace
-bash scripts/smoke.sh http://localhost:8080
-cd web && npm run lint && npm run build
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                       # unit test: domain, store, api, ai
+bash scripts/smoke.sh http://localhost:8080  # 40 kịch bản E2E gọi API thật (cần api + worker đang chạy)
+cd web && npx tsc --noEmit && npm run lint && npm run build
 ```
+
+`scripts/smoke.sh` là tài liệu sống của luồng nghiệp vụ: mỗi bước in một dòng mô tả (vd. `23) Kết thúc chuyến → bảng số dư tự gửi…`) rồi kiểm kết quả. Đọc file này là cách nhanh nhất để hiểu một tính năng chạy từ đầu đến cuối. Chạy smoke với `LLM_PROVIDER=none` để kết quả không phụ thuộc AI. Thêm migration thì build lại cả `api` lẫn `worker` (worker từ chối chạy khi thấy migration lạ).
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) chạy fmt, clippy, unit test, smoke test với Postgres, lint và build web (build có kiểm kiểu TypeScript) trên mỗi lần đẩy code; workflow `deploy` chỉ chạy khi CI xanh trên `main`.
 
 ## Dữ liệu (khai báo theo thể lệ)
 
@@ -240,10 +357,11 @@ cd web && npm run lint && npm run build
 
 | Loại | Dùng |
 |---|---|
-| Backend | Rust, Axum, Tokio, SQLx, serde, schemars, reqwest, aws-sdk-bedrockruntime |
-| Frontend | Next.js, React, Tailwind CSS (khởi tạo bằng `create-next-app`) |
-| Hạ tầng | PostgreSQL, Docker, GitHub Actions, AWS `ap-southeast-2` (EC2, RDS, DynamoDB, S3, Lambda), Cloudflare (Tunnel, Turnstile, Workers, Access) |
-| Mô hình AI trong sản phẩm | Claude (`claude-haiku-5-5`) qua Claude API (code còn hỗ trợ Amazon Bedrock) |
+| Backend | Rust, Axum 0.8, Tokio, SQLx 0.8, serde, schemars, reqwest, aws-sdk (Bedrock, S3, Lambda, DynamoDB, Secrets Manager) |
+| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS 4 (khởi tạo bằng `create-next-app`) |
+| Dữ liệu | PostgreSQL 16 (local: Docker; prod: Amazon RDS) |
+| Hạ tầng | Docker Compose, GitHub Actions, AWS `ap-southeast-2` (EC2, RDS, Secrets Manager, SSM, DynamoDB, S3, Lambda), Cloudflare (Tunnel, Turnstile) |
+| Mô hình AI trong sản phẩm | Claude qua Claude API (code còn hỗ trợ Amazon Bedrock): `claude-haiku-5-5` mặc định (Router, Planner, Bill, Đối soát, Reporter), `claude-sonnet-5-5` cho Tra cứu điểm đến mới |
 | Công cụ AI dùng khi phát triển | Claude Code (hỗ trợ viết code và tài liệu) |
 
 Tài sản có sẵn trước cuộc thi: không có. Toàn bộ mã nguồn được viết trong thời gian thi.

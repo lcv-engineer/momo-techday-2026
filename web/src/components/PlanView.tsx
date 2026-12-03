@@ -728,14 +728,17 @@ function Pact({
         <li>{plan.pact.amend}</li>
       </ul>
       {plan.pact_accepted_by_me ? (
-        <p className="mt-2 text-emerald-700">Bạn đã vào kèo</p>
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">
+          <Icon name="circle-check" className="h-3.5 w-3.5" />
+          Bạn đã vào kèo
+        </p>
       ) : (
         <button
           className="btn-primary mt-2"
           onClick={() =>
             act(
               () => funds.acceptPact(sandbox, as, plan.fund_id),
-              "Bạn đã vào kèo",
+              PACT_ACCEPTED,
             )
           }
         >
@@ -757,10 +760,13 @@ function Pact({
             Tôi không đi nữa
           </button>
         )}
-      <ActionNote message={message} />
+      {/* 03/12: vào kèo xong đã có nhãn "Bạn đã vào kèo", không lặp thêm câu báo thành công. */}
+      {message?.text !== PACT_ACCEPTED && <ActionNote message={message} />}
     </div>
   );
 }
+
+const PACT_ACCEPTED = "Bạn đã vào kèo";
 
 /**
  * Phiếu chọn mức dự phòng (quyết định 02/12): 5% / 10% / 20% và một mức chủ quỹ tự điền 0–30%. Mở cùng phiếu kế
