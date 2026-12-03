@@ -29,6 +29,20 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    # Test hai worker cần Postgres thật (nó tự tạo và xóa database riêng).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: thuquy
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app -d thuquy"
+          --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://app:app@localhost:5432/thuquy
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

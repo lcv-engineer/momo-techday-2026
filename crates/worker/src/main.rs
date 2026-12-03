@@ -98,3 +98,89 @@ async fn tick(pool: &PgPool, deps: &Deps) -> anyhow::Result<usize> {
     }
     Ok(processed)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use store::sqlx::Executor;
+
+    const N: usize = 60;
+
+    /// Hai worker không xử lý trùng một việc (TS §10, slide scale). Cần Postgres: đặt `DATABASE_URL`, thiếu thì bỏ qua.
+    /// Test tạo database riêng rồi xóa, nên không đụng dữ liệu trong database ở `DATABASE_URL`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn two_workers_never_run_the_same_job() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            eprintln!("DATABASE_URL không đặt: bỏ qua test cần Postgres");
+            return;
+        };
+        let admin = store::connect(&url).await.unwrap();
+        let name = format!("worker_test_{}", Uuid::new_v4().simple());
+        admin.execute(format!("CREATE DATABASE {name}").as_str()).await.unwrap();
+        // shortcut: giả định URL dạng postgres://user:pass@host:port/db không có query, đổi tên database ở đoạn cuối.
+        let pool = store::connect(&format!("{}/{name}", url.rsplit_once('/').unwrap().0)).await.unwrap();
+
+        let result = run_scenario(&pool).await;
+
+        pool.close().await;
+        admin.execute(format!("DROP DATABASE {name} WITH (FORCE)").as_str()).await.unwrap();
+        let (held_run, free_run, concurrent_total, done) = result;
+        // Một worker đang giữ khóa việc đầu: worker kia bỏ qua việc đó, chạy N-1 việc còn lại.
+        assert_eq!(held_run, N - 1);
+        assert_eq!(free_run, 1);
+        // Hai worker chạy song song: tổng số lần chạy đúng bằng số việc, không việc nào chạy hai lần.
+        assert_eq!(concurrent_total, N);
+        assert_eq!(done, 2 * N as i64);
+    }
+
+    async fn run_scenario(pool: &PgPool) -> (usize, usize, usize, i64) {
+        store::migrate(pool).await.unwrap();
+        let session = Uuid::new_v4();
+        store::sqlx::query(
+            "INSERT INTO sandbox_sessions (id, token, expires_at) VALUES ($1, $2, now() + interval '1 day')",
+        )
+        .bind(session)
+        .bind(session.to_string())
+        .execute(pool)
+        .await
+        .unwrap();
+        let deps = || Deps { pool: pool.clone(), results: None };
+
+        // Kind lạ: worker bỏ qua và đánh dấu xong, đủ để đếm số lần việc được lấy.
+        schedule(pool, session).await;
+        let mut held = pool.begin().await.unwrap();
+        let first: (Uuid,) = store::sqlx::query_as("SELECT id FROM jobs ORDER BY run_at_sim LIMIT 1 FOR UPDATE")
+            .fetch_one(&mut *held)
+            .await
+            .unwrap();
+        let held_run = tick(pool, &deps()).await.unwrap();
+        let still_open: Option<(Uuid,)> =
+            store::sqlx::query_as("SELECT id FROM jobs WHERE id = $1 AND done_at IS NULL")
+                .bind(first.0)
+                .fetch_optional(pool)
+                .await
+                .unwrap();
+        assert!(still_open.is_some(), "việc đang bị giữ khóa không được chạy");
+        held.commit().await.unwrap();
+        let free_run = tick(pool, &deps()).await.unwrap();
+
+        schedule(pool, session).await;
+        let (a, b) = (deps(), deps());
+        let (p1, p2) = (pool.clone(), pool.clone());
+        let (ra, rb) = tokio::join!(
+            tokio::spawn(async move { tick(&p1, &a).await.unwrap() }),
+            tokio::spawn(async move { tick(&p2, &b).await.unwrap() })
+        );
+        let done: (i64,) =
+            store::sqlx::query_as("SELECT count(*) FROM jobs WHERE done_at IS NOT NULL").fetch_one(pool).await.unwrap();
+        (held_run, free_run, ra.unwrap() + rb.unwrap(), done.0)
+    }
+
+    async fn schedule(pool: &PgPool, session: Uuid) {
+        let mut conn = pool.acquire().await.unwrap();
+        for i in 0..N {
+            let at = Utc::now() - chrono::Duration::seconds(i as i64 + 1);
+            store::schedule_job(&mut conn, session, None, "test_noop", at, serde_json::json!({})).await.unwrap();
+        }
+    }
+}
