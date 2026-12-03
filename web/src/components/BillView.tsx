@@ -54,21 +54,21 @@ export function BillView({
   }, [photo]);
   // Số tiền điền sẵn từ tổng AI đọc trên bill; người gửi vẫn sửa được trước khi bấm Gửi.
   const [amount, setAmount] = useState("");
-  const [read, setRead] = useState<"idle" | "reading" | "ai" | "fallback">("idle");
+  const [read, setRead] = useState<"idle" | "reading" | "ai" | "summed" | "fallback">("idle");
   const picked = useRef<File | null>(null);
   const pick = (f: File | null) => {
     picked.current = f;
     setPhoto(f);
     setRead(f ? "reading" : "idle");
     if (!f) return;
-    const done = (total: number | null) => {
+    const done = (total: number | null, summed = false) => {
       if (picked.current !== f) return; // đã đổi hoặc bỏ ảnh trong lúc đọc
       if (total) setAmount((cur) => cur || String(total));
-      setRead(total ? "ai" : "fallback");
+      setRead(!total ? "fallback" : summed ? "summed" : "ai");
     };
     shrink(f)
       .then((b) => bills.read(sandbox, as, fundId, b))
-      .then((r) => done(r.total))
+      .then((r) => done(r.total, r.summed))
       .catch(() => done(null));
   };
   const onPick = (e: ChangeEvent<HTMLInputElement>) => {
@@ -146,7 +146,11 @@ export function BillView({
         />
         {read !== "idle" && (
           <p className="text-xs text-neutral-500" aria-live="polite">
-            {read === "fallback" ? "Chưa đọc được bill, nhập số tiền giúp mình" : receiptLabel[read]}
+            {read === "fallback"
+              ? "Chưa đọc được bill, nhập số tiền giúp mình"
+              : read === "summed"
+                ? "Bill không in tổng, mình cộng từ các món. Kiểm lại giúp mình"
+                : receiptLabel[read]}
           </p>
         )}
         <select name="payer" className="input" defaultValue="member" aria-label="Ai trả">

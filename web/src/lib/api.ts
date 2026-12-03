@@ -830,7 +830,7 @@ export const bills = {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
-    return body as { total: number | null; merchant: string | null };
+    return body as { total: number | null; merchant: string | null; summed: boolean };
   },
   /** Ảnh bill qua header xác thực, trả object URL để gắn vào <img>. */
   receiptUrl: async (sb: Sandbox, as: string, id: string) => {

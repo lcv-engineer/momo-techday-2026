@@ -259,12 +259,13 @@ pub async fn read_receipt(
     let mime = sniff(&bytes).ok_or(bad("chỉ nhận ảnh JPEG, PNG hoặc WebP"))?;
     let llm = state.llm_for(ctx.session.id).await;
     let image = ai::Image { media_type: mime.to_string(), data: bytes.to_vec() };
-    let out = ai::receipt::extract(llm.as_ref(), image).await;
+    let (out, summed) = ai::receipt::read(llm.as_ref(), image).await;
     state.log_llm(ctx.session.id, ai::receipt::ROUTE, llm.as_ref(), &out).await;
+    // `summed`: bill không in tổng, `total` do code cộng từ các món (giao diện ghi rõ để người gửi kiểm lại).
     Ok(Json(if out.fallback_used {
-        json!({ "total": null, "merchant": null })
+        json!({ "total": null, "merchant": null, "summed": false })
     } else {
-        json!({ "total": out.value.total, "merchant": out.value.merchant })
+        json!({ "total": out.value.total, "merchant": out.value.merchant, "summed": summed })
     }))
 }
 

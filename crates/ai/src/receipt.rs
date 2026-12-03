@@ -68,19 +68,36 @@ impl Receipt {
 
     /// Kiểm khuôn số (Guard): tổng dương, số lượng 1–99, giá và phần phụ không âm, tên món không rỗng.
     pub fn is_valid(&self) -> bool {
+        self.check().is_ok()
+    }
+
+    /// Bill không in tổng (model trả 0) mà có món: tổng = món + VAT + phí − giảm giá, cùng công thức `domain::bill::computed_total`.
+    /// Trả `true` khi đã tự cộng. Số lượng/giá sai thì cộng bão hòa, rồi `check` loại.
+    fn fill_missing_total(&mut self) -> bool {
+        if self.total != 0 || self.items.is_empty() {
+            return false;
+        }
+        let items = self.items.iter().fold(0i64, |s, i| s.saturating_add(i.qty.saturating_mul(i.price)));
         let e = &self.extras;
-        self.total > 0
-            && self.items.len() <= MAX_ITEMS
-            && e.vat >= 0
-            && e.service >= 0
-            && e.discount >= 0
-            && self.merchant.chars().count() <= 200
-            && self.items.iter().all(|i| {
-                (1..=99).contains(&i.qty)
-                    && (0..=100_000_000).contains(&i.price)
-                    && !i.name.trim().is_empty()
-                    && i.name.chars().count() <= 200
-            })
+        self.total = items.saturating_add(e.vat).saturating_add(e.service).saturating_sub(e.discount);
+        true
+    }
+
+    /// Như `is_valid`, nhưng nói rõ chỗ sai đầu tiên (ghi vào `llm_calls.error` để biết model sai gì).
+    pub fn check(&self) -> Result<(), String> {
+        let e = &self.extras;
+        let ok = |good: bool, why: String| if good { Ok(()) } else { Err(why) };
+        ok(self.total > 0, format!("total={} phải dương", self.total))?;
+        ok(self.items.len() <= MAX_ITEMS, format!("{} món, tối đa {MAX_ITEMS}", self.items.len()))?;
+        ok(e.vat >= 0 && e.service >= 0 && e.discount >= 0, format!("phần phụ âm: {e:?}"))?;
+        ok(self.merchant.chars().count() <= 200, "tên quán dài quá 200 ký tự".into())?;
+        for (n, i) in self.items.iter().enumerate() {
+            let at = format!("món {} {:?}", n + 1, i.name.chars().take(40).collect::<String>());
+            ok((1..=99).contains(&i.qty), format!("{at}: qty={} phải 1–99", i.qty))?;
+            ok((0..=100_000_000).contains(&i.price), format!("{at}: price={} ngoài 0–100.000.000", i.price))?;
+            ok(!i.name.trim().is_empty() && i.name.chars().count() <= 200, format!("{at}: tên rỗng hoặc dài quá 200"))?;
+        }
+        Ok(())
     }
 }
 
@@ -98,6 +115,11 @@ Quy tắc:\n\
 
 /// Đọc một ảnh bill (`media_type` đã kiểm bằng magic bytes).
 pub async fn extract(client: &dyn LlmClient, image: Image) -> Outcome<Receipt> {
+    read(client, image).await.0
+}
+
+/// Như `extract`; `true` khi bill không in tổng nên `total` do code cộng từ các món.
+pub async fn read(client: &dyn LlmClient, image: Image) -> (Outcome<Receipt>, bool) {
     let req = LlmRequest {
         system: SYSTEM.to_owned(),
         user: "Chép hóa đơn trong ảnh.".to_owned(),
@@ -107,12 +129,14 @@ pub async fn extract(client: &dyn LlmClient, image: Image) -> Outcome<Receipt> {
         effort: Effort::Medium,
     };
     let mut out = run(client, req, TIMEOUT, Receipt::empty).await;
-    if !out.fallback_used && !out.value.is_valid() {
+    let summed = !out.fallback_used && out.value.fill_missing_total();
+    if let (false, Err(why)) = (out.fallback_used, out.value.check()) {
         out.value = Receipt::empty();
         out.fallback_used = true;
-        out.error = Some("kết quả đọc bill không hợp lệ".into());
+        out.error = Some(format!("kết quả đọc bill không hợp lệ: {why}"));
     }
-    out
+    let summed = summed && !out.fallback_used;
+    (out, summed)
 }
 
 #[cfg(test)]
@@ -130,5 +154,43 @@ mod tests {
         bad.items[0].qty = 0;
         assert!(!bad.is_valid());
         assert!(!Receipt::empty().is_valid());
+        // Lý do nói rõ món nào, trường nào, giá trị bao nhiêu (món bán theo cân hay bị qty = 0).
+        assert_eq!(bad.check().unwrap_err(), "món 1 \"Lẩu gà\": qty=0 phải 1–99");
+        assert_eq!(Receipt::empty().check().unwrap_err(), "total=0 phải dương");
+    }
+
+    #[test]
+    fn missing_total_is_summed_from_items() {
+        let item = |qty, price| ReceiptItem { name: "x".into(), qty, price, kind_guess: KindGuess::Personal };
+        let mut r = Receipt::empty();
+        r.items = vec![item(2, 8_000), item(1, 61_300)];
+        assert!(r.fill_missing_total());
+        assert_eq!(r.total, 77_300);
+        assert!(r.check().is_ok());
+        // Phụ phí cùng công thức với domain::bill::computed_total.
+        let mut r = Receipt::empty();
+        r.items = vec![item(1, 48_000)];
+        r.extras = Extras { vat: 0, service: 5_000, discount: 9_000 };
+        assert!(r.fill_missing_total());
+        assert_eq!(r.total, 44_000);
+        // Bill in tổng, hoặc không có món: không đụng vào.
+        r.total = 39_000;
+        assert!(!r.fill_missing_total());
+        assert_eq!(r.total, 39_000);
+        assert!(!Receipt::empty().fill_missing_total());
+        // Giảm giá lớn hơn tổng món: tổng không dương, `check` vẫn loại.
+        let mut r = Receipt::empty();
+        r.items = vec![item(1, 1_000)];
+        r.extras.discount = 5_000;
+        assert!(r.fill_missing_total());
+        assert!(r.check().is_err());
+    }
+
+    #[test]
+    fn fractional_qty_is_a_json_error_naming_the_value() {
+        let s = r#"{"merchant":"","total":1,"extras":{"vat":0,"service":0,"discount":0},
+            "items":[{"name":"Nạm bò","qty":0.12,"price":29400,"kind_guess":"personal"}],"date":null}"#;
+        let err = serde_json::from_str::<Receipt>(s).unwrap_err().to_string();
+        assert!(err.contains("0.12"), "{err}");
     }
 }
