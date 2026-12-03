@@ -235,9 +235,9 @@ export default function Home() {
   const stepIndex = ownerPlan ? STEPS.findIndex((s) => s.phases.includes(ownerPlan.phase)) : -1;
 
   return (
-    <main className="min-h-screen pb-10">
-      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/85 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+    <main className="flex h-dvh flex-col overflow-hidden">
+      <header className="z-30 shrink-0 border-b border-neutral-200 bg-white/85 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-2">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-600 text-white">
               <Icon name="wallet" className="h-5 w-5" />
@@ -259,11 +259,11 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-6xl space-y-5 px-4 pt-5">
+      <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-2 px-4 py-2">
         {error && <p className="rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}
 
         {/* Tiến trình chuyến đi: 5 giai đoạn của sơ đồ use case + bước tiếp theo. */}
-        <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-neutral-100">
+        <section className="shrink-0 rounded-2xl bg-white px-4 py-2 shadow-sm ring-1 ring-neutral-100">
           <ol className="flex items-center gap-1 overflow-x-auto">
             {STEPS.map((s, i) => {
               const done = i < stepIndex;
@@ -283,7 +283,7 @@ export default function Home() {
               );
             })}
           </ol>
-          <p className="mt-3 flex items-start gap-2 rounded-xl bg-brand-50 px-3 py-2 text-sm text-brand-900">
+          <p className="mt-2 flex items-start gap-2 rounded-xl bg-brand-50 px-3 py-1.5 text-sm text-brand-900">
             <Icon name="arrow" className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
             <span>
               <span className="font-semibold">Bước tiếp theo: </span>
@@ -293,7 +293,7 @@ export default function Home() {
         </section>
 
         {/* Thanh avatar: mọi thành viên; bấm để đổi điện thoại bên phải. */}
-        <section className="flex items-center gap-3 overflow-x-auto rounded-2xl bg-white p-3 shadow-sm ring-1 ring-neutral-100">
+        <section className="flex shrink-0 items-center gap-3 overflow-x-auto rounded-2xl bg-white px-3 py-1.5 shadow-sm ring-1 ring-neutral-100">
           <span className="shrink-0 text-xs font-medium text-neutral-500">Nhóm ({sandbox.users.length})</span>
           {sandbox.users.map((u) => {
             const st = statuses[u.id];
@@ -356,16 +356,16 @@ export default function Home() {
         </section>
 
         {/* Hai điện thoại: trái chủ quỹ (hoặc người lên kèo khi chưa có quỹ), phải thành viên đang chọn. */}
-        <section className="grid justify-items-center gap-8 md:grid-cols-2">
-          <div className="w-full max-w-[390px]">
-            <p className="mb-2 text-center text-xs font-medium uppercase tracking-wide text-neutral-500">
+        <section className="grid min-h-0 flex-1 justify-items-center gap-8 md:grid-cols-2">
+          <div className="flex h-full min-h-0 w-full max-w-[390px] flex-col">
+            <p className="mb-1 text-center text-xs font-medium uppercase tracking-wide text-neutral-500">
               {hasOwner ? "Góc nhìn chủ quỹ" : "Người lên kèo"}
             </p>
             <MemberPhone key={ownerUser.id} sandbox={sandbox} user={ownerUser} fundId={fundId} onFundCreated={setFundId} />
           </div>
           {rightUser && (
-            <div className="w-full max-w-[390px]">
-              <p className="mb-2 text-center text-xs font-medium uppercase tracking-wide text-neutral-500">
+            <div className="flex h-full min-h-0 w-full max-w-[390px] flex-col">
+              <p className="mb-1 text-center text-xs font-medium uppercase tracking-wide text-neutral-500">
                 Góc nhìn thành viên · bấm avatar để đổi người
               </p>
               <MemberPhone key={rightUser.id} sandbox={sandbox} user={rightUser} fundId={fundId} onFundCreated={setFundId} />

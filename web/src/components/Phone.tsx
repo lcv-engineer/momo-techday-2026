@@ -23,7 +23,7 @@ export function Phone({
 }) {
   const owner = role === "owner";
   return (
-    <section className="flex h-[760px] w-full max-w-[390px] flex-col overflow-hidden rounded-[2.25rem] border-[10px] border-neutral-900 bg-neutral-50 text-neutral-900 shadow-2xl">
+    <section className="flex min-h-0 w-full max-w-[390px] flex-1 flex-col overflow-hidden rounded-[2.25rem] border-[10px] border-neutral-900 bg-neutral-50 text-neutral-900 shadow-2xl">
       <header className={`${owner ? "bg-brand-900" : "bg-brand-600"} px-4 pb-3 pt-4 text-white`}>
         <div className="flex items-center gap-2 text-[11px] uppercase tracking-wide">
           <span
