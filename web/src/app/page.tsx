@@ -39,26 +39,6 @@ const STEPS: { key: string; label: string; phases: string[] }[] = [
   { key: "settle", label: "Tất toán", phases: ["settling", "closed"] },
 ];
 
-/** Một câu: đang ở đâu, bước tiếp theo làm gì. */
-function nextStepText(plan: TripPlan | null, fund: Fund | null, starter: string): string {
-  if (!plan) return `Bắt đầu: trên điện thoại của ${starter}, nhắn agent một câu, ví dụ “nhóm mình đi Đà Lạt 3 ngày, mỗi người 3 triệu, đi sau 3 tháng”.`;
-  const v = plan.vote;
-  switch (plan.phase) {
-    case "planning":
-      if (v?.status === "open") return `Nhóm đang biểu quyết kế hoạch: ${v.yes}/${plan.people} đồng ý. Thành viên bấm Đồng ý ở tab Kế hoạch; muốn đổi thì nhắn agent.`;
-      if (v?.status === "rejected") return "Kế hoạch bị bác. Nhắn agent để sửa kế hoạch rồi cả nhóm biểu quyết lại.";
-      return "Kế hoạch đã thông qua. Chủ quỹ vào tab Quản lý để lập quỹ.";
-    case "collecting":
-      return `Đang tích lũy: ${vnd(fund?.collected ?? 0)} / ${vnd(fund?.target ?? plan.total)}. Mở Bảng điều khiển demo và “Tua +1 tháng” để tới kỳ góp sau.`;
-    case "pre_trip":
-      return "Đã chốt quỹ. Chủ quỹ bấm “Bắt đầu chuyến đi” trong tab Quản lý.";
-    case "traveling":
-      return "Đang đi: chụp bill ở tab Bill, bill chia cho người có mặt.";
-    default:
-      return "Tất toán: mỗi người xác nhận bảng số dư ở tab Tất toán.";
-  }
-}
-
 /** Bảng demo (TS §8): 2 điện thoại so sánh (trái: chủ quỹ, phải: thành viên chọn trên thanh avatar). */
 export default function Home() {
   const [sandbox, setSandbox] = useState<Sandbox | null>(null);
@@ -71,7 +51,6 @@ export default function Home() {
   // Nhóm: chủ quỹ là người tạo nhóm; ai chưa được thêm thì "chưa vào nhóm".
   const [team, setTeam] = useState<Group | null>(null);
   const [ownerPlan, setOwnerPlan] = useState<TripPlan | null>(null);
-  const [ownerFund, setOwnerFund] = useState<Fund | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -127,7 +106,6 @@ export default function Home() {
     if (!sandbox || !fundId) {
       setStatuses({});
       setOwnerPlan(null);
-      setOwnerFund(null);
       return;
     }
     let stop = false;
@@ -160,7 +138,6 @@ export default function Home() {
         ),
       );
       setOwnerPlan(owner?.p ?? null);
-      setOwnerFund(owner?.f ?? null);
     };
     load();
     const t = setInterval(load, 4000);
@@ -345,13 +322,6 @@ export default function Home() {
             );
           })}
         </section>
-        <p className="flex min-w-[320px] flex-1 items-center gap-2 rounded-2xl bg-brand-50 px-4 py-1.5 text-sm text-brand-900">
-          <Icon name="arrow" className="h-4 w-4 shrink-0 text-brand-600" />
-          <span>
-            <span className="font-semibold">Bước tiếp theo: </span>
-            {nextStepText(ownerPlan, ownerFund, ownerUser.name)}
-          </span>
-        </p>
         </div>
 
         {/* Hai điện thoại: trái chủ quỹ (hoặc người lên kèo khi chưa có quỹ), phải thành viên đang chọn. */}
