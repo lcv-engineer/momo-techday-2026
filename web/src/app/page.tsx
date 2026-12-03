@@ -237,9 +237,9 @@ export default function Home() {
   return (
     <main className="flex h-dvh flex-col overflow-hidden">
       <header className="z-30 shrink-0 border-b border-neutral-200 bg-white/85 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-2">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-600 text-white">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-6 px-4 py-1.5">
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-600 text-white">
               <Icon name="wallet" className="h-5 w-5" />
             </span>
             <div>
@@ -247,24 +247,8 @@ export default function Home() {
               <p className="text-xs text-neutral-500">Ví mô phỏng · dữ liệu tổng hợp</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="hidden rounded-full bg-neutral-100 px-3 py-1 text-xs text-neutral-600 sm:inline">
-              Giờ sandbox: {nowSim ? new Date(nowSim).toLocaleString("vi-VN") : "…"}
-            </span>
-            <button className="btn-ghost flex items-center gap-2" onClick={() => setDrawer(true)}>
-              <Icon name="sliders" className="h-4 w-4" />
-              Bảng điều khiển demo
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-2 px-4 py-2">
-        {error && <p className="rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}
-
-        {/* Tiến trình chuyến đi: 5 giai đoạn của sơ đồ use case + bước tiếp theo. */}
-        <section className="shrink-0 rounded-2xl bg-white px-4 py-2 shadow-sm ring-1 ring-neutral-100">
-          <ol className="flex items-center gap-1 overflow-x-auto">
+          {/* Tiến trình chuyến đi: 5 giai đoạn của sơ đồ use case. */}
+          <ol className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {STEPS.map((s, i) => {
               const done = i < stepIndex;
               const now = i === stepIndex || (stepIndex < 0 && i === 0);
@@ -283,17 +267,24 @@ export default function Home() {
               );
             })}
           </ol>
-          <p className="mt-2 flex items-start gap-2 rounded-xl bg-brand-50 px-3 py-1.5 text-sm text-brand-900">
-            <Icon name="arrow" className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
-            <span>
-              <span className="font-semibold">Bước tiếp theo: </span>
-              {nextStepText(ownerPlan, ownerFund, ownerUser.name)}
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="hidden rounded-full bg-neutral-100 px-3 py-1 text-xs text-neutral-600 sm:inline">
+              Giờ sandbox: {nowSim ? new Date(nowSim).toLocaleString("vi-VN") : "…"}
             </span>
-          </p>
-        </section>
+            <button className="btn-ghost flex items-center gap-2" onClick={() => setDrawer(true)}>
+              <Icon name="sliders" className="h-4 w-4" />
+              Bảng điều khiển demo
+            </button>
+          </div>
+        </div>
+      </header>
 
-        {/* Thanh avatar: mọi thành viên; bấm để đổi điện thoại bên phải. */}
-        <section className="flex shrink-0 items-center gap-3 overflow-x-auto rounded-2xl bg-white px-3 py-1.5 shadow-sm ring-1 ring-neutral-100">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col gap-2 px-4 py-2">
+        {error && <p className="rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}
+
+        {/* Một hàng: thanh avatar (mọi thành viên; bấm để đổi điện thoại bên phải) và bước tiếp theo. */}
+        <div className="flex shrink-0 flex-wrap items-stretch gap-2">
+        <section className="flex max-w-full shrink-0 items-center gap-3 overflow-x-auto rounded-2xl bg-white px-3 py-1.5 shadow-sm ring-1 ring-neutral-100">
           <span className="shrink-0 text-xs font-medium text-neutral-500">Nhóm ({sandbox.users.length})</span>
           {sandbox.users.map((u) => {
             const st = statuses[u.id];
@@ -354,9 +345,17 @@ export default function Home() {
             );
           })}
         </section>
+        <p className="flex min-w-[320px] flex-1 items-center gap-2 rounded-2xl bg-brand-50 px-4 py-1.5 text-sm text-brand-900">
+          <Icon name="arrow" className="h-4 w-4 shrink-0 text-brand-600" />
+          <span>
+            <span className="font-semibold">Bước tiếp theo: </span>
+            {nextStepText(ownerPlan, ownerFund, ownerUser.name)}
+          </span>
+        </p>
+        </div>
 
         {/* Hai điện thoại: trái chủ quỹ (hoặc người lên kèo khi chưa có quỹ), phải thành viên đang chọn. */}
-        <section className="grid min-h-0 flex-1 justify-items-center gap-8 md:grid-cols-2">
+        <section className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 justify-items-center gap-8 md:grid-cols-2">
           <div className="flex h-full min-h-0 w-full max-w-[390px] flex-col">
             <p className="mb-1 text-center text-xs font-medium uppercase tracking-wide text-neutral-500">
               {hasOwner ? "Góc nhìn chủ quỹ" : "Người lên kèo"}
