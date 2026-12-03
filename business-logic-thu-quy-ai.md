@@ -420,6 +420,9 @@ Mức góp: 12.732.500 ÷ 5 người ÷ 3 tháng = 848.834đ → làm tròn lên
 - **Dư dự kiến:** giảm kỳ cuối, hoặc nâng kế hoạch; nhóm chọn.
 - MVP: danh mục dịch vụ và giá **giả lập**; không đặt vé thật.
 
+- **Nhắc giờ đi (quyết định 03/12):** chỉ nhắc lúc trễ là mất tiền, để chuyến đi không thành chạy deadline. Mỗi vé đi lại đã chọn (chiều đi, chiều về) có 2 tin vào nhóm: **20:00 tối hôm trước** ("Mai 02/03 đi: … chạy lúc 07:30 ở bến xe TP.HCM. Có mặt trước 06:30, nhớ mang CCCD.") và **30 phút trước giờ phải có mặt** (máy bay có mặt trước 2 giờ, xe / tàu trước 1 giờ). Tin thứ hai gửi cả trong giờ yên lặng vì trễ là mất vé. Hẹn khi quỹ chuyển sang tích lũy (vé đã chốt); vé bị hủy hoặc quỹ đóng thì không nhắc. Không nhắc từng hoạt động trong lịch trình.
+- **Ảnh và review điểm tham quan (quyết định 03/12):** như trang du lịch, mỗi điểm có ảnh (Wikimedia Commons, ghi tác giả, giấy phép, link trang ảnh), 1–2 câu giới thiệu từ Wikipedia tiếng Việt (ghi link) và nút **"Xem review trên Google Maps ›"** mở đúng điểm. Không lưu, không giả lập review hay số sao. Điểm chưa có ảnh tự do thì chỉ hiện nút review (migration 0025).
+
 ### 7.6 Đang đi
 - **Lịch trình và vé đã mua** nằm trong quỹ.
 - Chi từ quỹ theo §6.5, biểu quyết nhanh 1h.
