@@ -80,6 +80,7 @@ pub fn router(state: AppState) -> Router {
         .route("/expenses/{id}/cancel", post(expenses::cancel))
         .route("/expenses/{id}/split-equal", post(expenses::split_equal))
         .route("/expenses/{id}/object", post(expenses::object))
+        .route("/expenses/{id}/confirm", post(expenses::confirm))
         .route("/trips/{id}/phase", post(trips::set_phase))
         .route("/funds/{id}/settlement", get(settlement::get))
         .route("/funds/{id}/settlement/confirm", post(settlement::confirm))

@@ -213,6 +213,16 @@ export function SettleView({
           )}
         </div>
       )}
+      {(s.pending_bill_ids?.length ?? 0) > 0 && (
+        <p className="flex items-start gap-2 rounded-xl bg-amber-50 p-2.5 text-xs text-amber-900">
+          <Icon name="clock" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            {s.pending_bill_ids!.length} bill đang chờ mọi người xác nhận nên
+            chưa tính vào số dư (xác nhận ở tab Bill hoặc tin nhắn). Chốt hết
+            mới tất toán được.
+          </span>
+        </p>
+      )}
       {m && (
         <div className="rounded-2xl bg-white p-3 text-xs shadow-sm ring-1 ring-neutral-100">
           <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
@@ -543,70 +553,233 @@ export function SettleView({
         </div>
       )}
 
-      {report && (
-        <div className="space-y-3">
-          <p>{report.summary}</p>
-          {report.highlights.length > 0 && (
-            <ul className="list-disc pl-4 text-xs text-neutral-700">
-              {report.highlights.map((h) => (
-                <li key={h}>{h}</li>
-              ))}
-            </ul>
-          )}
-          <p className="text-[11px] text-neutral-400">
-            {report.ai_written
-              ? "Câu do AI viết từ số liệu của quỹ"
-              : "Câu mẫu ghép từ số liệu"}
-          </p>
-          <div>
-            <p className="font-medium">Thu</p>
-            {report.income.map((i) => (
-              <p key={i.source} className="flex justify-between text-xs">
-                <span>{sourceLabel[i.source] ?? i.source}</span>
-                <span>{vnd(i.amount)}</span>
+      {report && <TripReport report={report} closed={s.status === "closed"} />}
+    </div>
+  );
+}
+
+const catIcon: Record<string, string> = {
+  "Đi lại": "plane",
+  transport: "plane",
+  "Chỗ ở": "pin",
+  stay: "pin",
+  "Ăn uống": "receipt",
+  food: "receipt",
+  "Vui chơi": "ticket",
+  activity: "ticket",
+  "Dự phòng": "shield",
+  buffer: "shield",
+};
+
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-neutral-100">
+      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+        {title}
+      </p>
+      {children}
+    </section>
+  );
+}
+
+/** Báo cáo sau chuyến (03/12): 3 số chính, câu tóm tắt, dự toán so với thực chi, khoản chi, số dư từng người. */
+function TripReport({ report, closed }: { report: Report; closed: boolean }) {
+  const refunded = report.balances.reduce(
+    (a, b) => a + Math.max(b.balance, 0),
+    0,
+  );
+  const pct =
+    report.budget > 0
+      ? Math.min(100, Math.round((report.spent / report.budget) * 100))
+      : 0;
+  const saved = report.budget - report.spent;
+  return (
+    <div className="space-y-3">
+      <section className="rounded-2xl bg-neutral-900 p-4 text-white shadow-sm">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
+          Báo cáo chuyến
+        </p>
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {[
+            ["Đã thu", report.income_total],
+            ["Đã chi", report.spent],
+            [closed ? "Đã hoàn" : "Sẽ hoàn", refunded],
+          ].map(([k, v]) => (
+            <div key={k as string}>
+              <p className="text-[11px] text-neutral-400">{k}</p>
+              <p className="text-sm font-semibold tabular-nums">
+                {vnd(v as number)}
               </p>
-            ))}
-          </div>
-          <div>
-            <p className="font-medium">Dự toán so với thực chi</p>
-            {report.by_category.map((c) => (
-              <p key={c.category} className="flex justify-between text-xs">
-                <span>{c.category}</span>
-                <span>
-                  {c.budget != null ? `${vnd(c.budget)} → ` : ""}
-                  {vnd(c.actual)}
-                </span>
-              </p>
-            ))}
-          </div>
-          <div>
-            <p className="font-medium">Khoản chi</p>
-            {report.expenses.map((e) => (
-              <p key={e.id} className="flex justify-between text-xs">
-                <span>
-                  {e.merchant || e.category}
-                  {e.advanced_by && <> · {e.advanced_by} ứng</>}
-                  {!e.has_receipt && e.no_receipt_reason && (
-                    <> · không hóa đơn: {e.no_receipt_reason}</>
-                  )}
-                </span>
-                <span>{vnd(e.amount)}</span>
-              </p>
-            ))}
-          </div>
-          <div>
-            <p className="font-medium">Số dư từng người</p>
-            {report.balances.map((b) => (
-              <p key={b.user_id} className="flex justify-between text-xs">
-                <span>
-                  {b.name}: góp {vnd(b.contributed)}, tiêu {vnd(b.spent)}
-                </span>
-                <span>{vnd(b.balance)}</span>
-              </p>
-            ))}
-          </div>
+            </div>
+          ))}
         </div>
-      )}
+        {report.budget > 0 && (
+          <div className="mt-3">
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
+              <div
+                className="h-full rounded-full bg-emerald-400"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] text-neutral-300">
+              Chi {pct}% dự toán {vnd(report.budget)}
+              {saved > 0
+                ? ` · tiết kiệm ${vnd(saved)}`
+                : saved < 0
+                  ? ` · vượt ${vnd(-saved)}`
+                  : ""}
+            </p>
+          </div>
+        )}
+      </section>
+
+      <Section
+        title={
+          report.ai_written ? "Tóm tắt · AI viết từ số liệu quỹ" : "Tóm tắt"
+        }
+      >
+        <p className="text-sm leading-relaxed">{report.summary}</p>
+        {report.highlights.length > 0 && (
+          <ul className="mt-2 space-y-1.5">
+            {report.highlights.map((h) => (
+              <li key={h} className="flex gap-2 text-xs text-neutral-700">
+                <Icon
+                  name="check"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600"
+                />
+                <span>{h}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section title="Dự toán so với thực chi">
+        <ul className="space-y-2.5">
+          {report.by_category.map((c) => {
+            const diff = c.budget != null ? c.budget - c.actual : 0;
+            const w = c.budget
+              ? Math.min(100, Math.round((c.actual / c.budget) * 100))
+              : 100;
+            return (
+              <li key={c.category} className="text-xs">
+                <div className="flex items-center gap-2">
+                  <Icon
+                    name={catIcon[c.category] ?? "wallet"}
+                    className="h-4 w-4 shrink-0 text-neutral-400"
+                  />
+                  <span className="flex-1 font-medium">{c.category}</span>
+                  <span className="tabular-nums">
+                    {vnd(c.actual)}
+                    {c.budget != null && (
+                      <span className="text-neutral-400">
+                        {" "}
+                        / {vnd(c.budget)}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center gap-2 pl-6">
+                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-neutral-100">
+                    <div
+                      className={`h-full rounded-full ${diff < 0 ? "bg-rose-500" : "bg-brand-600"}`}
+                      style={{ width: `${w}%` }}
+                    />
+                  </div>
+                  {c.budget != null && diff !== 0 && (
+                    <span
+                      className={`text-[10px] font-semibold tabular-nums ${diff < 0 ? "text-rose-700" : "text-emerald-700"}`}
+                    >
+                      {diff < 0
+                        ? `Vượt ${vnd(-diff)}`
+                        : c.actual === 0
+                          ? "Chưa chi"
+                          : `Dư ${vnd(diff)}`}
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Section>
+
+      <Section title={`Khoản chi · ${report.expenses.length}`}>
+        <ul className="divide-y divide-neutral-100">
+          {report.expenses.map((e) => (
+            <li key={e.id} className="flex items-start gap-2.5 py-2 text-xs">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-neutral-100 text-neutral-600">
+                <Icon
+                  name={catIcon[e.category] ?? "receipt"}
+                  className="h-4 w-4"
+                />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 font-medium">
+                  {e.merchant || e.category}
+                </p>
+                <p className="mt-0.5 text-[11px] text-neutral-500">
+                  {e.advanced_by ? `${e.advanced_by} trả hộ` : "Trả từ quỹ"}
+                  {e.has_receipt
+                    ? " · có hóa đơn"
+                    : e.no_receipt_reason
+                      ? ` · ${e.no_receipt_reason}`
+                      : ""}
+                </p>
+              </div>
+              <span className="shrink-0 font-semibold tabular-nums">
+                {vnd(e.amount)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section title="Số dư từng người">
+        <ul className="divide-y divide-neutral-100">
+          {report.balances.map((b) => (
+            <li
+              key={b.user_id}
+              className="flex items-center gap-2.5 py-2 text-xs"
+            >
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-[11px] font-semibold text-brand-700">
+                {b.name.charAt(0)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{b.name}</p>
+                <p className="text-[11px] text-neutral-500 tabular-nums">
+                  Góp {vnd(b.contributed)} · Tiêu {vnd(b.spent)}
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${b.balance < 0 ? "bg-rose-50 text-rose-700" : b.balance > 0 ? "bg-emerald-50 text-emerald-700" : "bg-neutral-100 text-neutral-600"}`}
+              >
+                {b.balance > 0
+                  ? `${closed ? "Đã hoàn" : "Nhận lại"} ${vnd(b.balance)}`
+                  : b.balance < 0
+                    ? `Góp thêm ${vnd(-b.balance)}`
+                    : "Cân bằng"}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {report.income.length > 0 && (
+          <p className="mt-2 border-t border-neutral-100 pt-2 text-[11px] text-neutral-500">
+            Tiền vào quỹ:{" "}
+            {report.income
+              .map(
+                (i) => `${sourceLabel[i.source] ?? i.source} ${vnd(i.amount)}`,
+              )
+              .join(" · ")}
+          </p>
+        )}
+      </Section>
     </div>
   );
 }

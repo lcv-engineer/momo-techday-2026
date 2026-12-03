@@ -1798,6 +1798,46 @@ pub async fn set_phase(
     if req.to != next {
         return Err(ApiError::Unprocessable(format!("chỉ chuyển được sang pha kế tiếp: {next}")));
     }
+    // 03/12: chưa ai góp đủ thì chưa bắt đầu chuyến được — người còn nợ kỳ đã mở, hoặc quỹ còn thiếu so với dự toán
+    // (các kỳ chưa tới hạn mở).
+    if next == "traveling" {
+        let owing: Vec<(String, i64)> = store::sqlx::query_as(&format!(
+            "SELECT u.display_name, SUM(o.amount_due - {paid})::BIGINT
+               FROM obligations o JOIN periods pe ON pe.id = o.period_id JOIN users u ON u.id = o.user_id
+              WHERE pe.fund_id = $1 AND o.parent_id IS NULL
+                AND EXISTS (SELECT 1 FROM fund_members m
+                             WHERE m.fund_id = pe.fund_id AND m.user_id = o.user_id AND m.left_at IS NULL)
+              GROUP BY u.display_name HAVING SUM(o.amount_due - {paid}) > 0 ORDER BY u.display_name",
+            paid = store::PAID_SQL
+        ))
+        .bind(fund_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        if !owing.is_empty() {
+            let who: Vec<String> = owing.iter().map(|(n, a)| format!("{n} còn thiếu {}", store::fmt_vnd(*a))).collect();
+            return Err(ApiError::Unprocessable(format!(
+                "Chưa bắt đầu chuyến được: thành viên chưa góp đủ ({}). Nhắc mọi người góp xong rồi bắt đầu.",
+                who.join(", ")
+            )));
+        }
+        // So tổng đã góp (không phải số dư: bill đã chi từ quỹ trước ngày đi không làm thành "thiếu") với dự toán.
+        let (total, contributed): (i64, i64) = store::sqlx::query_as(&format!(
+            "SELECT (SELECT COALESCE(SUM(est_amount), 0) FROM plan_items WHERE fund_id = $1 AND status <> 'cancelled')::BIGINT,
+                    (SELECT COALESCE(SUM({}), 0) FROM obligations o JOIN periods pe ON pe.id = o.period_id
+                      WHERE pe.fund_id = $1 AND o.parent_id IS NULL)::BIGINT",
+            store::PAID_SQL
+        ))
+        .bind(fund_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let missing = plan::shortfall(total, contributed, 0);
+        if missing > 0 {
+            return Err(ApiError::Unprocessable(format!(
+                "Chưa bắt đầu chuyến được: quỹ còn thiếu {} so với dự toán (còn kỳ góp chưa tới hạn). Góp đủ rồi bắt đầu.",
+                store::fmt_vnd(missing)
+            )));
+        }
+    }
     store::sqlx::query("UPDATE trips SET phase = $2 WHERE fund_id = $1")
         .bind(fund_id)
         .bind(next)

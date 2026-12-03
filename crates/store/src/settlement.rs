@@ -47,6 +47,8 @@ pub struct Table {
     pub unassigned: i64,
     /// Bill đã chi mà chưa chia được (còn câu hỏi lại).
     pub open_bills: Vec<Uuid>,
+    /// Bill chưa chốt xác nhận (03/12): chưa tính vào bảng, chặn tất toán.
+    pub pending_bills: Vec<Uuid>,
 }
 
 type FundRow = (Uuid, Uuid, Uuid, Option<Uuid>);
@@ -82,8 +84,10 @@ pub async fn settlement_table(conn: &mut PgConnection, fund_id: Uuid) -> Result<
     .bind(fund_id)
     .fetch_all(&mut *conn)
     .await?;
-    let expenses: Vec<(Uuid, Option<Uuid>, i64)> = sqlx::query_as(
-        "SELECT id, advanced_by, amount FROM expenses WHERE fund_id = $1 AND status = 'paid' ORDER BY created_at_sim, id",
+    // Bill chưa chốt xác nhận (03/12) chưa tính vào bảng: cả phần ứng lẫn phần chia, để Σ số dư vẫn khớp.
+    let expenses: Vec<(Uuid, Option<Uuid>, i64, bool)> = sqlx::query_as(
+        "SELECT id, advanced_by, amount, needs_confirm AND confirmed_at_sim IS NULL
+           FROM expenses WHERE fund_id = $1 AND status = 'paid' ORDER BY created_at_sim, id",
     )
     .bind(fund_id)
     .fetch_all(&mut *conn)
@@ -93,7 +97,17 @@ pub async fn settlement_table(conn: &mut PgConnection, fund_id: Uuid) -> Result<
     let mut advances = vec![];
     let mut shares = vec![];
     let mut open_bills = vec![];
-    for (id, advanced_by, amount) in expenses {
+    let mut pending_bills = vec![];
+    // Tiền quỹ đã chi cho bill chưa chốt: đã rời quỹ nhưng chưa chia cho ai, cộng lại khi so Σ số dư với tiền quỹ.
+    let mut pending_fund = 0;
+    for (id, advanced_by, amount, pending) in expenses {
+        if pending {
+            pending_bills.push(id);
+            if advanced_by.is_none() {
+                pending_fund += amount;
+            }
+            continue;
+        }
         let (mut bill, mode) = load_bill(conn, id).await?;
         if bill.present.is_empty() {
             bill.present = everyone.clone();
@@ -157,8 +171,8 @@ pub async fn settlement_table(conn: &mut PgConnection, fund_id: Uuid) -> Result<
     .fetch_one(&mut *conn)
     .await?;
     // Bất biến BL §7.7: Σ số dư = tiền quỹ còn lại (cộng tiền mặt chủ quỹ giữ).
-    let unassigned = fund_balance + cash_held - rows.iter().map(|r| r.balance).sum::<i64>();
-    Ok(Table { rows, fund_balance, cash_held, unassigned, open_bills })
+    let unassigned = fund_balance + cash_held + pending_fund - rows.iter().map(|r| r.balance).sum::<i64>();
+    Ok(Table { rows, fund_balance, cash_held, unassigned, open_bills, pending_bills })
 }
 
 /// Gửi (hoặc gửi lại) bảng số dư: xóa xác nhận cũ, đặt hạn 48h, nhắn riêng từng người bảng của họ.
@@ -319,7 +333,7 @@ pub async fn try_auto_settle(
         return Ok(None);
     }
     let t = settlement_table(conn, fund_id).await?;
-    if !t.open_bills.is_empty() || t.unassigned != 0 {
+    if !t.open_bills.is_empty() || !t.pending_bills.is_empty() || t.unassigned != 0 {
         return Ok(None);
     }
     if !first {
@@ -379,6 +393,9 @@ pub async fn settle_fund(conn: &mut PgConnection, fund_id: Uuid, now: DateTime<U
     let t = settlement_table(conn, fund_id).await?;
     if !t.open_bills.is_empty() {
         return Err(StoreError::State("còn bill chưa chia xong"));
+    }
+    if !t.pending_bills.is_empty() {
+        return Err(StoreError::State("còn bill chờ mọi người xác nhận"));
     }
     if t.unassigned != 0 {
         return Err(StoreError::State("còn tiền trong quỹ chưa gán người góp"));

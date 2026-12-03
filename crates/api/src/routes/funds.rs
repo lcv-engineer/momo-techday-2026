@@ -304,6 +304,10 @@ pub async fn feed(
                             AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.fund_id = i.fund_id
                                              AND p.intent = 'buy_all' AND p.status = 'pending')
                        FROM plan_items i WHERE i.id::text = m.card->>'plan_item_id')
+                  WHEN 'bill_confirm' THEN
+                    (SELECT e.confirmed_at_sim IS NULL AND e.status <> 'cancelled'
+                            AND NOT EXISTS (SELECT 1 FROM bill_confirms c WHERE c.expense_id = e.id AND c.user_id = $2)
+                       FROM expenses e WHERE e.id::text = m.card->>'expense_id')
                 END,
                 CASE WHEN m.card->>'type' = 'vote' THEN
                   (SELECT jsonb_build_object(

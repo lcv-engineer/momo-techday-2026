@@ -87,7 +87,7 @@ pub async fn eligible_voters(conn: &mut PgConnection, fund_id: Uuid, subject: &s
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT m.user_id FROM fund_members m JOIN funds f ON f.id = m.fund_id
           WHERE m.fund_id = $1 AND m.left_at IS NULL AND m.user_id IS DISTINCT FROM f.honoree_id
-            AND ($2 IN ('plan', 'destination', 'buffer', 'package', 'plan_change') OR EXISTS (
+            AND ($2 IN ('plan', 'destination', 'buffer', 'package', 'plan_change', 'bill') OR EXISTS (
                  SELECT 1 FROM payments p JOIN obligations o ON o.id = p.obligation_id
                   WHERE p.fund_id = m.fund_id AND o.user_id = m.user_id
                     AND (p.source <> 'cash' OR p.cash_state = 'confirmed'))
@@ -230,6 +230,8 @@ pub async fn apply_option(
     match subject {
         "buffer" => crate::buffer::apply_buffer(conn, session_id, fund_id, option, now).await,
         "package" => crate::buffer::apply_package(conn, session_id, fund_id, option, now).await,
+        // Phiếu "bill sai" (03/12): giữ bill / bỏ phần người báo sai / người gửi tự chịu.
+        "bill" => crate::bill_confirm::apply_bill_option(conn, option, now).await,
         _ => apply_rebalance(conn, session_id, fund_id, option, now).await,
     }
 }

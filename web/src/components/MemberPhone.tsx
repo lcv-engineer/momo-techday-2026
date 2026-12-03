@@ -790,7 +790,7 @@ export function MemberPhone({
       )}
       {tab === "fund" &&
         (fund ? (
-          <FundView fund={fund} sandbox={sandbox} as={user.id} />
+          <FundView fund={fund} sandbox={sandbox} as={user.id} plan={plan} />
         ) : (
           <p className="text-sm text-neutral-500">Chưa có quỹ.</p>
         ))}

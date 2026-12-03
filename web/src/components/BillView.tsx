@@ -2,6 +2,7 @@
 
 import { ChangeEvent, FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
+import { BillConfirm } from "@/components/BillConfirm";
 import { Icon } from "@/components/Icon";
 import { BillLines, bills, Expense, ExpenseSummary, ItemKind, Sandbox, vnd } from "@/lib/api";
 import { useAction } from "@/lib/useAction";
@@ -432,6 +433,9 @@ function BillDetail({ sandbox, as, id, onBack }: { sandbox: Sandbox; as: string;
         <Banner tone="info" icon="clock">
           Đang chờ cả nhóm biểu quyết chi từ quỹ.
         </Banner>
+      )}
+      {bill.confirm && (
+        <BillConfirm sandbox={sandbox} as={as} expenseId={id} state={bill.confirm} onChanged={setBill} />
       )}
       {bill.contest && (
         <Banner tone={bill.status === "contested" ? "bad" : "wait"} icon="alert">

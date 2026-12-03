@@ -3,6 +3,7 @@
 //! Skeleton dùng `sqlx::query` (kiểm tra lúc chạy) để build được mà không cần DB.
 //! Khi schema ổn định, chuyển dần sang `sqlx::query!` + `cargo sqlx prepare` (`.sqlx/`).
 
+mod bill_confirm;
 mod bills;
 mod buffer;
 mod carry;
@@ -26,6 +27,10 @@ use chrono::{DateTime, Duration, Utc};
 use domain::ledger::LedgerError;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
+pub use bill_confirm::{
+    answer_bill, apply_bill_option, bill_confirm_timeout, bill_confirm_view, open_bill_confirm, remind_bill_confirm,
+    BillAnswer, BILL_CONFIRM_HOURS,
+};
 pub use bills::{
     announce, apply_receipt, close_claims, item_names, load_bill, mark_duplicate, object_advance, open_contest,
     pay_expense, question_text, recheck_threshold, set_bill_lines, settle_contest, split_expense, user_names,

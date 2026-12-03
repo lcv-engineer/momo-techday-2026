@@ -805,6 +805,12 @@ function BufferVote({
       <p className="mt-1 text-[11px] text-neutral-500">
         Quỹ dự trù thêm so với dự toán, phòng khi giá đổi hoặc phát sinh.
       </p>
+      {open && !v.my_choice && (
+        <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900">
+          Bạn chưa chọn. Chọn một mức bên dưới, đủ người chọn thì nhóm mới lập
+          quỹ và có số tiền cần góp.
+        </p>
+      )}
       <ul className="mt-2 space-y-1.5">
         {[...v.options]
           .sort((x, y) => x.pct - y.pct)

@@ -132,6 +132,8 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uu
     if !t.open_bills.is_empty() {
         out["open_bill_ids"] = json!(t.open_bills);
     }
+    // Bill chờ xác nhận (03/12): chưa tính vào số dư; ai cũng thấy để vào xác nhận.
+    out["pending_bill_ids"] = json!(t.pending_bills);
     if is_owner {
         // Chủ quỹ thấy số dư cả nhóm; thành viên chỉ thấy phần của mình (BL D3: không nêu ai đang thiếu).
         out["rows"] = json!(t
@@ -146,7 +148,11 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uu
         out["unassigned"] = json!(t.unassigned);
         out["open_bills"] = json!(t.open_bills);
         out["can_settle"] = json!(
-            status == "confirming" && readiness == Readiness::Ready && t.unassigned == 0 && t.open_bills.is_empty()
+            status == "confirming"
+                && readiness == Readiness::Ready
+                && t.unassigned == 0
+                && t.open_bills.is_empty()
+                && t.pending_bills.is_empty()
         );
     }
     Ok(Json(out))

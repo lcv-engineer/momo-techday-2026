@@ -50,6 +50,14 @@ pub async fn run(conn: &mut PgConnection, job: &Job, deps: &Deps) -> anyhow::Res
         "receipt_result" => bill::result(conn, job, deps).await,
         "claim_timeout" => bill::claim_timeout(conn, job).await,
         "contest_window" => bill::contest_window(conn, job).await,
+        "bill_confirm_remind" => {
+            store::remind_bill_confirm(conn, uuid_field(&job.payload, "expense_id")?, job.now).await?;
+            Ok(Next::Done)
+        }
+        "bill_confirm_timeout" => {
+            store::bill_confirm_timeout(conn, uuid_field(&job.payload, "expense_id")?, job.now).await?;
+            Ok(Next::Done)
+        }
         "settle_confirm_timeout" => settle::run(conn, job).await,
         "allowance" => swipe::allowance(conn, job).await,
         "swipe_expire" => swipe::expire(conn, job).await,

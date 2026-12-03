@@ -161,6 +161,7 @@ export type Card =
     }
   | { type: "fund_open"; fund_id: string }
   | { type: "bill"; expense_id: string }
+  | { type: "bill_confirm"; expense_id: string }
   | { type: "bill_duplicate"; expense_id: string; duplicate_of: string }
   | { type: "settlement"; fund_id: string }
   | { type: "swipe_approve"; expense_id: string; by: string; until: string }
@@ -879,6 +880,25 @@ export type Expense = {
     objected: boolean;
     can_object: boolean;
   } | null;
+  /** Xác nhận bill (03/12): mọi người có tên trong bill xác nhận; null = bill không cần xác nhận. */
+  confirm: BillConfirmState | null;
+};
+
+export type BillConfirmState = {
+  until_sim: string | null;
+  confirmed: boolean;
+  open: boolean;
+  required: number;
+  answered: number;
+  answers: {
+    name: string;
+    answer: "ok" | "not_mine" | "wrong";
+    note: string | null;
+  }[];
+  waiting: string[];
+  my_answer: "ok" | "not_mine" | "wrong" | null;
+  can_answer: boolean;
+  vote_id: string | null;
 };
 
 /** Món sửa tay: cùng khuôn với kết quả đọc bill (`ai::receipt::Receipt`). */
@@ -970,6 +990,20 @@ export const bills = {
       sandbox: sb,
       as,
     }),
+  /** Xác nhận bill: đúng / tôi không dùng / bill sai (kèm lý do, mở phiếu cả nhóm). */
+  confirm: (
+    sb: Sandbox,
+    as: string,
+    id: string,
+    answer: "ok" | "not_mine" | "wrong",
+    note?: string,
+  ) =>
+    call<Expense>(`/expenses/${id}/confirm`, {
+      method: "POST",
+      sandbox: sb,
+      as,
+      body: JSON.stringify({ answer, note }),
+    }),
 };
 
 export type SettleRow = {
@@ -1005,6 +1039,8 @@ export type Settlement = {
   } | null;
   /** Chủ quỹ: bill đã chi mà chưa chia được (chặn tất toán). */
   open_bill_ids?: string[];
+  /** Bill chờ mọi người xác nhận: chưa tính vào số dư, chặn tất toán. */
+  pending_bill_ids?: string[];
   /** Chủ quỹ: số dư cả nhóm (thành viên chỉ thấy phần mình). */
   rows?: {
     user_id: string;

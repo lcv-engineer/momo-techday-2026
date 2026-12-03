@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { BillConfirm } from "@/components/BillConfirm";
 import { Icon } from "@/components/Icon";
 import { NeedTime } from "@/components/NeedTime";
 import { Card, dateVn, funds, Sandbox, swipe, vnd, VoteState } from "@/lib/api";
@@ -288,6 +289,25 @@ export function FeedCard({
           </button>
           {note}
         </div>
+      );
+    case "bill_confirm":
+      return (
+        <>
+          <BillConfirm
+            sandbox={sandbox}
+            as={as}
+            expenseId={card.expense_id}
+            compact
+          />
+          {onOpenBill && (
+            <button
+              className="btn-ghost mt-2"
+              onClick={() => onOpenBill(card.expense_id)}
+            >
+              Xem bill
+            </button>
+          )}
+        </>
       );
     case "bill":
     case "bill_duplicate":

@@ -164,6 +164,8 @@ pub async fn create(
     .execute(&mut *tx)
     .await?;
 
+    // Xác nhận bill (03/12): mọi người có tên trong bill xác nhận; bill chỉ tính vào số dư khi đã chốt.
+    store::open_bill_confirm(&mut tx, expense_id, now).await?;
     let mut out = json!({ "expense_id": expense_id, "receipt_id": receipt_id, "reading": receipt_id.is_some() });
     let over = transparent && threshold::needs_vote(up.amount, balance, i64::from(pct), abs, 0);
     if member && over {
@@ -372,6 +374,7 @@ async fn detail(conn: &mut PgConnection, ctx: &Ctx, id: Uuid) -> ApiResult<Value
     };
     let (receipt_total, vat, service, discount, duplicate_of, claims_closed) = extra;
     let contest = contest_view(conn, id, fund_id, advanced_by, &status, ctx).await?;
+    let confirm = store::bill_confirm_view(conn, id, ctx.user.0).await?;
     Ok(json!({
         "id": id, "fund_id": fund_id, "merchant": merchant, "amount": amount, "payer": payer, "status": status,
         "created_by": name(&by), "advanced_by": advanced_by.map(|u| name(&u)), "split": split,
@@ -389,6 +392,7 @@ async fn detail(conn: &mut PgConnection, ctx: &Ctx, id: Uuid) -> ApiResult<Value
         "can_cancel": creator == ctx.user.0 && status != "cancelled" && !(payer == "fund" && status == "paid"),
         "result": result,
         "contest": contest,
+        "confirm": confirm,
     }))
 }
 
@@ -427,6 +431,40 @@ pub async fn object(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid
     let mut tx = state.pool.begin().await?;
     expense_access(&mut tx, &ctx, id).await?;
     store::object_advance(&mut tx, id, ctx.user.0, ctx.session.now()).await?;
+    let out = detail(&mut tx, &ctx, id).await?;
+    tx.commit().await?;
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmReq {
+    /// `ok` | `not_mine` | `wrong`
+    answer: String,
+    /// Bắt buộc khi `wrong`: sai chỗ nào.
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// `POST /expenses/:id/confirm`: xác nhận bill (03/12): đúng / tôi không dùng / bill sai (mở phiếu cả nhóm).
+pub async fn confirm(
+    State(state): State<AppState>,
+    ctx: Ctx,
+    Path(id): Path<Uuid>,
+    Json(req): Json<ConfirmReq>,
+) -> ApiResult<Json<Value>> {
+    let note = req.note.as_deref().map(str::trim).unwrap_or_default();
+    let answer = match req.answer.as_str() {
+        "ok" => store::BillAnswer::Ok,
+        "not_mine" => store::BillAnswer::NotMine,
+        "wrong" if note.is_empty() => return Err(bad("ghi giúp bill sai chỗ nào")),
+        "wrong" if note.chars().count() > 300 => return Err(bad("lý do tối đa 300 ký tự")),
+        "wrong" => store::BillAnswer::Wrong(note),
+        _ => return Err(bad("answer phải là ok, not_mine hoặc wrong")),
+    };
+    let mut tx = state.pool.begin().await?;
+    expense_access(&mut tx, &ctx, id).await?;
+    store::answer_bill(&mut tx, id, ctx.user.0, answer, ctx.session.now()).await?;
     let out = detail(&mut tx, &ctx, id).await?;
     tx.commit().await?;
     Ok(Json(out))

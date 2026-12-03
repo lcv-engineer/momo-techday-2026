@@ -544,20 +544,22 @@ pub async fn transport_choices(state: &AppState, ctx: &Ctx, fund_id: Uuid, wante
     let have = items(&mut conn, fund_id).await?;
     let people = people(&mut conn, fund_id).await?;
     let current = current_kind(&pricing, &have);
-    let kinds = trips_by_kind(&pricing, current);
-    if kinds.is_empty() {
+    // 03/12: đi và về chọn loại riêng được, nên giữ cả loại đang đi (vd. giữ máy bay chiều đi, đổi chiều về sang tàu).
+    let kinds = trips_by_kind(&pricing, None);
+    if kinds.iter().all(|k| Some(k["kind"].as_str().unwrap_or("")) == current) {
         return Ok(say(format!("{} chưa có lịch chuyến loại khác để đổi.", e.destination)));
     }
     let wanted = wanted.filter(|w| Some(*w) != current && kinds.iter().any(|k| k["kind"] == *w));
-    let names: Vec<&str> = kinds.iter().filter_map(|k| k["kind"].as_str().map(kind_label)).collect();
+    let names: Vec<&str> =
+        kinds.iter().filter_map(|k| k["kind"].as_str()).filter(|k| Some(*k) != current).map(kind_label).collect();
     let now_label = current.map(kind_label).unwrap_or("phương tiện hiện tại");
     let text = match wanted {
         Some(w) => format!(
-            "Đổi {now_label} sang {}: chọn chuyến đi và về bên dưới, mình sẽ mở phiếu cho cả nhóm.",
+            "Đổi {now_label} sang {}: chọn chuyến đi và về bên dưới (mỗi chiều chọn loại riêng được), mình sẽ mở phiếu cho cả nhóm.",
             kind_label(w)
         ),
         None => format!(
-            "Bạn muốn đổi {now_label} sang {}? Chọn chuyến đi và về bên dưới, mình sẽ mở phiếu cho cả nhóm.",
+            "Bạn muốn đổi {now_label} sang {}? Chọn chuyến đi và về bên dưới (mỗi chiều chọn loại riêng được), mình sẽ mở phiếu cho cả nhóm.",
             names.join(" hay ")
         ),
     };

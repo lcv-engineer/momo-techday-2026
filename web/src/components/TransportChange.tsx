@@ -29,17 +29,22 @@ export function TransportChange({
   as: string;
   onDone: (text: string) => void;
 }) {
-  const [kind, setKind] = useState(reply.wanted ?? reply.kinds[0]?.kind);
-  const k = reply.kinds.find((x) => x.kind === kind) ?? reply.kinds[0];
+  const first = (reply.wanted ?? reply.kinds[0]?.kind) as Trip["kind"];
+  // Mỗi chiều chọn loại riêng (03/12: đi và về không nhất thiết cùng phương tiện).
+  const [outKind, setOutKind] = useState<Trip["kind"]>(first);
+  const [backKind, setBackKind] = useState<Trip["kind"]>(first);
+  const ko = reply.kinds.find((x) => x.kind === outKind) ?? reply.kinds[0];
+  const kb = reply.kinds.find((x) => x.kind === backKind) ?? reply.kinds[0];
   const [out, setOut] = useState<string | null>(null);
   const [back, setBack] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const outTrip = k?.out.find((t) => t.id === out);
-  const backTrip = k?.back.find((t) => t.id === back);
+  const outTrip = ko?.out.find((t) => t.id === out);
+  const backTrip = kb?.back.find((t) => t.id === back);
 
   const pickKind = (x: Trip["kind"]) => {
-    setKind(x);
+    setOutKind(x);
+    setBackKind(x);
     setOut(null);
     setBack(null);
   };
@@ -91,7 +96,7 @@ export function TransportChange({
     </button>
   );
 
-  if (!k) return null;
+  if (!ko || !kb) return null;
   return (
     <div className="space-y-2 rounded-xl border border-neutral-200 bg-white p-3 text-sm">
       <div
@@ -100,7 +105,7 @@ export function TransportChange({
         {reply.kinds.map((x) => (
           <button
             key={x.kind}
-            className={`rounded-lg border px-2 py-1.5 text-xs font-medium ${x.kind === k.kind ? "border-brand-400 bg-brand-50 text-brand-700" : "border-neutral-200"}`}
+            className={`rounded-lg border px-2 py-1.5 text-xs font-medium ${x.kind === outKind && x.kind === backKind ? "border-brand-400 bg-brand-50 text-brand-700" : "border-neutral-200"}`}
             onClick={() => pickKind(x.kind)}
           >
             {x.label}
@@ -109,12 +114,30 @@ export function TransportChange({
       </div>
       {(
         [
-          ["Chiều đi", k.out, out, setOut],
-          ["Chiều về", k.back, back, setBack],
+          ["Chiều đi", ko.out, out, setOut, outKind, setOutKind],
+          ["Chiều về", kb.back, back, setBack, backKind, setBackKind],
         ] as const
-      ).map(([title, rows, value, set]) => (
+      ).map(([title, rows, value, set, kind, setDirKind]) => (
         <div key={title}>
-          <p className="text-xs font-medium">{title}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium">{title}</p>
+            {reply.kinds.length > 1 && (
+              <div className="flex gap-1">
+                {reply.kinds.map((x) => (
+                  <button
+                    key={x.kind}
+                    className={`rounded-full border px-2 py-0.5 text-[10px] ${x.kind === kind ? "border-brand-400 bg-brand-50 font-semibold text-brand-700" : "border-neutral-200 text-neutral-600"}`}
+                    onClick={() => {
+                      setDirKind(x.kind);
+                      set(null);
+                    }}
+                  >
+                    {x.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="max-h-48 overflow-y-auto">
             {rows.map((t) => row(t, value === t.id, () => set(t.id)))}
           </div>
@@ -123,7 +146,7 @@ export function TransportChange({
       {outTrip && backTrip && (
         <p className="text-xs text-neutral-700">
           Vé mới: {vnd((outTrip.price + backTrip.price) * reply.people)} cho{" "}
-          {reply.people} người (khứ hồi). Lịch trình xếp lại theo giờ tới, giờ
+          {reply.people} người (đi + về). Lịch trình xếp lại theo giờ tới, giờ
           về mới.
         </p>
       )}

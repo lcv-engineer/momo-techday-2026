@@ -486,6 +486,10 @@ export function KickoffSteps({
   const [sights, setSights] = useState<string[]>([]);
   const [outTrip, setOutTrip] = useState<string | null>(null);
   const [backTrip, setBackTrip] = useState<string | null>(null);
+  // Chiều về đi loại khác chiều đi (03/12: vd. bay đi, tàu về); null = cùng loại chiều đi.
+  const [backKind, setBackKind] = useState<"bus" | "flight" | "train" | null>(
+    null,
+  );
 
   useEffect(() => {
     let live = true;
@@ -595,6 +599,7 @@ export function KickoffSteps({
     if (!o) return;
     setRaised(null);
     setTransport(o.recommended.transport);
+    setBackKind(null);
     setStay(o.recommended.stay_tier);
     setFood(o.recommended.food_tier);
     setSights(o.recommended.sight_ids);
@@ -606,6 +611,7 @@ export function KickoffSteps({
   // Đổi xe / tàu / máy bay: chọn sẵn chuyến rẻ nhất mỗi chiều của loại đó.
   const pickKind = (kind: "bus" | "flight" | "train") => {
     setTransport(kind);
+    setBackKind(null);
     if (!o) return;
     setOutTrip(o.trips.out.find((t) => t.kind === kind)?.id ?? null);
     setBackTrip(o.trips.back.find((t) => t.kind === kind)?.id ?? null);
@@ -808,20 +814,52 @@ export function KickoffSteps({
             ))}
           </div>
           {[
-            ["Chiều đi · ngày đầu", o.trips.out, outTrip, setOutTrip] as const,
+            [
+              "Chiều đi · ngày đầu",
+              o.trips.out,
+              outTrip,
+              setOutTrip,
+              transport,
+              null,
+            ] as const,
             [
               "Chiều về · ngày cuối",
               o.trips.back,
               backTrip,
               setBackTrip,
+              backKind ?? transport,
+              (k: "bus" | "flight" | "train") => {
+                setBackKind(k === transport ? null : k);
+                setBackTrip(o.trips.back.find((t) => t.kind === k)?.id ?? null);
+              },
             ] as const,
-          ].map(([title, list, value, set]) => {
-            const rows = list.filter((t) => t.kind === transport);
+          ].map(([title, list, value, set, kind, switchKind]) => {
+            const rows = list.filter((t) => t.kind === kind);
+            const kinds = [...new Set(list.map((t) => t.kind))];
             return rows.length > 0 ? (
               <div key={title} className="mt-2">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">
-                  {title}
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">
+                    {title}
+                  </p>
+                  {switchKind && kinds.length > 1 && (
+                    <div className="flex gap-1">
+                      {kinds.map((k) => (
+                        <button
+                          key={k}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] ${k === kind ? "border-brand-400 bg-brand-50 font-semibold text-brand-700" : "border-neutral-200 text-neutral-600"}`}
+                          onClick={() => switchKind(k)}
+                        >
+                          {k === "bus"
+                            ? "Xe"
+                            : k === "train"
+                              ? "Tàu"
+                              : "Máy bay"}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 {rows.map((t) => tripRow(t, value === t.id, () => set(t.id)))}
               </div>
             ) : null;

@@ -3,7 +3,8 @@
 import { Icon } from "@/components/Icon";
 import { NeedTime } from "@/components/NeedTime";
 import { QrCode } from "@/components/QrCode";
-import { dateVn, Fund, funds, Sandbox, vnd } from "@/lib/api";
+import { dateVn, Fund, funds, Sandbox, TripPlan, vnd } from "@/lib/api";
+import { fundWait } from "@/lib/fundWait";
 import { ActionNote, useAction } from "@/lib/useAction";
 
 const statusLabel: Record<string, string> = {
@@ -19,12 +20,16 @@ export function FundView({
   fund,
   sandbox,
   as,
+  plan,
 }: {
   fund: Fund;
   sandbox: Sandbox;
   as: string;
+  /** Kế hoạch chuyến (nếu là quỹ chuyến): để nói vì sao quỹ chưa lập. */
+  plan?: TripPlan | null;
 }) {
   const { run: act, message } = useAction();
+  const wait = fundWait(fund, plan);
   const next = fund.mine?.next_installment ?? null;
   const pct =
     fund.target > 0
@@ -35,6 +40,19 @@ export function FundView({
       ? `${window.location.origin}/pay/${fund.mine.pay_code}`
       : "";
 
+  if (wait)
+    return (
+      <div className="space-y-2 text-sm">
+        <p className="font-medium">{fund.title}</p>
+        <div className="rounded-xl bg-sky-50 p-3">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-sky-800">
+            <Icon name="info" className="h-4 w-4 shrink-0" />
+            Chưa lập quỹ nên chưa ai phải góp
+          </p>
+          <p className="mt-1 text-sm text-neutral-700">{wait}</p>
+        </div>
+      </div>
+    );
   return (
     <div className="space-y-4 text-sm">
       <div>
@@ -146,12 +164,22 @@ export function OwnerFundPanel({
   fund,
   sandbox,
   as,
+  plan,
 }: {
   fund: Fund;
   sandbox: Sandbox;
   as: string;
+  plan?: TripPlan | null;
 }) {
   const { run: act, message } = useAction();
+  const wait = fundWait(fund, plan);
+  if (wait)
+    return (
+      <div className="rounded-xl bg-sky-50 p-3">
+        <p className="text-xs font-medium text-sky-800">Chưa lập quỹ</p>
+        <p className="mt-1 text-sm text-neutral-700">{wait}</p>
+      </div>
+    );
   if (!fund.unpaid) return null;
   return (
     <>

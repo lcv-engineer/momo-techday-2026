@@ -134,6 +134,8 @@ export function kindOf(m: FeedItem): [string, string] {
       return ["Tất toán", "scale"];
     case "swipe_approve":
       return ["Quẹt thẻ quỹ", "wallet"];
+    case "bill_confirm":
+      return ["Xác nhận bill", "receipt"];
     case "bill":
     case "bill_duplicate":
       return ["Hóa đơn", "receipt"];
