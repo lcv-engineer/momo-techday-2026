@@ -166,6 +166,39 @@ const shapes: Record<string, ReactNode> = {
       <path d="M21 3 14.5 21l-4-7.5L3 9.5 21 3z" />
     </>
   ),
+  camera: (
+    <>
+      <path d="M4 8h3l1.6-2.5h6.8L17 8h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 8z" />
+      <circle cx="12" cy="13.5" r="3.5" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="m21 16-5-5L5 20" />
+    </>
+  ),
+  sparkle: (
+    <>
+      <path d="M11 3.5 13 9l5.5 2L13 13l-2 5.5L9 13l-5.5-2L9 9l2-5.5z" />
+      <path d="M19 15.5v4M17 17.5h4" />
+    </>
+  ),
+  alert: (
+    <>
+      <path d="M12 4 21 19.5H3L12 4z" />
+      <line x1="12" y1="10" x2="12" y2="14" />
+      <line x1="12" y1="17" x2="12" y2="17.1" />
+    </>
+  ),
+  "chevron-left": <polyline points="15 5 8 12 15 19" />,
+  plus: (
+    <>
+      <line x1="12" y1="5" x2="12" y2="19" />
+      <line x1="5" y1="12" x2="19" y2="12" />
+    </>
+  ),
 };
 
 export function Icon({ name, className = "h-5 w-5" }: { name: string; className?: string }) {
