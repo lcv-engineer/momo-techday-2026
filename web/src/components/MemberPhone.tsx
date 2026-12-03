@@ -752,7 +752,6 @@ export function MemberPhone({
           sandbox={sandbox}
           as={user.id}
           fundId={fundId}
-          canFundPay={fund?.status !== "draft"}
           openId={openBill}
           onOpen={setOpenBill}
         />

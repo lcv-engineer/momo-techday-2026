@@ -105,12 +105,12 @@ MONTHS=$(jq .card.months <<<"$t")
 EXPECT=$(( (12732500 + 5*MONTHS - 1) / (5*MONTHS) )); EXPECT=$(( (EXPECT + 9999) / 10000 * 10000 ))
 [ "$(jq .card.monthly_amount <<<"$t")" = "$EXPECT" ] || { echo "FAIL: mức góp $MONTHS tháng phải là $EXPECT: $t"; exit 1; }
 TRIP=$(jq -r .fund_id <<<"$t"); VOTE=$(jq -r .vote_id <<<"$t")
-echo "   Quỹ còn draft vẫn ghi được bill phát sinh trước (họp cà phê lên kế hoạch): ứng tiền túi nhận, quỹ trả bị từ chối; hủy bill thử để không lệch tất toán"
+echo "   Bill nhận ở mọi trạng thái quỹ (họp cà phê lên kế hoạch khi quỹ còn draft): ứng tiền túi nhận; quỹ trả vẫn qua kiểm tra số dư (quỹ chưa có tiền → 422); hủy bill thử để không lệch tất toán"
 PRE=$(mktemp); printf '\x89PNG\r\n\x1a\nsmoke' >"$PRE"
 pre() { curl -s -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" -H "X-Acting-User: $B" -F "image=@$PRE;type=image/png" -F amount=48000 -F "payer=$1" "$API/funds/$TRIP/expenses"; }
 out=$(pre member); [ "${out##*$'\n'}" = "200" ] || { echo "FAIL: quỹ draft phải nhận khoản ứng tiền túi: $out"; exit 1; }
 as "$B" -X POST "$API/expenses/$(head -n1 <<<"$out" | jq -r .expense_id)/cancel" >/dev/null
-out=$(pre fund); [ "${out##*$'\n'}" = "409" ] || { echo "FAIL: quỹ draft chưa có tiền, quỹ trả phải bị từ chối 409: $out"; exit 1; }
+out=$(pre fund); [ "${out##*$'\n'}" = "422" ] || { echo "FAIL: quỹ draft chưa có tiền, quỹ trả phải bị từ chối 422 (không đủ số dư): $out"; exit 1; }
 r=$(as "$A" -X POST "$API/agent/message" -d '{"text":"Nhóm 5 người đi Đà Lạt 3 ngày 2 đêm, budget 3tr/người, đi sau 3 tháng"}')
 [ "$(jq .fallback <<<"$r")" = "true" ] && [ "$(jq -r .reply.type <<<"$r")" = "form" ] || { echo "FAIL: LLM tắt thì agent phải trả form: $r"; exit 1; }
 
@@ -386,6 +386,10 @@ done
 [ "$(jq -r .result <<<"$r")" = "done" ] || { echo "FAIL: góp đủ phần thiếu thì phải tất toán được: $r"; exit 1; }
 [ "$(as "$A" "$API/funds/$TRIP" | jq .balance)" = "0" ] && [ "$(as "$A" "$API/trips/$TRIP/plan" | jq -r .phase)" = "closed" ] \
   || { echo "FAIL: tất toán xong quỹ về 0, chuyến đi đóng"; exit 1; }
+echo "   Quên upload bill của chuyến đã tất toán: vẫn nhận khoản ứng tiền túi; quỹ trả không đủ số dư (quỹ về 0) → 422; hủy bill thử"
+out=$(pre member); [ "${out##*$'\n'}" = "200" ] || { echo "FAIL: quỹ đã tất toán vẫn phải nhận bill ứng tiền túi: $out"; exit 1; }
+as "$B" -X POST "$API/expenses/$(head -n1 <<<"$out" | jq -r .expense_id)/cancel" >/dev/null
+out=$(pre fund); [ "${out##*$'\n'}" = "422" ] || { echo "FAIL: quỹ đã tất toán không còn tiền, quỹ trả phải bị 422: $out"; exit 1; }
 [ "$(as "$B" "$API/me" | jq .balance)" = $((B_WALLET + B_BAL / 1000 * 1000)) ] || { echo "FAIL: Bình nhận số dư làm tròn xuống 1.000đ"; exit 1; }
 [ "$(as "$C" "$API/funds/$TRIP/report" | jq '.expenses | length')" -ge 3 ] && [ "$(as "$C" "$API/funds/$TRIP/wrapped" | jq '.lines | length')" -ge 3 ] \
   || { echo "FAIL: báo cáo và Wrapped phải có số liệu"; exit 1; }

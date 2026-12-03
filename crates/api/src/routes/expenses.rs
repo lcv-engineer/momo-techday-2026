@@ -98,12 +98,10 @@ pub async fn create(
     .bind(fund_id)
     .fetch_one(&mut *tx)
     .await?;
-    // Quỹ `draft` (kế hoạch chưa duyệt) vẫn ghi được khoản chi phát sinh trước đó, ví dụ buổi họp lên kế hoạch.
-    if !matches!(status.as_str(), "draft" | "collecting" | "spending") {
-        return Err(ApiError::Conflict("quỹ không nhận khoản chi"));
-    }
-    if status == "draft" && up.payer == "fund" {
-        return Err(ApiError::Conflict("quỹ chưa lập xong, chỉ ghi được khoản tiền túi ứng trước"));
+    // Bill đến lúc nào cũng được (họp trước khi đi, quên upload của kỳ trước), nên không chặn theo trạng thái quỹ.
+    // Quỹ trả vẫn qua kiểm tra số dư bên dưới; riêng khi đang chốt số dư thì không chi thêm từ quỹ (Σ số dư = tiền quỹ).
+    if status == "confirming" && up.payer == "fund" {
+        return Err(ApiError::Conflict("quỹ đang chốt số dư, chưa trả thêm từ quỹ được; ghi là tiền túi ứng trước"));
     }
     let now = ctx.session.now();
     let balance = store::balance(&mut tx, AccountId(account)).await?;
