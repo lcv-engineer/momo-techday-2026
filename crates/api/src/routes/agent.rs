@@ -115,6 +115,22 @@ const MAX_ASKS: i32 = 2;
 /// Ý định đang chờ hết hạn sau 30 phút giờ sandbox (quyết định 01/12).
 const PENDING_MINUTES: i64 = 30;
 
+/// Câu chào (03/12): "hello", "hi", "chào bạn", "xin chào thủ quỹ"... → agent tự giới thiệu.
+fn is_greeting(text: &str) -> bool {
+    let t = trips::fold(text);
+    const EXACT: [&str; 8] = ["hi", "hii", "hey", "alo", "helo", "hello", "halo", "e"];
+    const START: [&str; 4] = ["chao", "xinchao", "hello", "helo"];
+    !t.is_empty() && t.len() <= 24 && (EXACT.contains(&t.as_str()) || START.iter().any(|s| t.starts_with(s)))
+}
+
+/// Agent làm được gì (03/12): dùng khi chào và khi chưa hiểu câu nhắn.
+const CAN_DO: &str = "Mình có thể giúp nhóm bạn:
+• Lên kế hoạch chuyến đi chung: lịch trình, vé xe / tàu / máy bay, chỗ ở, dự toán
+• Lập quỹ góp, nhắc mọi người góp đúng hạn
+• Đặt vé bằng tiền quỹ, chia bill, tất toán cuối chuyến
+• Góp quỹ cho dịp khác: mừng cưới, sinh nhật, thăm hỏi
+Thử nhắn: \"Đi Đà Lạt 3 ngày, 3tr/người, 2 tháng nữa\" hoặc \"Góp mừng cưới anh Tuấn 500k/người, hạn thứ 6\".";
+
 /// Câu bỏ yêu cầu đang dở.
 fn is_cancel(text: &str) -> bool {
     let t = text.trim().trim_end_matches(['.', '!']).to_lowercase();
@@ -686,8 +702,13 @@ pub async fn message(State(state): State<AppState>, ctx: Ctx, Json(req): Json<Me
             None => json!({ "type": "text", "text": "Bạn nhắn trong quỹ đang góp để mình xem phần của bạn nhé." }),
         },
         Intent::Other => {
-            json!({ "type": "text", "text": "Mình giúp được hai việc: lên kèo chuyến đi chung và lập quỹ góp. \
-Thử nhắn: \"Đi Đà Lạt 3 ngày, 3tr/người, 2 tháng nữa\" hoặc \"Góp mừng cưới anh Tuấn 500k/người, hạn thứ 6\"." })
+            let text = if is_greeting(&text) {
+                let name = group.iter().find(|(id, _)| *id == user).map(|(_, n)| format!(" {n}")).unwrap_or_default();
+                format!("Chào{name}! Mình là Thủ quỹ AI, trợ lý quản lý quỹ nhóm của bạn trên ví. {CAN_DO}")
+            } else {
+                format!("Mình chưa hiểu ý bạn lắm. {CAN_DO}")
+            };
+            json!({ "type": "text", "text": text })
         }
     };
     Ok(Json(json!({ "intent": r.intent, "fallback": false, "reply": reply })))
@@ -723,6 +744,16 @@ async fn booking_list(state: &AppState, ctx: &Ctx, fund_id: Uuid) -> ApiResult<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn greetings_are_recognised() {
+        for t in ["helo", "Hello!", "hi", "Chào bạn", "xin chào Thủ quỹ", "alo"] {
+            assert!(is_greeting(t), "{t}");
+        }
+        for t in ["Đi Đà Lạt 3 ngày", "chia bill giúp", "hôm nay góp chưa"] {
+            assert!(!is_greeting(t), "{t}");
+        }
+    }
 
     fn route(v: Value) -> Route {
         let mut base = json!({

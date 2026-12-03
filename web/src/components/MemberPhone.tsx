@@ -568,7 +568,7 @@ export function MemberPhone({
             {bubbles.map((b) => (
               <p
                 key={b.id}
-                className={`max-w-[85%] rounded-xl p-2 ${b.mine ? "ml-auto bg-neutral-900 text-white" : "bg-sky-50"}`}
+                className={`max-w-[85%] whitespace-pre-line rounded-xl p-2 ${b.mine ? "ml-auto bg-neutral-900 text-white" : "bg-sky-50"}`}
               >
                 {b.text}
               </p>
