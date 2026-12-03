@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{
     messages::{post_message, NewMessage},
     proposals::owner_proposal,
-    schedule::{fmt_vnd, pay_dates, pay_phrase},
+    schedule::{collect_dates, fmt_vnd, pay_dates, pay_phrase},
     votes::{open_vote_with, NewVote},
     StoreError,
 };
@@ -268,7 +268,8 @@ pub async fn apply_plan_change(
             .bind(&remove)
             .fetch_one(&mut *conn)
             .await?;
-    if status != "draft" || still != remove.len() as i64 {
+    // Quỹ đang góp vẫn đổi được (03/12): tính lại mức góp các kỳ còn lại bên dưới.
+    if !(status == "draft" || status == "collecting") || still != remove.len() as i64 {
         sqlx::query("UPDATE plan_changes SET status = 'stale' WHERE id = $1")
             .bind(change_id)
             .execute(&mut *conn)
@@ -303,7 +304,13 @@ pub async fn apply_plan_change(
             .execute(&mut *conn)
             .await?;
     }
-    let (total, monthly, months) = recompute(conn, fund_id, pct.max(0) as u32).await?;
+    let (total, mut monthly, mut months) = recompute(conn, fund_id, pct.max(0) as u32).await?;
+    if status == "collecting" {
+        // Quỹ đã có kỳ góp: kỳ đã mở giữ số cũ; các kỳ còn lại góp theo dự toán mới.
+        let (m, left) = remaining_monthly(conn, fund_id, total, now).await?;
+        apply_monthly(conn, fund_id, m).await?;
+        (monthly, months) = (m, left);
+    }
     sqlx::query("UPDATE plan_changes SET status = 'applied' WHERE id = $1").bind(change_id).execute(&mut *conn).await?;
 
     // Phiếu kế hoạch còn mở: kế hoạch đã khác cái mọi người bầu → xóa phiếu, gia hạn và hẹn đóng lại.
@@ -342,5 +349,64 @@ pub async fn reject_plan_change(conn: &mut PgConnection, change_id: Uuid) -> Res
         .bind(change_id)
         .execute(&mut *conn)
         .await?;
+    Ok(())
+}
+
+/// Mức góp cho các kỳ còn lại khi quỹ đang góp mà dự toán đổi thành `total` (03/12): mỗi người cần
+/// ⌈total ÷ người⌉, trừ phần các kỳ đã mở (mức cũ × số kỳ), chia đều cho số kỳ còn lại, làm tròn lên 10.000đ
+/// (có thể giảm khi điểm mới rẻ hơn, không âm). Không còn kỳ nào: giữ mức cũ, chênh lệch xử lý lúc tất toán.
+/// Trả (mức góp, số kỳ còn lại).
+pub async fn remaining_monthly(
+    conn: &mut PgConnection,
+    fund_id: Uuid,
+    total: i64,
+    now: DateTime<Utc>,
+) -> Result<(i64, u32), StoreError> {
+    let (monthly, people, lock): (Option<i64>, i64, Option<DateTime<Utc>>) = sqlx::query_as(
+        "SELECT t.monthly_amount,
+                (SELECT COUNT(*) FROM fund_members m WHERE m.fund_id = t.fund_id AND m.left_at IS NULL),
+                f.deadline_sim
+           FROM trips t JOIN funds f ON f.id = t.fund_id WHERE t.fund_id = $1",
+    )
+    .bind(fund_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let monthly = monthly.unwrap_or(0);
+    let (opened, last_due): (i64, Option<DateTime<Utc>>) =
+        sqlx::query_as("SELECT COUNT(*), MAX(due_at_sim) FROM periods WHERE fund_id = $1 AND NOT shortfall")
+            .bind(fund_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let left = lock
+        .map(|l| collect_dates(now, l).into_iter().filter(|d| last_due.is_none_or(|x| *d > x)).count())
+        .unwrap_or(0) as u32;
+    if left == 0 || people == 0 {
+        return Ok((monthly, 0));
+    }
+    let per_person = (total + people - 1) / people;
+    let rest = (per_person - monthly * opened).max(0);
+    let each = (rest + i64::from(left) - 1) / i64::from(left);
+    Ok(((each + 9_999) / 10_000 * 10_000, left))
+}
+
+/// Ghi mức góp mới cho các kỳ chưa mở: trips, giao kèo và việc `period_open` đang chờ (như `apply_rebalance`).
+async fn apply_monthly(conn: &mut PgConnection, fund_id: Uuid, monthly: i64) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE trips SET monthly_amount = $2,
+                pact = CASE WHEN pact IS NULL THEN NULL ELSE jsonb_set(pact, '{monthly_amount}', to_jsonb($2::BIGINT)) END
+          WHERE fund_id = $1",
+    )
+    .bind(fund_id)
+    .bind(monthly)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE jobs SET payload = jsonb_set(payload, '{monthly}', to_jsonb($2::BIGINT))
+          WHERE fund_id = $1 AND kind = 'period_open' AND done_at IS NULL",
+    )
+    .bind(fund_id)
+    .bind(monthly)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }

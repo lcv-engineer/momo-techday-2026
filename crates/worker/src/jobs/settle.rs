@@ -28,12 +28,13 @@ pub(super) async fn run(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Ne
             session_id: job.session_id,
             fund_id,
             to_user: Some(owner),
-            text: "Hết 48 giờ, không ai báo sai bảng số dư. Bấm \"Tất toán\" để hoàn tiền.",
+            text: "Hết 48 giờ, không ai báo sai bảng số dư. Người thiếu góp bù xong là mình tự hoàn tiền dư về ví từng người.",
             card: Some(card),
             draft: false,
             at_sim: job.now,
         };
         store::post_message(conn, m).await?;
+        store::try_auto_settle(conn, fund_id, job.now, true).await?;
     }
     Ok(Next::Done)
 }

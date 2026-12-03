@@ -179,6 +179,8 @@ export type FeedItem = {
   vote_state?: VoteState | null;
   /** Thẻ yêu cầu chủ quỹ xác nhận: trạng thái hiện tại; thẻ khác: null. */
   proposal_status?: "pending" | "confirmed" | "cancelled" | null;
+  /** Thẻ mua: lý do không còn mua được theo dòng thời gian chuyến (vé chiều đi khi đã khởi hành...); còn mua: null. */
+  blocked?: string | null;
 };
 
 export type VoteState = {
@@ -839,7 +841,7 @@ export type Expense = {
   status: string;
   created_by: string;
   advanced_by: string | null;
-  split: "equal" | "items";
+  split: "equal" | "items" | "flat";
   receipt: { id: string; state: ReceiptState | null } | null;
   no_receipt_reason: string | null;
   receipt_total: number | null;
@@ -993,6 +995,24 @@ export type Settlement = {
   contributed: number;
   spent: number;
   is_owner: boolean;
+  /** Giữa chuyến (03/12): số dư tạm tính theo bill đã gửi, chưa gửi bảng tất toán. */
+  preview?: boolean;
+  /** Khoản góp bù đang mở của mình: mã góp (QR chuyển khoản), số còn phải góp. */
+  my_top_up?: {
+    obligation_id: string;
+    pay_code: string;
+    remaining: number;
+  } | null;
+  /** Chủ quỹ: bill đã chi mà chưa chia được (chặn tất toán). */
+  open_bill_ids?: string[];
+  /** Chủ quỹ: số dư cả nhóm (thành viên chỉ thấy phần mình). */
+  rows?: {
+    user_id: string;
+    name: string;
+    contributed: number;
+    spent: number;
+    balance: number;
+  }[];
   disputes?: { name: string; note: string | null }[];
   cash_held?: number;
   unassigned?: number;
@@ -1067,6 +1087,16 @@ export const settlement = {
     fundId: string,
     choice: "keep" | "defer" | null,
   ) => post(`/funds/${fundId}/settlement/carry`, sb, as, { choice }),
+  /** Góp thêm phần đang thiếu (cả giữa chuyến): mở khoản góp, rồi trả bằng ví qua `funds.pay`. */
+  topUp: (sb: Sandbox, as: string, fundId: string) =>
+    post(`/funds/${fundId}/settlement/top-up`, sb, as) as Promise<{
+      obligation_id: string;
+      amount: number;
+      pay_code: string;
+    }>,
+  /** Bill chưa chia được → chia đều cho người có mặt (cả nhóm nếu không ghi). */
+  splitEqual: (sb: Sandbox, as: string, expenseId: string) =>
+    post(`/expenses/${expenseId}/split-equal`, sb, as),
   settle: (sb: Sandbox, as: string, fundId: string) =>
     call<Settled>(`/funds/${fundId}/settle`, {
       method: "POST",

@@ -58,13 +58,15 @@ pub struct Editable {
     days: u32,
     lock: DateTime<Utc>,
     plan_days: Value,
+    /// Quỹ đã lập, đang góp (03/12): đổi được tới trước ngày đi, mức góp tính lại cho các kỳ còn lại.
+    active: bool,
 }
 
 /// `lock = true` khóa dòng quỹ để hai lần đổi không chồng nhau.
 pub async fn editable(conn: &mut PgConnection, ctx: &Ctx, fund_id: Uuid, lock: bool) -> ApiResult<Editable> {
-    type Row = (String, String, String, i32, DateTime<Utc>, Option<String>, Option<Value>);
+    type Row = (String, String, String, i32, DateTime<Utc>, Option<String>, Option<Value>, Option<DateTime<Utc>>);
     let sql = format!(
-        "SELECT f.status, COALESCE(t.destination, ''), t.origin, t.days, f.deadline_sim, v.status, t.plan
+        "SELECT f.status, COALESCE(t.destination, ''), t.origin, t.days, f.deadline_sim, v.status, t.plan, t.depart_sim
            FROM funds f JOIN trips t ON t.fund_id = f.id
            JOIN fund_members m ON m.fund_id = f.id AND m.user_id = $3 AND m.left_at IS NULL
            LEFT JOIN LATERAL (SELECT status FROM votes WHERE fund_id = f.id AND subject = 'plan'
@@ -78,18 +80,23 @@ pub async fn editable(conn: &mut PgConnection, ctx: &Ctx, fund_id: Uuid, lock: b
         .bind(ctx.user.0)
         .fetch_optional(&mut *conn)
         .await?;
-    let (status, destination, origin, days, lock, vote_status, plan_days) =
+    let (status, destination, origin, days, lock, vote_status, plan_days, depart) =
         row.ok_or(ApiError::NotFound("không tìm thấy chuyến đi"))?;
-    match (status.as_str(), vote_status.as_deref()) {
-        ("draft", Some("open")) => Ok(Editable {
-            destination,
-            origin: if origin.trim().is_empty() { DEFAULT_ORIGIN.into() } else { origin },
-            days: days as u32,
-            lock,
-            plan_days: plan_days.unwrap_or(Value::Null),
-        }),
-        _ => Err(ApiError::Conflict("chỉ đổi được kế hoạch khi nhóm đang vote kế hoạch")),
-    }
+    let before_trip = depart.is_some_and(|d| ctx.session.now() < d);
+    let active = match (status.as_str(), vote_status.as_deref()) {
+        ("draft", Some("open")) => false,
+        ("collecting", _) if before_trip => true,
+        ("collecting", _) => return Err(ApiError::Conflict("đã tới ngày đi, không đổi kế hoạch được nữa")),
+        _ => return Err(ApiError::Conflict("chỉ đổi được kế hoạch khi nhóm đang vote kế hoạch hoặc đang góp quỹ")),
+    };
+    Ok(Editable {
+        destination,
+        origin: if origin.trim().is_empty() { DEFAULT_ORIGIN.into() } else { origin },
+        days: days as u32,
+        lock,
+        plan_days: plan_days.unwrap_or(Value::Null),
+        active,
+    })
 }
 
 async fn pricing_of(conn: &mut PgConnection, e: &Editable) -> ApiResult<Pricing> {
@@ -230,12 +237,28 @@ fn preview(
 
 /// "Dự toán A → B (ước tính), mỗi người góp …/tháng trong n tháng." (hoặc "góp 1 lần …").
 fn money(pv: &Preview) -> String {
-    format!(
-        "Dự toán {} → {} (ước tính), mỗi người {}.",
-        fmt_vnd(pv.old_total),
-        fmt_vnd(pv.total),
+    let pay = if pv.months == 0 {
+        "phần chênh lệch tính lúc tất toán (không còn kỳ góp nào)".to_string()
+    } else {
         store::pay_phrase(pv.monthly, pv.months)
-    )
+    };
+    format!("Dự toán {} → {} (ước tính), mỗi người {pay}.", fmt_vnd(pv.old_total), fmt_vnd(pv.total))
+}
+
+/// Quỹ đang góp (03/12): mức góp và số kỳ trong bản xem trước là của các kỳ còn lại (kỳ đã mở giữ số cũ).
+async fn active_preview(
+    conn: &mut PgConnection,
+    fund_id: Uuid,
+    e: &Editable,
+    mut pv: Preview,
+    now: DateTime<Utc>,
+) -> ApiResult<Preview> {
+    if e.active {
+        let (m, left) = store::remaining_monthly(conn, fund_id, pv.total, now).await?;
+        pv.monthly = m;
+        pv.months = left;
+    }
+    Ok(pv)
 }
 
 fn summary(pv: &Preview, adds: &[NewLine]) -> String {
@@ -449,6 +472,7 @@ pub async fn from_text(state: &AppState, ctx: &Ctx, fund_id: Uuid, text: &str) -
 
     let adds = price_adds(&pricing, &have, &add, people, e.days)?;
     let pv = preview(&have, &remove, &adds, people, e.lock, ctx.session.now())?;
+    let pv = active_preview(&mut *state.pool.acquire().await?, fund_id, &e, pv, ctx.session.now()).await?;
     let change = ChangeReq { remove, add };
     let id = Uuid::new_v4();
     let mut conn = state.pool.acquire().await?;
@@ -486,6 +510,7 @@ pub async fn execute(conn: &mut PgConnection, ctx: &Ctx, payload: &Value) -> Api
     let people = people(conn, fund_id).await?;
     let adds = price_adds(&pricing, &have, &change.add, people, e.days)?;
     let pv = preview(&have, &change.remove, &adds, people, e.lock, ctx.session.now())?;
+    let pv = active_preview(conn, fund_id, &e, pv, ctx.session.now()).await?;
     if change.remove.is_empty() && adds.is_empty() {
         return Err(ApiError::BadRequest("không có gì để đổi".into()));
     }
@@ -572,6 +597,7 @@ pub async fn transport(
     let remove: Vec<Uuid> = have.iter().filter(|i| i.category == "transport").map(|i| i.id).collect();
     let (adds, plan_days, dropped) = retime(&pricing, &e.plan_days, e.days, people, req.out_trip_id, req.back_trip_id)?;
     let pv = preview(&have, &remove, &adds, people, e.lock, ctx.session.now())?;
+    let pv = active_preview(&mut tx, fund_id, &e, pv, ctx.session.now()).await?;
     let mut text = summary(&pv, &adds);
     if !dropped.is_empty() {
         text.push_str(&format!(" Giờ mới không còn chỗ trong lịch cho: {}.", dropped.join(", ")));
@@ -705,6 +731,7 @@ pub async fn sight(
     let adds: Vec<NewLine> =
         if amount > 0 { vec![("activity".into(), to.name.clone(), Some(to.id), amount)] } else { vec![] };
     let pv = preview(&have, &remove, &adds, people, e.lock, ctx.session.now())?;
+    let pv = active_preview(&mut tx, fund_id, &e, pv, ctx.session.now()).await?;
     let mut text = format!("đổi {} sang {}. {}", from.name, to.name, money(&pv));
     if !dropped.is_empty() {
         text.push_str(&format!(" Lịch không còn chỗ cho: {}.", dropped.join(", ")));

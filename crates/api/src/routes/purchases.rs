@@ -49,6 +49,9 @@ pub async fn purchase(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uu
     if open.is_some() {
         return Err(ApiError::Conflict("đang biểu quyết mua hạng mục này"));
     }
+    if let Some(why) = store::purchase_blocker(&mut tx, id, ctx.session.now()).await? {
+        return Err(ApiError::Conflict(why));
+    }
     let balance = store::balance(&mut tx, AccountId(account)).await?;
     if balance < amount {
         return Err(ApiError::Unprocessable(format!("quỹ mới có {}, chưa đủ tiền mua", store::fmt_vnd(balance))));

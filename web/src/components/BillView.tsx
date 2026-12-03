@@ -408,7 +408,7 @@ function BillDetail({ sandbox, as, id, onBack }: { sandbox: Sandbox; as: string;
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <Pill tone={s.tone}>{s.label}</Pill>
           <Pill tone="muted">{bill.payer === "fund" ? "Quỹ trả" : `${bill.advanced_by} ứng tiền túi`}</Pill>
-          <Pill tone="muted">{bill.split === "items" ? "Chia theo món" : "Chia đều"}</Pill>
+          <Pill tone="muted">{bill.split === "items" ? "Chia theo món" : bill.split === "flat" ? "Chia đều cả bill" : "Chia đều"}</Pill>
         </div>
         <p className="mt-2 text-xs text-neutral-500">{bill.created_by} gửi</p>
       </div>

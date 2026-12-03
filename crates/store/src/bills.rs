@@ -102,13 +102,15 @@ pub async fn load_bill(conn: &mut PgConnection, expense_id: Uuid) -> Result<(Bil
             }
         })
         .collect();
+    // `flat` (03/12): chia đều nguyên số tiền cho người có mặt, bỏ qua món (món đọc thiếu / lệch tổng).
+    let flat = split == "flat";
     let bill = Bill {
         amount,
         receipt_total,
         vat,
         service,
         discount,
-        items,
+        items: if flat { vec![] } else { items },
         present: present.into_iter().map(|p| UserId(p.0)).collect(),
         claims_closed: closed.is_some(),
     };

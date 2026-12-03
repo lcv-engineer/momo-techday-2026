@@ -40,6 +40,9 @@ pub(super) async fn run(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Ne
     .await?;
     let (mut bought, mut left) = (vec![], vec![]);
     for (item, name, amount) in todo {
+        if store::purchase_blocker(conn, item, job.now).await?.is_some() {
+            continue;
+        }
         if store::balance(conn, AccountId(account)).await? >= amount {
             store::purchase_plan_item(conn, item, owner, job.now).await?;
             bought.push(name);

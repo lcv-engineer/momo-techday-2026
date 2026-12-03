@@ -326,7 +326,9 @@ pub async fn confirm(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uui
             // Đã mua hết trước đó (vd tự mua lúc chốt): xác nhận vẫn thành công, không còn gì để mua.
             let now = ctx.session.now();
             for (id,) in &items {
-                store::purchase_plan_item(&mut tx, *id, ctx.user.0, now).await?;
+                if store::purchase_blocker(&mut tx, *id, now).await?.is_none() {
+                    store::purchase_plan_item(&mut tx, *id, ctx.user.0, now).await?;
+                }
             }
             fund_id
         }

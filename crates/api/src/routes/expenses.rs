@@ -924,3 +924,22 @@ pub async fn execute_exception(conn: &mut PgConnection, ctx: &Ctx, payload: &Val
     store::post_message(conn, m).await?;
     Ok(p.fund_id)
 }
+
+/// `POST /expenses/:id/split-equal` (03/12): bill đã chi mà chưa chia được (vd không đọc được món) → chủ quỹ hoặc người
+/// gửi bill cho chia đều cho những người có mặt (không ghi ai có mặt thì cả nhóm). Gỡ chặn tất toán.
+pub async fn split_equal(State(state): State<AppState>, ctx: Ctx, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    let (fund_id, creator, role) = expense_access(&mut tx, &ctx, id).await?;
+    if role != "owner" && creator != ctx.user.0 {
+        return Err(ApiError::Unprocessable("chỉ chủ quỹ hoặc người gửi bill đổi cách chia".into()));
+    }
+    store::sqlx::query("UPDATE expenses SET split = 'flat' WHERE id = $1").bind(id).execute(&mut *tx).await?;
+    // Đang tất toán mà số tiền từng người đổi: gửi lại bảng ngay (xóa xác nhận cũ) để không ai OK theo số liệu cũ.
+    let (status,): (String,) =
+        store::sqlx::query_as("SELECT status FROM funds WHERE id = $1").bind(fund_id).fetch_one(&mut *tx).await?;
+    if status == "confirming" {
+        store::send_settlement(&mut tx, fund_id, ctx.session.now()).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "expense_id": id, "split": "flat", "resent": status == "confirming" })))
+}

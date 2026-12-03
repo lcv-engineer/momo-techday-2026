@@ -373,7 +373,8 @@ export function MemberPhone({
       ? ([["travel", "Đang đi"]] as [Tab, string][])
       : []),
     ...(fund ? ([["bill", "Bill"]] as [Tab, string][]) : []),
-    ...(fund && ["confirming", "closed"].includes(fund.status)
+    // Tất toán luôn mở khi quỹ đã lập (03/12): giữa chuyến xem số dư tạm tính, góp thêm ngay nếu đang thiếu.
+    ...(fund && fund.status !== "draft" && fund.status !== "cancelled"
       ? ([["settle", "Tất toán"]] as [Tab, string][])
       : []),
   ];
@@ -557,6 +558,7 @@ export function MemberPhone({
                     as={user.id}
                     voteState={m.vote_state}
                     proposalStatus={m.proposal_status}
+                    blocked={m.blocked}
                     onOpenBill={showBill}
                     onOpenSettle={() => setTab("settle")}
                   />

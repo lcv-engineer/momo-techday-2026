@@ -295,8 +295,15 @@ pub async fn feed(
                 CASE m.card->>'type'
                   WHEN 'proposal' THEN
                     (SELECT p.status = 'pending' FROM proposals p WHERE p.id::text = m.card->>'proposal_id')
+                  -- Việc của chủ quỹ chỉ khi món chưa mua, không đang chờ nhóm biểu quyết mua, và chưa có thẻ
+                  -- Mua tất cả vé gom món này (03/12: thẻ cũ vẫn hiện nút, bấm ra lỗi đang biểu quyết).
                   WHEN 'purchase_ready' THEN
-                    (SELECT i.status = 'planned' FROM plan_items i WHERE i.id::text = m.card->>'plan_item_id')
+                    (SELECT i.status = 'planned'
+                            AND NOT EXISTS (SELECT 1 FROM votes v WHERE v.subject = 'purchase'
+                                             AND v.subject_id = i.id AND v.status = 'open')
+                            AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.fund_id = i.fund_id
+                                             AND p.intent = 'buy_all' AND p.status = 'pending')
+                       FROM plan_items i WHERE i.id::text = m.card->>'plan_item_id')
                 END,
                 CASE WHEN m.card->>'type' = 'vote' THEN
                   (SELECT jsonb_build_object(
@@ -324,14 +331,26 @@ pub async fn feed(
     .bind(is_owner)
     .fetch_all(&mut *conn)
     .await?;
-    let items: Vec<Value> = rows
-        .into_iter()
-        .map(|(mid, to, text, card, status, at, open, vote_state, proposal_status)| {
-            json!({ "id": mid, "private": to.is_some(), "to_user": to, "text": text, "card": card,
-                    "status": status, "created_at_sim": at, "open": open, "vote_state": vote_state,
-                    "proposal_status": proposal_status })
-        })
-        .collect();
+    let now = ctx.session.now();
+    let mut items: Vec<Value> = Vec::with_capacity(rows.len());
+    for (mid, to, text, card, status, at, mut open, vote_state, proposal_status) in rows {
+        // 03/12: hoạt động theo dòng thời gian — vé chiều đi khi chuyến đã bắt đầu / vé đã qua giờ chạy thì thẻ mua
+        // tắt nút và ghi lý do, không còn là việc của chủ quỹ.
+        let mut blocked = None;
+        // Tính cho mọi thẻ mua, cả thẻ đã không còn là việc chờ vì lý do khác (03/12: thẻ vẫn sáng nút đặt).
+        if card.as_ref().and_then(|c| c["type"].as_str()) == Some("purchase_ready") {
+            let item = card.as_ref().and_then(|c| c["plan_item_id"].as_str()).and_then(|s| s.parse::<Uuid>().ok());
+            if let Some(item) = item {
+                blocked = store::purchase_blocker(&mut conn, item, now).await?;
+                if blocked.is_some() {
+                    open = Some(false);
+                }
+            }
+        }
+        items.push(json!({ "id": mid, "private": to.is_some(), "to_user": to, "text": text, "card": card,
+                "status": status, "created_at_sim": at, "open": open, "vote_state": vote_state,
+                "proposal_status": proposal_status, "blocked": blocked }));
+    }
     Ok(Json(json!({ "items": items, "now_sim": ctx.session.now() })))
 }
 

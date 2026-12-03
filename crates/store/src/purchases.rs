@@ -78,6 +78,9 @@ pub async fn purchase_plan_item(
     if fund_status != "collecting" && fund_status != "spending" {
         return Err(StoreError::State("quỹ chưa lập hoặc đã đóng"));
     }
+    if let Some(why) = purchase_blocker(conn, item_id, now).await? {
+        return Err(StoreError::State(why));
+    }
     let (provider,): (Uuid,) =
         sqlx::query_as("SELECT id FROM accounts WHERE session_id = $1 AND type = 'system' LIMIT 1")
             .bind(session_id)
@@ -147,4 +150,30 @@ pub async fn purchase_plan_item(
     // Số dư đổi: kiểm lại hạng mục kế tiếp.
     queue_purchase_check(conn, session_id, fund_id, now).await?;
     Ok(expense_id)
+}
+
+/// Lý do một món không còn mua được vì thời điểm chuyến (quyết định 03/12): vé chiều đi khi chuyến đã bắt đầu hoặc đã
+/// qua giờ khởi hành; vé chiều về khi đã qua giờ khởi hành của nó. Món khác (chỗ ở, vé tham quan) không hết hạn ở đây.
+pub async fn purchase_blocker(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Option<&'static str>, StoreError> {
+    type Row = (Option<String>, Option<i32>, Option<i32>, Option<DateTime<Utc>>, i32, String, String);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT c.direction, c.depart_min, c.travel_min, t.depart_sim, t.days, t.phase, c.kind
+           FROM plan_items i JOIN service_catalog c ON c.id = i.catalog_id JOIN trips t ON t.fund_id = i.fund_id
+          WHERE i.id = $1",
+    )
+    .bind(item_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((Some(dir), Some(dep), travel, Some(depart), days, phase, kind)) = row else { return Ok(None) };
+    if dir == "out" && matches!(phase.as_str(), "traveling" | "settling" | "closed") {
+        return Ok(Some("chuyến đã bắt đầu, không còn mua vé chiều đi"));
+    }
+    let day = crate::schedule::vn_time(depart).date_naive();
+    let (at, ..) =
+        crate::trip_remind::trip_times(day, &dir, dep.into(), travel.unwrap_or(0).into(), days.into(), &kind);
+    Ok((now >= at).then_some("đã quá giờ khởi hành, không còn mua vé này"))
 }

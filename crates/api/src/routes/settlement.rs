@@ -113,7 +113,33 @@ pub async fn get(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uu
         // Sau tất toán: tiền còn trong quỹ là phần giữ cho chuyến sau.
         "reserved": if status == "closed" && carried_to.is_none() { t.fund_balance } else { 0 },
     });
+    // Giữa chuyến (chưa gửi bảng, quỹ đang góp / đang tiêu): số dư là tạm tính theo bill đã gửi (03/12).
+    out["preview"] = json!(status == "collecting" || status == "spending");
+    // Khoản góp bù đang mở của mình (mã góp để hiện QR chuyển khoản, số còn phải góp).
+    let top: Option<(Uuid, String, i64)> = store::sqlx::query_as(&format!(
+        "SELECT o.id, o.pay_code, (o.amount_due - {})::BIGINT FROM obligations o JOIN periods pe ON pe.id = o.period_id
+          WHERE pe.fund_id = $1 AND pe.shortfall AND o.user_id = $2 AND o.parent_id IS NULL
+            AND o.amount_due > {} ORDER BY pe.no DESC LIMIT 1",
+        store::PAID_SQL,
+        store::PAID_SQL
+    ))
+    .bind(fund_id)
+    .bind(ctx.user.0)
+    .fetch_optional(&mut *conn)
+    .await?;
+    out["my_top_up"] =
+        json!(top.map(|(id, code, left)| json!({ "obligation_id": id, "pay_code": code, "remaining": left })));
+    if !t.open_bills.is_empty() {
+        out["open_bill_ids"] = json!(t.open_bills);
+    }
     if is_owner {
+        // Chủ quỹ thấy số dư cả nhóm; thành viên chỉ thấy phần của mình (BL D3: không nêu ai đang thiếu).
+        out["rows"] = json!(t
+            .rows
+            .iter()
+            .map(|r| json!({ "user_id": r.user_id, "name": r.name, "contributed": r.contributed, "spent": r.spent,
+                             "balance": r.balance }))
+            .collect::<Vec<_>>());
         out["disputes"] =
             confirms.iter().filter(|c| c.1 == "dispute").map(|c| json!({ "name": c.3, "note": c.2 })).collect();
         out["cash_held"] = json!(t.cash_held);
@@ -426,4 +452,25 @@ pub async fn wrapped(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Pat
         "saving_days": saving_days, "budget": f.budget, "interest": Value::Null,
         "lines": lines,
     })))
+}
+
+/// `POST /funds/:id/settlement/top-up`: người đang thiếu (số dư âm, kể cả giữa chuyến) mở khoản góp đúng bằng phần
+/// thiếu; trả `obligation_id` để trả bằng ví như mọi kỳ góp (03/12).
+pub async fn top_up(State(state): State<AppState>, ctx: Ctx, Path(fund_id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    member_role(&mut tx, &ctx, fund_id).await?;
+    let (status,): (String,) = store::sqlx::query_as("SELECT status FROM funds WHERE id = $1 FOR UPDATE")
+        .bind(fund_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if status == "closed" || status == "cancelled" || status == "draft" {
+        return Err(ApiError::Conflict("quỹ chưa lập hoặc đã đóng"));
+    }
+    let t = store::settlement_table(&mut tx, fund_id).await?;
+    let owe = t.rows.iter().find(|r| r.user_id == ctx.user.0).map_or(0, |r| -r.balance);
+    let id = store::open_top_up(&mut tx, fund_id, ctx.user.0, owe, ctx.session.now()).await?;
+    tx.commit().await?;
+    let (code,): (String,) =
+        store::sqlx::query_as("SELECT pay_code FROM obligations WHERE id = $1").bind(id).fetch_one(&state.pool).await?;
+    Ok(Json(json!({ "obligation_id": id, "amount": owe, "pay_code": code })))
 }

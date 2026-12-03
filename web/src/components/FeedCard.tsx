@@ -24,6 +24,7 @@ export function FeedCard({
   onOpenSettle,
   voteState,
   proposalStatus,
+  blocked,
 }: {
   card: Card;
   sandbox: Sandbox;
@@ -34,6 +35,8 @@ export function FeedCard({
   voteState?: VoteState | null;
   /** Trạng thái hiện tại của thẻ yêu cầu; không có thì hiện nút như còn chờ. */
   proposalStatus?: "pending" | "confirmed" | "cancelled" | null;
+  /** Thẻ mua không còn mua được (đã quá giờ chạy...): tắt nút, ghi lý do. */
+  blocked?: string | null;
 }) {
   const a = useAction();
   const note = <ActionNote message={a.message} />;
@@ -248,7 +251,14 @@ export function FeedCard({
         </div>
       );
     case "purchase_ready":
-      return <PurchaseReady card={card} sandbox={sandbox} as={as} />;
+      return (
+        <PurchaseReady
+          card={card}
+          sandbox={sandbox}
+          as={as}
+          blocked={blocked}
+        />
+      );
     case "cash_confirm":
       return (
         <div className="mt-2 flex flex-wrap gap-2">
@@ -393,10 +403,12 @@ function PurchaseReady({
   card,
   sandbox,
   as,
+  blocked,
 }: {
   card: Extract<Card, { type: "purchase_ready" }>;
   sandbox: Sandbox;
   as: string;
+  blocked?: string | null;
 }) {
   const a = useAction();
   const [proposal, setProposal] = useState<string | null>(null);
@@ -407,10 +419,19 @@ function PurchaseReady({
     }, "Đã gửi yêu cầu đặt");
   if (proposal)
     return <ProposalButtons proposalId={proposal} sandbox={sandbox} as={as} />;
+  if (blocked)
+    return (
+      <div className="mt-2">
+        <button className="btn-primary" disabled>
+          Không còn đặt được
+        </button>
+        <p className="mt-1 text-xs text-gray-500">Vì {blocked}.</p>
+      </div>
+    );
   return (
     <div className="mt-2">
       <button className="btn-primary" disabled={a.busy} onClick={book}>
-        Đặt {card.name} · {vnd(card.amount)}
+        Đặt bằng tiền quỹ · {vnd(card.amount)}
       </button>
       <ActionNote message={a.message} />
     </div>

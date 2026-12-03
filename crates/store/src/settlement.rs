@@ -94,15 +94,19 @@ pub async fn settlement_table(conn: &mut PgConnection, fund_id: Uuid) -> Result<
     let mut shares = vec![];
     let mut open_bills = vec![];
     for (id, advanced_by, amount) in expenses {
-        if let Some(u) = advanced_by {
-            advances.push((UserId(u), amount));
-        }
         let (mut bill, mode) = load_bill(conn, id).await?;
         if bill.present.is_empty() {
             bill.present = everyone.clone();
         }
         match domain::bill::split(&bill, mode) {
-            Ok(s) => shares.extend(s.into_iter().map(|s| (UserId(s.user_id), s.amount))),
+            Ok(s) => {
+                // Tiền ứng chỉ tính khi bill đã chia được (03/12): bill chưa chia thì cả hai vế chưa vào bảng, không
+                // làm lệch "tiền chưa gán người góp".
+                if let Some(u) = advanced_by {
+                    advances.push((UserId(u), amount));
+                }
+                shares.extend(s.into_iter().map(|s| (UserId(s.user_id), s.amount)))
+            }
             Err(_) => open_bills.push(id),
         }
     }
@@ -273,7 +277,10 @@ pub async fn confirm_settlement(
             note.unwrap_or("")
         ))
     } else if ready == Readiness::Ready {
-        Some("Mọi người đã xác nhận bảng số dư. Bấm \"Tất toán\" để hoàn tiền.".to_string())
+        Some(
+            "Mọi người đã xác nhận bảng số dư. Người thiếu góp bù xong là mình tự hoàn tiền dư về ví từng người."
+                .to_string(),
+        )
     } else {
         None
     };
@@ -290,7 +297,42 @@ pub async fn confirm_settlement(
         };
         post_message(conn, m).await?;
     }
+    if ready == Readiness::Ready {
+        try_auto_settle(conn, fund_id, now, true).await?;
+    }
     Ok(ready)
+}
+
+/// Tự tất toán (quyết định 03/12): đủ xác nhận, không còn bill chưa chia, tiền quỹ khớp bảng → agent tự làm bước trả
+/// thay chủ quỹ. `first` = lần đầu đủ xác nhận: mở khoản góp bù cho người thiếu (nhắn riêng kèm mã góp) hoặc hoàn tiền
+/// luôn nếu không ai thiếu. Các lần sau (sau mỗi khoản góp vào quỹ) chỉ chạy khi không còn ai thiếu, để hoàn tiền dư về
+/// ví ngay khi người cuối cùng góp bù xong mà không nhắn lại người thiếu.
+pub async fn try_auto_settle(
+    conn: &mut PgConnection,
+    fund_id: Uuid,
+    now: DateTime<Utc>,
+    first: bool,
+) -> Result<Option<Settled>, StoreError> {
+    let (status,): (String,) =
+        sqlx::query_as("SELECT status FROM funds WHERE id = $1").bind(fund_id).fetch_one(&mut *conn).await?;
+    if status != "confirming" || settlement_readiness(conn, fund_id, now).await? != Readiness::Ready {
+        return Ok(None);
+    }
+    let t = settlement_table(conn, fund_id).await?;
+    if !t.open_bills.is_empty() || t.unassigned != 0 {
+        return Ok(None);
+    }
+    if !first {
+        let deferred: Vec<(Uuid,)> =
+            sqlx::query_as("SELECT user_id FROM carry_choices WHERE fund_id = $1 AND kind = 'defer'")
+                .bind(fund_id)
+                .fetch_all(&mut *conn)
+                .await?;
+        if t.rows.iter().any(|r| r.balance < 0 && !deferred.iter().any(|d| d.0 == r.user_id)) {
+            return Ok(None);
+        }
+    }
+    settle_fund(conn, fund_id, now).await.map(Some)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -549,6 +591,66 @@ async fn open_shortfall(
     let m = NewMessage { session_id, fund_id, to_user: Some(owner), text, card: None, draft: false, at_sim: now };
     post_message(conn, m).await?;
     Ok(())
+}
+
+/// Góp thêm giữa chuyến (quyết định 03/12): người đang thiếu (số dư âm) bấm "Góp thêm ngay" → một khoản góp đúng bằng
+/// phần thiếu, trong kỳ "phần thiếu" của quỹ (cùng kỳ tất toán dùng); đã có khoản chưa góp xong thì dùng lại, số tiền
+/// cập nhật theo số dư hiện tại. Trả id khoản góp để trả bằng ví như mọi kỳ góp.
+pub async fn open_top_up(
+    conn: &mut PgConnection,
+    fund_id: Uuid,
+    user_id: Uuid,
+    amount: i64,
+    now: DateTime<Utc>,
+) -> Result<Uuid, StoreError> {
+    if amount <= 0 {
+        return Err(StoreError::State("bạn không thiếu tiền quỹ"));
+    }
+    let open: Option<(Uuid, i64)> = sqlx::query_as(&format!(
+        "SELECT o.id, ({})::BIGINT FROM obligations o JOIN periods pe ON pe.id = o.period_id
+          WHERE pe.fund_id = $1 AND pe.shortfall AND o.user_id = $2 AND o.parent_id IS NULL
+            AND o.amount_due > {} ORDER BY pe.no DESC LIMIT 1",
+        crate::PAID_SQL,
+        crate::PAID_SQL
+    ))
+    .bind(fund_id)
+    .bind(user_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some((id, paid)) = open {
+        sqlx::query("UPDATE obligations SET amount_due = $2 WHERE id = $1")
+            .bind(id)
+            .bind(paid + amount)
+            .execute(&mut *conn)
+            .await?;
+        return Ok(id);
+    }
+    let (no,): (i32,) = sqlx::query_as("SELECT COALESCE(MAX(no), 0) + 1 FROM periods WHERE fund_id = $1")
+        .bind(fund_id)
+        .fetch_one(&mut *conn)
+        .await?;
+    let due = now + Duration::hours(CONFIRM_HOURS);
+    let pid = Uuid::new_v4();
+    sqlx::query("INSERT INTO periods (id, fund_id, no, due_at_sim, shortfall) VALUES ($1,$2,$3,$4,true)")
+        .bind(pid)
+        .bind(fund_id)
+        .bind(no)
+        .bind(due)
+        .execute(&mut *conn)
+        .await?;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO obligations (id, period_id, user_id, amount_due, due_at_sim, pay_code) VALUES ($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(id)
+    .bind(pid)
+    .bind(user_id)
+    .bind(amount)
+    .bind(due)
+    .bind(new_pay_code())
+    .execute(&mut *conn)
+    .await?;
+    Ok(id)
 }
 
 #[cfg(test)]

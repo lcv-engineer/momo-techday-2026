@@ -20,6 +20,11 @@ pub(super) async fn run(conn: &mut PgConnection, job: &Job) -> anyhow::Result<Ne
             .fetch_optional(&mut *conn)
             .await?;
     let Some((kind, status, owner, account)) = fund else { return Ok(Next::Done) };
+    // Tiền vào quỹ lúc đang tất toán = người thiếu góp bù: đủ hết thì tự hoàn tiền dư (03/12).
+    if status == "confirming" {
+        store::try_auto_settle(conn, fund_id, job.now, false).await?;
+        return Ok(Next::Done);
+    }
     if kind != "trip" || (status != "collecting" && status != "spending") {
         return Ok(Next::Done);
     }

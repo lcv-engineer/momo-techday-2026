@@ -247,6 +247,14 @@ pub async fn resolve_complaint(
         .bind(item_id)
         .execute(&mut *conn)
         .await?;
+    // Khoản chi mua món này đã được hoàn: không còn là tiền đã tiêu (tất toán khớp tiền quỹ).
+    sqlx::query(
+        "UPDATE expenses SET status = 'refunded'
+          WHERE id = (SELECT expense_id FROM plan_items WHERE id = $1) AND status = 'paid'",
+    )
+    .bind(item_id)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query("UPDATE plan_items SET status = 'cancelled' WHERE id = $1").bind(item_id).execute(&mut *conn).await?;
     let provider = provider_of(&name);
     let text = format!(

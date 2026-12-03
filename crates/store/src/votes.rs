@@ -334,8 +334,13 @@ async fn purchase_after_vote(conn: &mut PgConnection, d: &Decided) -> Result<(),
     let Some(item_id) = d.subject_id else { return Ok(()) };
     match purchase_plan_item(conn, item_id, d.owner, d.now).await {
         Ok(_) => Ok(()),
-        Err(StoreError::Ledger(_) | StoreError::State(_)) => {
-            let text = "Biểu quyết mua đã thông qua nhưng quỹ chưa đủ tiền hoặc hạng mục không còn để mua.";
+        Err(err @ (StoreError::Ledger(_) | StoreError::State(_))) => {
+            let why = match &err {
+                StoreError::State(w) => (*w).to_string(),
+                _ => "quỹ chưa đủ tiền".to_string(),
+            };
+            let text = format!("Biểu quyết mua đã thông qua nhưng mình chưa mua được: {why}.");
+            let text = text.as_str();
             post_message(
                 conn,
                 NewMessage {
