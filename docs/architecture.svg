@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 640" width="980" height="640" role="img" aria-labelledby="tt">
+<title id="tt">Kiến trúc Thủ quỹ AI trên prod và đường đi của một tin nhắn agent</title>
+<style>
+svg{font-family:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.bg{fill:#ffffff}.n{fill:#fbf6f9;stroke:#e5d3dc;stroke-width:2}.n.aws{fill:#fff4e0}.n.ext{fill:none;stroke-dasharray:6 5}
+.t{fill:#1b1016;font-size:16px;font-weight:700}.s{fill:#6b5a63;font-size:13px}.aws+text+text{fill:#8a4b00}
+.e{fill:none;stroke:#a50064;stroke-width:3;stroke-linecap:round;opacity:0}
+.h{fill:none;stroke:#a50064;stroke-width:4;opacity:0}
+.cap{fill:#1b1016;font-size:17px;font-weight:700;opacity:0}.num{fill:#a50064;font-size:15px;font-weight:700;opacity:0}
+.title{fill:#a50064;font-size:15px;font-weight:700}.leg{fill:#6b5a63;font-size:13px}
+@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.n{fill:#1d0f19;stroke:#3a2532}.n.aws{fill:#2c2010}.n.ext{fill:none}
+.t{fill:#f6eef2}.s{fill:#b9a6b0}.aws+text+text{fill:#ffc36b}.cap{fill:#f6eef2}.e,.h{stroke:#ff4fa8}.num,.title{fill:#ff7ac0}.leg{fill:#b9a6b0}}
+@keyframes e1{0%,6.48%{opacity:0;stroke-dashoffset:1}6.53%{opacity:1;stroke-dashoffset:1}9.55%{opacity:1;stroke-dashoffset:0}13.07%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e1{stroke-dasharray:1;animation:e1 19.900000000000002s linear infinite}@keyframes e2{0%,13.02%{opacity:0;stroke-dashoffset:1}13.07%{opacity:1;stroke-dashoffset:1}16.08%{opacity:1;stroke-dashoffset:0}19.60%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e2{stroke-dasharray:1;animation:e2 19.900000000000002s linear infinite}@keyframes e3{0%,19.55%{opacity:0;stroke-dashoffset:1}19.60%{opacity:1;stroke-dashoffset:1}22.61%{opacity:1;stroke-dashoffset:0}26.13%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e3{stroke-dasharray:1;animation:e3 19.900000000000002s linear infinite}@keyframes e4{0%,26.08%{opacity:0;stroke-dashoffset:1}26.13%{opacity:1;stroke-dashoffset:1}29.15%{opacity:1;stroke-dashoffset:0}32.66%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e4{stroke-dasharray:1;animation:e4 19.900000000000002s linear infinite}@keyframes e5{0%,32.61%{opacity:0;stroke-dashoffset:1}32.66%{opacity:1;stroke-dashoffset:1}35.68%{opacity:1;stroke-dashoffset:0}39.20%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e5{stroke-dasharray:1;animation:e5 19.900000000000002s linear infinite}@keyframes e6{0%,39.15%{opacity:0;stroke-dashoffset:1}39.20%{opacity:1;stroke-dashoffset:1}42.21%{opacity:1;stroke-dashoffset:0}45.73%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e6{stroke-dasharray:1;animation:e6 19.900000000000002s linear infinite}@keyframes e7{0%,45.68%{opacity:0;stroke-dashoffset:1}45.73%{opacity:1;stroke-dashoffset:1}48.74%{opacity:1;stroke-dashoffset:0}52.26%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e7{stroke-dasharray:1;animation:e7 19.900000000000002s linear infinite}@keyframes e8{0%,52.21%{opacity:0;stroke-dashoffset:1}52.26%{opacity:1;stroke-dashoffset:1}55.28%{opacity:1;stroke-dashoffset:0}58.79%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e8{stroke-dasharray:1;animation:e8 19.900000000000002s linear infinite}@keyframes e9{0%,58.74%{opacity:0;stroke-dashoffset:1}58.79%{opacity:1;stroke-dashoffset:1}61.81%{opacity:1;stroke-dashoffset:0}65.33%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e9{stroke-dasharray:1;animation:e9 19.900000000000002s linear infinite}@keyframes e10{0%,65.28%{opacity:0;stroke-dashoffset:1}65.33%{opacity:1;stroke-dashoffset:1}68.34%{opacity:1;stroke-dashoffset:0}71.86%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e10{stroke-dasharray:1;animation:e10 19.900000000000002s linear infinite}@keyframes e11{0%,71.81%{opacity:0;stroke-dashoffset:1}71.86%{opacity:1;stroke-dashoffset:1}74.87%{opacity:1;stroke-dashoffset:0}78.39%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e11{stroke-dasharray:1;animation:e11 19.900000000000002s linear infinite}@keyframes e12{0%,78.34%{opacity:0;stroke-dashoffset:1}78.39%{opacity:1;stroke-dashoffset:1}81.41%{opacity:1;stroke-dashoffset:0}84.92%{opacity:.35;stroke-dashoffset:0}97.99%{opacity:.35;stroke-dashoffset:0}100%{opacity:0}}.e12{stroke-dasharray:1;animation:e12 19.900000000000002s linear infinite}@keyframes h0{0%,0.00%{opacity:0}0.00%,6.48%{opacity:1}6.53%,100%{opacity:0}}.h0{animation:h0 19.900000000000002s step-end infinite}@keyframes h1{0%,6.48%{opacity:0}6.53%,13.02%{opacity:1}13.07%,100%{opacity:0}}.h1{animation:h1 19.900000000000002s step-end infinite}@keyframes h2{0%,13.02%{opacity:0}13.07%,19.55%{opacity:1}19.60%,100%{opacity:0}}.h2{animation:h2 19.900000000000002s step-end infinite}@keyframes h3{0%,19.55%{opacity:0}19.60%,26.08%{opacity:1}26.13%,100%{opacity:0}}.h3{animation:h3 19.900000000000002s step-end infinite}@keyframes h4{0%,26.08%{opacity:0}26.13%,32.61%{opacity:1}32.66%,100%{opacity:0}}.h4{animation:h4 19.900000000000002s step-end infinite}@keyframes h5{0%,32.61%{opacity:0}32.66%,39.15%{opacity:1}39.20%,100%{opacity:0}}.h5{animation:h5 19.900000000000002s step-end infinite}@keyframes h6{0%,39.15%{opacity:0}39.20%,45.68%{opacity:1}45.73%,100%{opacity:0}}.h6{animation:h6 19.900000000000002s step-end infinite}@keyframes h7{0%,45.68%{opacity:0}45.73%,52.21%{opacity:1}52.26%,100%{opacity:0}}.h7{animation:h7 19.900000000000002s step-end infinite}@keyframes h8{0%,52.21%{opacity:0}52.26%,58.74%{opacity:1}58.79%,100%{opacity:0}}.h8{animation:h8 19.900000000000002s step-end infinite}@keyframes h9{0%,58.74%{opacity:0}58.79%,65.28%{opacity:1}65.33%,100%{opacity:0}}.h9{animation:h9 19.900000000000002s step-end infinite}@keyframes h10{0%,65.28%{opacity:0}65.33%,71.81%{opacity:1}71.86%,100%{opacity:0}}.h10{animation:h10 19.900000000000002s step-end infinite}@keyframes h11{0%,71.81%{opacity:0}71.86%,78.34%{opacity:1}78.39%,100%{opacity:0}}.h11{animation:h11 19.900000000000002s step-end infinite}@keyframes h12{0%,78.34%{opacity:0}78.39%,97.94%{opacity:1}97.99%,100%{opacity:0}}.h12{animation:h12 19.900000000000002s step-end infinite}@media (prefers-reduced-motion:reduce){.e,.h,.cap,.num{animation:none!important}.e{opacity:.6}.h12,.num.h12,.cap.h12{opacity:1}}</style>
+<rect class="bg" width="980" height="640"/>
+<path class="e e1" pathLength="1" d="M225.0,70 C225.0,20 825.0,20 825.0,70"/>
+<path class="e e2" pathLength="1" d="M825.0,134 C825.0,154.5 225.0,154.5 225.0,175"/>
+<path class="e e3" pathLength="1" d="M90,207.0 C30,207.0 30,417.0 90,417.0"/>
+<path class="e e4" pathLength="1" d="M225.0,449 L225.0,490"/>
+<path class="e e5" pathLength="1" d="M90,522.0 C30,522.0 30,312.0 90,312.0"/>
+<path class="e e6" pathLength="1" d="M360,312.0 L390,312.0"/>
+<path class="e e7" pathLength="1" d="M525.0,344 L525.0,385"/>
+<path class="e e8" pathLength="1" d="M525.0,385 C525.0,312.0 225.0,312.0 225.0,239"/>
+<path class="e e9" pathLength="1" d="M225.0,175 L225.0,134"/>
+<path class="e e10" pathLength="1" d="M225.0,134 L225.0,175"/>
+<path class="e e11" pathLength="1" d="M90,207.0 C30,207.0 30,417.0 90,417.0"/>
+<path class="e e12" pathLength="1" d="M225.0,449 L225.0,490"/>
+<rect class="n " x="90" y="70" width="270" height="64" rx="12"/>
+<text class="t" x="106" y="97">Trình duyệt · Next.js</text>
+<text class="s" x="106" y="118">web/src</text>
+<rect class="n " x="390" y="70" width="270" height="64" rx="12"/>
+<text class="t" x="406" y="97">/pay · /shop</text>
+<text class="s" x="406" y="118">điện thoại thật quét QR</text>
+<rect class="n aws" x="690" y="70" width="270" height="64" rx="12"/>
+<text class="t" x="706" y="97">Cloudflare Tunnel</text>
+<text class="s" x="706" y="118">cloudflared</text>
+<rect class="n " x="90" y="175" width="270" height="64" rx="12"/>
+<text class="t" x="106" y="202">api · Axum</text>
+<text class="s" x="106" y="223">crates/api</text>
+<rect class="n " x="390" y="175" width="270" height="64" rx="12"/>
+<text class="t" x="406" y="202">worker · Tokio</text>
+<text class="s" x="406" y="223">crates/worker</text>
+<rect class="n aws" x="690" y="175" width="270" height="64" rx="12"/>
+<text class="t" x="706" y="202">Lambda đọc bill</text>
+<text class="s" x="706" y="223">crates/receipt-lambda</text>
+<rect class="n " x="90" y="280" width="270" height="64" rx="12"/>
+<text class="t" x="106" y="307">ai · AI gateway</text>
+<text class="s" x="106" y="328">crates/ai · 6 agent</text>
+<rect class="n ext" x="390" y="280" width="270" height="64" rx="12"/>
+<text class="t" x="406" y="307">Claude</text>
+<text class="s" x="406" y="328">Anthropic API · chỉ trả JSON</text>
+<rect class="n aws" x="690" y="280" width="270" height="64" rx="12"/>
+<text class="t" x="706" y="307">S3</text>
+<text class="s" x="706" y="328">ảnh hóa đơn</text>
+<rect class="n " x="90" y="385" width="270" height="64" rx="12"/>
+<text class="t" x="106" y="412">store · SQLx</text>
+<text class="s" x="106" y="433">crates/store</text>
+<rect class="n " x="390" y="385" width="270" height="64" rx="12"/>
+<text class="t" x="406" y="412">domain · luật thuần</text>
+<text class="s" x="406" y="433">crates/domain · có test</text>
+<rect class="n aws" x="690" y="385" width="270" height="64" rx="12"/>
+<text class="t" x="706" y="412">DynamoDB</text>
+<text class="s" x="706" y="433">đếm tần suất · kết quả bill</text>
+<rect class="n " x="90" y="490" width="270" height="64" rx="12"/>
+<text class="t" x="106" y="517">Postgres 16 (RDS)</text>
+<text class="s" x="106" y="538">nơi duy nhất giữ tiền</text>
+<rect class="n aws" x="390" y="490" width="270" height="64" rx="12"/>
+<text class="t" x="406" y="517">Secrets Manager</text>
+<text class="s" x="406" y="538">DATABASE_URL, API key</text>
+<rect class="h h0" x="86" y="66" width="278" height="72" rx="15"/>
+<text class="num h0" x="90" y="588">Bước 1/13</text>
+<text class="cap h0" x="190" y="588">Người dùng nhắn: “Đi Đà Lạt 3 ngày, 3tr/người”</text>
+<rect class="h h1" x="686" y="66" width="278" height="72" rx="15"/>
+<text class="num h1" x="90" y="588">Bước 2/13</text>
+<text class="cap h1" x="190" y="588">Qua Cloudflare Tunnel vào EC2 (không mở cổng vào)</text>
+<rect class="h h2" x="86" y="171" width="278" height="72" rx="15"/>
+<text class="num h2" x="90" y="588">Bước 3/13</text>
+<text class="cap h2" x="190" y="588">POST /agent/message: lưu câu trước khi gọi AI</text>
+<rect class="h h3" x="86" y="381" width="278" height="72" rx="15"/>
+<text class="num h3" x="90" y="588">Bước 4/13</text>
+<text class="cap h3" x="190" y="588">store ghi bảng messages</text>
+<rect class="h h4" x="86" y="486" width="278" height="72" rx="15"/>
+<text class="num h4" x="90" y="588">Bước 5/13</text>
+<text class="cap h4" x="190" y="588">Câu đã nằm trong Postgres</text>
+<rect class="h h5" x="86" y="276" width="278" height="72" rx="15"/>
+<text class="num h5" x="90" y="588">Bước 6/13</text>
+<text class="cap h5" x="190" y="588">Router xếp câu vào một ý định cố định</text>
+<rect class="h h6" x="386" y="276" width="278" height="72" rx="15"/>
+<text class="num h6" x="90" y="588">Bước 7/13</text>
+<text class="cap h6" x="190" y="588">Claude trả JSON đúng schema; lỗi → câu mẫu</text>
+<rect class="h h7" x="386" y="381" width="278" height="72" rx="15"/>
+<text class="num h7" x="90" y="588">Bước 8/13</text>
+<text class="cap h7" x="190" y="588">Guard: số tiền AI trả về phải có trong câu gốc</text>
+<rect class="h h8" x="86" y="171" width="278" height="72" rx="15"/>
+<text class="num h8" x="90" y="588">Bước 9/13</text>
+<text class="cap h8" x="190" y="588">Code dựng proposal, không tự đổi tiền</text>
+<rect class="h h9" x="86" y="66" width="278" height="72" rx="15"/>
+<text class="num h9" x="90" y="588">Bước 10/13</text>
+<text class="cap h9" x="190" y="588">Người dùng bấm xác nhận (hoặc cả nhóm biểu quyết)</text>
+<rect class="h h10" x="86" y="171" width="278" height="72" rx="15"/>
+<text class="num h10" x="90" y="588">Bước 11/13</text>
+<text class="cap h10" x="190" y="588">proposals.rs thực thi</text>
+<rect class="h h11" x="86" y="381" width="278" height="72" rx="15"/>
+<text class="num h11" x="90" y="588">Bước 12/13</text>
+<text class="cap h11" x="190" y="588">execute_transfer: 2 bút toán tổng 0, chống trùng</text>
+<rect class="h h12" x="86" y="486" width="278" height="72" rx="15"/>
+<text class="num h12" x="90" y="588">Bước 13/13</text>
+<text class="cap h12" x="190" y="588">Tiền đổi trong sổ cái</text>
+<text class="leg" x="90" y="618">Prod: một EC2 chạy api, worker, web bằng Docker Compose · ô vàng: dịch vụ AWS · ô nét đứt: ngoài hệ thống</text>
+</svg>
