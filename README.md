@@ -33,6 +33,8 @@ Ngoài chuyến đi, app còn có quỹ góp theo dịp (mừng cưới, sinh nh
 
 ## Kiến trúc
 
+![Kiến trúc prod và đường đi của một tin nhắn agent](docs/architecture.svg)
+
 ```
  Trình duyệt (Next.js)                      AWS ap-southeast-2 (prod) / Docker Compose (local)
  ┌─────────────────┐   HTTP + polling 1,5s  ┌──────────────┐        ┌──────────────┐
